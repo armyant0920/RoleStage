@@ -54,6 +54,8 @@ document.addEventListener('submit', e => {
     if (b) { b.dataset.label = b.textContent; b.textContent = '處理中…'; }
   });
 });
+// 伺服器存的是 UTC：有 data-utc 的元素改顯示成這台電腦的當地時間
+document.querySelectorAll('[data-utc]').forEach(e => { const d = new Date(e.dataset.utc); if (!isNaN(d)) e.textContent = d.toLocaleString('zh-TW', { hour12: false }); });
 // 按上一頁回來時，瀏覽器可能保留停用的狀態
 window.addEventListener('pageshow', e => {
   if (!e.persisted) return;

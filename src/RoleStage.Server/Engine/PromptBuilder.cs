@@ -382,4 +382,87 @@ public static class PromptBuilder
         o.Add(string.Join("\n", slice.Select(m => LineOf(s, m, null))));
         return string.Join("\n", o);
     }
+
+    // ---- 散會：記憶（成品的 memPrompt、condensePrompt） ----
+
+    /// <summary>成品的 hostLabel：只有一位真人時是他的稱呼，否則是「主持人」。</summary>
+    public static string HostLabel(StageSnapshot s)
+    {
+        var hs = s.Humans.Where(h => h.Present && h.Name.Length > 0).ToList();
+        return hs.Count == 1 ? hs[0].Name : "主持人";
+    }
+
+    public const int MemoryMax = 700;
+
+    public static string MemoryPrompt(StageSnapshot s, SRole p)
+    {
+        var o = new List<string>
+        {
+            "你是「" + p.Name + "」。",
+            "人格與背景：" + (p.Persona.Length > 0 ? p.Persona : "（未設定）"),
+            "知識與技能：" + (p.Skills.Length > 0 ? p.Skills : "（未設定）"),
+            "既有記憶：" + (p.Memory.Length > 0 ? p.Memory : "（無）"),
+        };
+        if (p.Brief.Trim().Length > 0) o.Add("這場會議中只有你知道的交代：" + p.Brief.Trim());
+        o.Add("");
+        o.Add("以下是剛結束的聊天室「" + s.Name + "」的公共聊天紀錄：");
+        o.Add(Transcript(s, p.Id, 120));
+        o.Add("");
+        o.AddRange(SeenRetracted(s, p.Id));
+        o.AddRange(OwnThoughts(s, p.Id, 15));
+        o.Add("發言習慣：" + (p.Style.Length > 0 ? p.Style : "（未設定）"));
+        o.Add("請以你的第一人稱、用你自己的口吻與態度，寫下 120 字以內、之後還想記得的重點：別人的立場、達成的結論、你的承諾、疑慮或不滿。不要美化，也不要比你本人更客氣。只輸出記憶內文，使用繁體中文。");
+        return string.Join("\n", o);
+    }
+
+    public static string CondensePrompt(string name, string style, string memory) => string.Join("\n",
+        "以下是「" + name + "」的第一人稱記憶，由很多次會議與對話累積而成。",
+        "發言習慣：" + (style.Length > 0 ? style : "（未設定）"),
+        "",
+        "【目前的記憶】",
+        memory,
+        "",
+        "請整理成 600 字以內：保留每一則的日期與場合標記，以及重要的事件、立場、承諾與恩怨；重複的事件合併；越舊的條目越精簡，最近的保留細節。用他自己的口吻，不要改寫得更客氣或更正面，也不要加入記憶裡沒有的事。只輸出整理後的記憶內文，使用繁體中文。");
+
+    // ---- 觀察報告（成品的 repPrompt、subjLabel） ----
+
+    /// <summary>觀察對象：all、host、human:{externalId}、role:{id}。</summary>
+    public static string SubjectLabel(StageSnapshot s, string subject)
+    {
+        if (subject == "all") return "整場對話";
+        if (subject == "host") return HostLabel(s) + "（你）";
+        if (subject.StartsWith("human:", StringComparison.Ordinal))
+            return s.Humans.FirstOrDefault(h => h.ExternalId == subject[6..])?.Name ?? "已離開的真人";
+        if (subject.StartsWith("role:", StringComparison.Ordinal) && int.TryParse(subject[5..], out var id))
+            return s.Role(id)?.Name ?? "已刪除角色";
+        return "整場對話";
+    }
+
+    public static string ReportPrompt(StageSnapshot s, SRole role, string subject, string focus)
+    {
+        string subj;
+        if (subject == "all") subj = "整場對話與所有參與者";
+        else if (subject == "host") subj = "「" + HostLabel(s) + "」（使用者）";
+        else if (subject.StartsWith("human:", StringComparison.Ordinal)) subj = "「" + SubjectLabel(s, subject) + "」（使用者）";
+        else subj = "「" + (subject.StartsWith("role:", StringComparison.Ordinal) && int.TryParse(subject[5..], out var id) && s.Role(id) is { } x ? x.Name : "某位參與者") + "」";
+        var o = new List<string> { "你是「" + role.Name + "」。你剛參加完一場對話，現在要以你自己的角度寫一份觀察報告。", "" };
+        o.AddRange(PrivLines(s, role));
+        o.AddRange(SeenRetracted(s, role.Id));
+        o.AddRange(SceneLines(s, role));
+        o.AddRange(DocsBlock(s, role.Id));
+        o.Add("【完整公開對話】（由舊到新）");
+        o.Add(Transcript(s, role.Id, 300));
+        o.Add("");
+        o.AddRange(OwnThoughts(s, role.Id, 30));
+        o.Add("【這份報告的對象】" + subj);
+        if (focus.Length > 0) o.Add("【使用者特別想了解】" + focus);
+        o.Add("");
+        o.Add("寫作規則：");
+        o.Add("1. 只根據公開對話裡實際說過的話，加上你自己的設定與想法。你看不到其他人的私人設定，不要猜測或編造他們沒說出口的背景。");
+        o.Add("2. 每個判斷都要有依據：引用對話中的原話並標明是誰說的，分清楚哪些是你看到的事實、哪些是你的推論。");
+        o.Add("3. 用你自己的立場、專業和口吻寫，保留你的偏好與成見，不要寫成中立客套的評語；但要具體，不要空泛。");
+        o.Add("4. 依序寫：一句話結論；具體觀察（3 到 6 點，每點附原話）；你的判斷與理由；疑慮或還想確認的事" + (subject != "all" ? "；如果要你決定要不要和這個人共事，你的建議與理由" : "") + "。");
+        o.Add("5. 600 字以內，繁體中文（台灣用語），純文字，可以用「・」條列，不要用 Markdown 標題或粗體。");
+        return string.Join("\n", o);
+    }
 }

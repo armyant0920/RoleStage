@@ -174,3 +174,38 @@ public sealed record HostViewDto(
     List<HostMessageDto> Messages, List<ThoughtDto> Thoughts, List<SelfCheckDto> SelfChecks, string? LastError);
 
 public sealed record RoundLogDto(long Id, int? RoleId, string? Summary, string Leaks, string? Error);
+
+// ---- 散會與觀察報告 ----
+
+public sealed class MemoryDraftRequest
+{
+    /// <summary>要寫記憶的角色；不傳就是這場的所有角色。</summary>
+    public List<int>? RoleIds { get; set; }
+}
+
+public sealed class MemorySaveRequest
+{
+    /// <summary>每個角色要寫進記憶的內容（可以先用草稿再修改）。空的不寫。</summary>
+    public List<MemoryItemDto> Items { get; set; } = [];
+}
+
+public sealed class MemoryItemDto
+{
+    public int RoleId { get; set; }
+    [StringLength(400)]
+    public string Text { get; set; } = "";
+}
+
+public sealed class ReportRequest
+{
+    /// <summary>誰來寫；不傳就是這場的所有角色。</summary>
+    public List<int>? RoleIds { get; set; }
+    /// <summary>觀察對象：all（整場）、host（唯一的真人）、human:{externalId}、role:{id}。</summary>
+    [Required]
+    public string Subject { get; set; } = "all";
+    /// <summary>特別想了解的事（選填）。</summary>
+    [StringLength(1000)]
+    public string? Focus { get; set; }
+}
+
+public sealed record StageReportDto(long Id, int RoleId, string RoleName, string Subject, string SubjectLabel, string Focus, string Text, DateTime CreatedAt);

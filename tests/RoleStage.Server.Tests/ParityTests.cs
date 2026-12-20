@@ -78,7 +78,19 @@ public class ParityTests
         else
         {
             var parts = which.Split(':');
-            actual = PromptBuilder.Build(s, s.Role(int.Parse(parts[0]))!, parts.Length > 1);
+            var role = s.Role(int.Parse(parts[0]))!;
+            if (parts.Length == 1 || parts[1] == "nudge") actual = PromptBuilder.Build(s, role, parts.Length > 1);
+            else if (parts[1] == "mem") actual = PromptBuilder.MemoryPrompt(s, role);
+            else if (parts[1] == "condense")
+                actual = PromptBuilder.CondensePrompt(role.Name, role.Style, (role.Memory.Length > 0 ? role.Memory + "\n" : "") + "【2026/12/20 " + s.Name + "】這次會議的重點。");
+            else if (parts[1] == "rep")
+            {
+                // rep:host:重點、rep:all:重點、rep:role:{id}:重點
+                var subject = parts[2] == "role" ? "role:" + parts[3] : parts[2];
+                var focus = parts[2] == "role" ? parts[4] : parts[3];
+                actual = PromptBuilder.ReportPrompt(s, role, subject, focus);
+            }
+            else throw new InvalidOperationException("不認得的對照項目：" + which);
         }
         if (actual != expected)
         {

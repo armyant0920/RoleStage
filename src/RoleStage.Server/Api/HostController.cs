@@ -18,7 +18,7 @@ namespace RoleStage.Server.Api;
 [ApiController]
 [Route("api/stages/{id:int}/host")]
 [Authorize(AuthenticationSchemes = AuthNames.Cookie + "," + AuthNames.ApiKey)]
-public sealed class HostController(RoleStageDb db, StageService stages, StageEngine engine) : ControllerBase, IAsyncActionFilter
+public sealed class HostController(RoleStageDb db, StageService stages, StageEngine engine, MeetingService meeting) : ControllerBase, IAsyncActionFilter
 {
     private Stage _s = null!;
 
@@ -231,6 +231,48 @@ public sealed class HostController(RoleStageDb db, StageService stages, StageEng
             case "reopen": await stages.SetStatusAsync(_s, StageStatus.Open, ct); break;
             default: throw new StageException(400, "unknown_action", "不認得的動作：" + req.Action);
         }
+        return NoContent();
+    }
+
+    // ---------------- 散會：記憶 ----------------
+
+    /// <summary>請角色以第一人稱寫下這場的重點（草稿，還沒寫進角色）。每個角色一次 AI 呼叫（快速等級）。</summary>
+    [HttpPost("memories/drafts")]
+    public Task<List<MemoryDraft>> DraftMemories(int id, MemoryDraftRequest req, CancellationToken ct)
+        => meeting.DraftMemoriesAsync(_s.Id, req.RoleIds ?? _s.Roles.OrderBy(r => r.Position).Select(r => r.RoleId).ToList(), ct);
+
+    /// <summary>把記憶寫進角色（寫入前自動存一版；超過 700 字的會請 AI 整理）。</summary>
+    [HttpPost("memories")]
+    public Task<MemorySaveResult> SaveMemories(int id, MemorySaveRequest req, CancellationToken ct)
+        => meeting.SaveMemoriesAsync(_s.Id, req.Items.Select(x => new MemoryItem(x.RoleId, x.Text)), ct);
+
+    // ---------------- 觀察報告 ----------------
+
+    /// <summary>這場已存的觀察報告（新的在前）。</summary>
+    [HttpGet("reports")]
+    public async Task<List<StageReportDto>> Reports(int id, CancellationToken ct)
+        => await db.StageReports.AsNoTracking().Where(r => r.StageId == _s.Id).OrderByDescending(r => r.Id)
+            .Select(r => new StageReportDto(r.Id, r.RoleId, r.RoleName, r.Subject, r.SubjectLabel, r.Focus, r.Text, r.CreatedAt)).ToListAsync(ct);
+
+    /// <summary>請角色各寫一份觀察報告。每份都是獨立的呼叫，只帶那個角色看得到的內容。</summary>
+    [HttpPost("reports")]
+    public Task<List<ReportResult>> CreateReports(int id, ReportRequest req, CancellationToken ct)
+        => meeting.GenerateReportsAsync(_s.Id, req.RoleIds ?? _s.Roles.OrderBy(r => r.Position).Select(r => r.RoleId).ToList(), req.Subject, req.Focus, ct);
+
+    /// <summary>觀察報告的 Markdown（ids 不傳就是全部）。</summary>
+    [HttpGet("reports/markdown")]
+    public async Task<IActionResult> ReportsMarkdown(int id, [FromQuery] string? ids, CancellationToken ct)
+    {
+        var want = (ids ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => long.TryParse(x, out var v) ? v : 0).Where(x => x > 0).ToHashSet();
+        var list = await db.StageReports.AsNoTracking().Where(r => r.StageId == _s.Id).OrderBy(r => r.Id).ToListAsync(ct);
+        if (want.Count > 0) list = list.Where(r => want.Contains(r.Id)).ToList();
+        return File(System.Text.Encoding.UTF8.GetBytes(MeetingService.ReportsMarkdown(_s.Name, list)), "text/markdown; charset=utf-8", "觀察報告-" + _s.Id + ".md");
+    }
+
+    [HttpDelete("reports/{reportId:long}")]
+    public async Task<IActionResult> DeleteReport(int id, long reportId, CancellationToken ct)
+    {
+        await db.StageReports.Where(r => r.StageId == _s.Id && r.Id == reportId).ExecuteDeleteAsync(ct);
         return NoContent();
     }
 }

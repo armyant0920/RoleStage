@@ -13,7 +13,9 @@
                 <button class="sm" id="h-pause">暫停</button>
                 <button class="sm" id="h-resume">繼續</button>
                 <button class="sm" id="h-goal">檢查目標</button>
-                <button class="sm" id="h-end">結束</button>
+                <button class="sm" id="h-mem">寫入記憶</button>
+                <button class="sm" id="h-rep">觀察報告</button>
+                <button class="sm" id="h-end">散會</button>
             </div>
         </div>
         <div class="status" id="h-error"></div>
@@ -29,4 +31,5 @@
 </div>
 <div id="h-round" style="display:none;position:fixed;right:20px;bottom:20px;max-width:460px;z-index:10" class="card"></div>
 <script id="h-boot" type="application/json">@Html.Raw(Model.BootJson)</script>
-@section Scripts { <script src="~/js/host.js" asp-append-version="true"></script> }
+<dialog class="dlg" id="dlg"><div class="dh"><h2 id="dlg-title"></h2><button class="sm x" id="dlg-x">關閉</button></div><div class="db" id="dlg-body"></div><div class="df" id="dlg-foot"></div></dialog>
+@section Scripts { <script src="~/js/host.js" asp-append-version="true"></script><script src="~/js/host-tools.js" asp-append-version="true"></script> }

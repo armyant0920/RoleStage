@@ -20,6 +20,33 @@ public sealed class RoleLibrary(RoleStageDb db, TimeProvider time)
 
     public static string NewKey() => "r" + Guid.NewGuid().ToString("N")[..12];
 
+    /// <summary>成品的 snapshotRole：存一版人格、技能、發言習慣、記憶（每個角色最多 10 版）。呼叫端負責 SaveChanges。</summary>
+    public async Task SnapshotAsync(Role r, string reason, CancellationToken ct)
+    {
+        if (r.Id == 0) return;
+        db.RoleVersions.Add(new RoleVersion
+        {
+            RoleId = r.Id, Reason = TextUtil.Clip(reason, 120), Persona = r.Persona, Skills = r.Skills, Style = r.Style, Memory = r.Memory,
+            CreatedAt = time.GetUtcNow().UtcDateTime,
+        });
+        var old = await db.RoleVersions.Where(v => v.RoleId == r.Id).OrderByDescending(v => v.Id).Skip(MeetingService.MaxVersions - 1).ToListAsync(ct);
+        db.RoleVersions.RemoveRange(old);
+    }
+
+    /// <summary>四個會存版本的欄位有沒有不同。</summary>
+    public static bool VersionChanged(Role a, string persona, string skills, string style, string memory)
+        => a.Persona != persona || a.Skills != skills || a.Style != style || a.Memory != memory;
+
+    /// <summary>還原到某一版；目前的內容先存成一版。</summary>
+    public async Task RestoreAsync(Role r, long versionId, CancellationToken ct)
+    {
+        var v = await db.RoleVersions.FirstOrDefaultAsync(x => x.Id == versionId && x.RoleId == r.Id, ct)
+            ?? throw new StageException(404, "version_not_found", "找不到這個版本");
+        await SnapshotAsync(r, "還原前", ct);
+        (r.Persona, r.Skills, r.Style, r.Memory) = (v.Persona, v.Skills, v.Style, v.Memory);
+        await SaveAsync(r, ct);
+    }
+
     public async Task<Role> SaveAsync(Role r, CancellationToken ct)
     {
         r.Name = TextUtil.Clip(r.Name.Trim(), 40);
@@ -57,7 +84,11 @@ public sealed class RoleLibrary(RoleStageDb db, TimeProvider time)
             var key = S("id").Trim();
             var r = key.Length > 0 ? await db.Roles.FirstOrDefaultAsync(y => y.Key == key, ct) : null;
             if (r == null) { r = new Role { Key = key.Length > 0 ? TextUtil.Clip(key, 64) : NewKey(), Color = Colors[n++ % Colors.Length] }; added++; }
-            else updated++;
+            else
+            {
+                updated++;
+                if (VersionChanged(r, S("persona"), S("skills"), S("style"), includeMemory ? S("memory") : r.Memory)) await SnapshotAsync(r, "覆蓋前（匯入角色）", ct);
+            }
             r.Name = name;
             if (S("color") is { Length: > 0 and <= 16 } c) r.Color = c;
             r.Tier = S("tier") is { Length: > 0 } t ? t : "default";

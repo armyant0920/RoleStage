@@ -12,6 +12,7 @@ public class EditModel(RoleStageDb db, RoleLibrary lib) : PageModel
     [BindProperty] public Role Role { get; set; } = new();
     [BindProperty] public string? AliasText { get; set; }
     public string? Error;
+    public List<RoleVersion> Versions = [];
 
     public async Task<IActionResult> OnGetAsync(int? id)
     {
@@ -20,6 +21,7 @@ public class EditModel(RoleStageDb db, RoleLibrary lib) : PageModel
             var r = await db.Roles.FirstOrDefaultAsync(x => x.Id == id);
             if (r == null) return NotFound();
             Role = r;
+            Versions = await db.RoleVersions.Where(v => v.RoleId == r.Id).OrderByDescending(v => v.Id).ToListAsync();
         }
         else
         {
@@ -32,6 +34,8 @@ public class EditModel(RoleStageDb db, RoleLibrary lib) : PageModel
     {
         var r = id == null ? new Role() : await db.Roles.FirstOrDefaultAsync(x => x.Id == id);
         if (r == null) return NotFound();
+        if (r.Id != 0 && RoleLibrary.VersionChanged(r, Role.Persona ?? "", Role.Skills ?? "", Role.Style ?? "", Role.Memory ?? ""))
+            await lib.SnapshotAsync(r, "手動編輯前", HttpContext.RequestAborted);
         r.Name = Role.Name ?? "";
         r.Color = string.IsNullOrWhiteSpace(Role.Color) ? "#1673c9" : Role.Color.Trim();
         r.Tier = Role.Tier;
@@ -52,6 +56,23 @@ public class EditModel(RoleStageDb db, RoleLibrary lib) : PageModel
         }
         TempData["Flash"] = "已儲存 " + r.Name;
         return Redirect("/roles");
+    }
+
+    /// <summary>還原到某一版（目前的內容先存成一版）。</summary>
+    public async Task<IActionResult> OnPostRestoreAsync(int? id, long versionId)
+    {
+        var r = await db.Roles.FirstOrDefaultAsync(x => x.Id == id);
+        if (r == null) return NotFound();
+        try
+        {
+            await lib.RestoreAsync(r, versionId, HttpContext.RequestAborted);
+            TempData["Flash"] = "已還原 " + r.Name + "（還原前的內容也存成一版）";
+        }
+        catch (StageException e)
+        {
+            TempData["FlashErr"] = e.Message;
+        }
+        return Redirect("/roles/edit/" + r.Id);
     }
 
     public async Task<IActionResult> OnPostDeleteAsync(int? id)

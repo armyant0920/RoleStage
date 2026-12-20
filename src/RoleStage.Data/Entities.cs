@@ -219,7 +219,38 @@ public class SelfCheck
     public DateTime CreatedAt { get; set; }
 }
 
-public enum PromptPurpose { Role = 0, Judge = 1, Recap = 2, Test = 3 }
+public enum PromptPurpose { Role = 0, Judge = 1, Recap = 2, Test = 3, Memory = 4, Condense = 5, Report = 6 }
+
+/// <summary>角色的舊版本（成品的 role.history）：手動編輯、寫入記憶、匯入覆蓋、還原前自動保存，每個角色最多 10 版。</summary>
+public class RoleVersion
+{
+    public long Id { get; set; }
+    public int RoleId { get; set; }
+    /// <summary>為什麼存這一版，例如「手動編輯前」「散會寫入記憶前（週會）」。</summary>
+    public string Reason { get; set; } = "";
+    public string Persona { get; set; } = "";
+    public string Skills { get; set; } = "";
+    public string Style { get; set; } = "";
+    public string Memory { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+}
+
+/// <summary>觀察報告：與會角色依公開對話與自己的設定寫的報告。每場最多保留 30 份。</summary>
+public class StageReport
+{
+    public long Id { get; set; }
+    public int StageId { get; set; }
+    public int RoleId { get; set; }
+    /// <summary>寫報告時的角色名稱。</summary>
+    public string RoleName { get; set; } = "";
+    /// <summary>觀察對象：all、host、human:{externalId} 或 role:{id}。</summary>
+    public string Subject { get; set; } = "";
+    /// <summary>觀察對象的顯示名稱。</summary>
+    public string SubjectLabel { get; set; } = "";
+    public string Focus { get; set; } = "";
+    public string Text { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+}
 
 /// <summary>送出紀錄：每次呼叫 AI 的完整提示與原始回覆。</summary>
 public class PromptLog

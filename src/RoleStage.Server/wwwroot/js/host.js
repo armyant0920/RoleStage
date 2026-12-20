@@ -32,8 +32,8 @@
   }
 
   async function act(f, okMsg) {
-    try { await f(); if (okMsg) toast(okMsg); await load(); }
-    catch (e) { toast(e.message, true); }
+    try { await f(); if (okMsg) toast(okMsg); await load(); return true; }
+    catch (e) { toast(e.message, true); return false; }
   }
 
   const roleName = id => { const r = V && V.roles.find(x => x.id === id); return r ? r.name : (boot.library.find(x => x.id === id) || {}).name || '角色'; };
@@ -90,7 +90,7 @@
     if (a.paused) bits.push('自動續聊已暫停');
     if (V.goalState) bits.push('目標：' + (V.goalState.done ? '全部達成' : '進度 ' + V.goalState.progress + '%'));
     $('#h-activity').textContent = bits.join('　');
-    $('#h-end').textContent = s.status === 'Open' ? '結束' : '重新開始';
+    $('#h-end').textContent = s.status === 'Open' ? '散會' : '重新開會';
     $('#h-goal').style.display = V.goal ? '' : 'none';
     $('#h-resume').disabled = s.status !== 'Open';
     $('#h-pause').disabled = s.status !== 'Open';
@@ -232,7 +232,11 @@
     else if (t.id === 'h-pause') act(() => call('POST', '/control', { action: 'pause' }), '已暫停自動續聊');
     else if (t.id === 'h-resume') act(() => call('POST', '/control', { action: 'resume' }), '繼續');
     else if (t.id === 'h-goal') act(() => call('POST', '/control', { action: 'checkGoal' }), '檢查中…');
-    else if (t.id === 'h-end') act(() => call('POST', '/control', { action: V.stage.status === 'Open' ? 'end' : 'reopen' }));
+    else if (t.id === 'h-end') {
+      const ending = V.stage.status === 'Open';
+      if (ending && !confirm('宣布散會？角色不會再發言，之後可以重新開會。')) return;
+      act(() => call('POST', '/control', { action: ending ? 'end' : 'reopen' })).then(ok => { if (ok && ending && window.RSTools) window.RSTools.openMemory(); });
+    }
     else if (t.id === 'h-send') send();
     else if (d.retract) { e.preventDefault(); if (confirm('收回這則訊息？')) act(() => call('POST', '/messages/' + d.retract + '/retract')); }
     else if (d.round) {
@@ -279,6 +283,8 @@
       if (V.lastError && V.stage.activity.paused) $('#h-error').textContent = V.lastError;
     } catch (e) { toast('讀取失敗：' + e.message, true); }
   }
+  // 對話框等其他功能（host-tools.js）共用
+  window.RSHost = { ID, API, boot, call, toast, esc, roleName, roleColor, load, view: () => V };
   load();
   setInterval(() => { if (!document.hidden) load(); }, 2000);
 })();

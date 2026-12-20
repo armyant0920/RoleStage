@@ -12,7 +12,7 @@
     </div>
     <p style="margin-bottom:0"><b>結果：</b>@(l.Error ?? l.Summary)</p>
     @if (l.Leaks != "") { <div class="alert err" style="margin:10px 0 0">洩漏檢查找到：@l.Leaks.Replace("\n", "、")</div> }
-    else if (l.Purpose == PromptPurpose.Role) { <p class="ok small" style="margin-bottom:0">洩漏檢查：沒有找到別的角色的私密內容。</p> }
+    else if (l.Purpose is PromptPurpose.Role or PromptPurpose.Memory or PromptPurpose.Report) { <p class="ok small" style="margin-bottom:0">洩漏檢查：沒有找到別的角色的私密內容。</p> }
 </div>
 <h2>送出的提示</h2>
 <pre>@l.Prompt</pre>

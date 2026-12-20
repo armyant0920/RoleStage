@@ -63,3 +63,16 @@ pre{background:#f3f4f6;border:1px solid var(--line);border-radius:8px;padding:10
 .sc{font-size:13px;margin-top:4px}
 details>summary{cursor:pointer;font-weight:600;padding:4px 0}
 @media (max-width:900px){.host{grid-template-columns:1fr;height:auto}.host .log{height:60vh;flex:none}}
+/* 對話框 */
+dialog.dlg{border:none;border-radius:12px;padding:0;width:min(760px,94vw);max-height:90vh;box-shadow:0 12px 40px rgba(0,0,0,.25)}
+dialog.dlg::backdrop{background:rgba(20,28,38,.45)}
+dialog.dlg .dh{display:flex;align-items:center;gap:8px;padding:14px 18px;border-bottom:1px solid var(--line)}
+dialog.dlg .dh h2{margin:0;font-size:17px}dialog.dlg .dh .x{margin-left:auto}
+dialog.dlg .db{padding:14px 18px;overflow:auto;max-height:calc(90vh - 130px)}
+dialog.dlg .df{display:flex;gap:8px;justify-content:flex-end;padding:12px 18px;border-top:1px solid var(--line);flex-wrap:wrap}
+.pick{display:flex;flex-wrap:wrap;gap:4px 14px}.pick label{margin:0}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.memitem{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:8px}
+.memitem textarea{margin-top:6px;min-height:90px}
+.busy:after{content:'…';animation:dots 1.2s steps(3,end) infinite}
+@keyframes dots{0%{content:''}33%{content:'.'}66%{content:'..'}100%{content:'...'}}

@@ -25,7 +25,8 @@ function grab(n) {
 }
 const names = ['buildPrompt', 'privLines', 'seenRetracted', 'sceneLines', 'docsBlock', 'transcript', 'lineOf', 'ownThoughts', 'floorLines',
   'ownRepeats', 'turnsBy', 'streakOf', 'lastSelf', 'visDocs', 'clipDoc', 'imgTag', 'imgRef', 'timeLeft', 'humanLabels', 'hostLabel', 'ownerLabel',
-  'ownerPresent', 'isHumanMsg', 'lastHumanMsg', 'toAllMsg', 'spokeSince', 'EACH_RE', 'judgePrompt', 'isHostRef'];
+  'ownerPresent', 'isHumanMsg', 'lastHumanMsg', 'toAllMsg', 'spokeSince', 'EACH_RE', 'judgePrompt', 'isHostRef',
+  'memPrompt', 'condensePrompt', 'repPrompt'];
 const code = names.map(grab).join('\n');
 
 function run(sc) {
@@ -59,6 +60,15 @@ function run(sc) {
     prompts[r.id + ':nudge'] = ctx.buildPrompt(room, r, true, null);
   }
   if (room.goal) prompts.judge = ctx.judgePrompt(room);
+  // 散會記憶、整理記憶、觀察報告
+  for (const r of roles) prompts[r.id + ':mem'] = ctx.memPrompt(room, r);
+  const r0 = roles[0], r1 = roles[1];
+  prompts[r0.id + ':condense'] = ctx.condensePrompt(r0, (r0.memory ? r0.memory + '\n' : '') + '【2026/12/20 ' + room.name + '】這次會議的重點。');
+  prompts[r0.id + ':rep:host:'] = ctx.repPrompt(room, r0, 'host', '', null);
+  if (r1) {
+    prompts[r1.id + ':rep:all:他被質疑時的反應'] = ctx.repPrompt(room, r1, 'all', '他被質疑時的反應', null);
+    prompts[r0.id + ':rep:role:' + r1.id + ':適不適合這個團隊'] = ctx.repPrompt(room, r0, r1.id, '適不適合這個團隊', null);
+  }
   return prompts;
 }
 

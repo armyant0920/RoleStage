@@ -26,3 +26,28 @@
         @if (Model.Role.Id != 0) { <button class="danger" asp-page-handler="delete" onclick="return confirm('刪除這個角色？這個角色會從所有場次中移除。')">刪除</button> }
     </div>
 </form>
+@if (Model.Versions.Count > 0)
+{
+    <details class="card" style="margin-top:16px">
+        <summary>版本紀錄（@Model.Versions.Count）<span class="small muted">　每次編輯、匯入覆蓋、寫入記憶前自動保存，最多 10 版</span></summary>
+        @foreach (var v in Model.Versions)
+        {
+            <div style="border-top:1px solid #e3e7ee;padding:8px 0">
+                <div style="display:flex;gap:8px;align-items:center">
+                    <span><span class="utc" data-utc="@v.CreatedAt.ToString("o")">@v.CreatedAt.ToString("yyyy-MM-dd HH:mm") UTC</span>・@v.Reason</span>
+                    <form method="post" asp-page-handler="restore" asp-route-id="@Model.Role.Id" style="margin:0 0 0 auto">
+                        <input type="hidden" name="versionId" value="@v.Id" />
+                        <button class="sm" onclick="return confirm('把「@Model.Role.Name」還原到這一版？目前的內容會先存成一版。')">還原這一版</button>
+                    </form>
+                </div>
+                <pre style="max-height:160px;margin:6px 0 0">人格與背景：@(v.Persona.Length > 0 ? v.Persona : "（空）")
+
+知識與技能：@(v.Skills.Length > 0 ? v.Skills : "（空）")
+
+發言習慣：@(v.Style.Length > 0 ? v.Style : "（空）")
+
+記憶：@(v.Memory.Length > 0 ? v.Memory : "（空）")</pre>
+            </div>
+        }
+    </details>
+}
