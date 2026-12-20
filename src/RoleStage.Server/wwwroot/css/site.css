@@ -96,3 +96,6 @@ label.tagpick{display:inline-flex;align-items:center;gap:5px;font-weight:normal;
 .batch select{width:auto}
 /* 窄螢幕：角色庫只留主要欄位，批次列不擋內容 */
 @media (max-width:700px){.hide-sm{display:none}.batch{position:static}.batch .hint{display:none}}
+.pkitem{display:inline-flex;align-items:center;gap:2px}
+button.ri{border:none;background:none;color:var(--acc);padding:0 4px;font-size:14px;line-height:1;cursor:pointer}
+button.ri:hover{color:#0b4f8f}

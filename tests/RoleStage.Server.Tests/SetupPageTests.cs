@@ -112,4 +112,33 @@ public class SetupPageTests(TestFactory f) : IClassFixture<TestFactory>
         await Html.PostFormAsync(web, "/stages", "/stages?handler=demo", []);
         Assert.Equal(1, await f.DbAsync(db => db.Roles.CountAsync(x => x.Name == "阿哲")));
     }
+
+    /// <summary>場景設定頁的開機資料（setup-boot）。</summary>
+    private static System.Text.Json.Nodes.JsonNode Boot(string html)
+        => System.Text.Json.Nodes.JsonNode.Parse(System.Text.RegularExpressions.Regex.Match(html, "<script id=\"setup-boot\" type=\"application/json\">(.*?)</script>", System.Text.RegularExpressions.RegexOptions.Singleline).Groups[1].Value)!;
+
+    [Fact]
+    public async Task 挑參與者時看得到角色設定_主持人只看得到這一場的角色()
+    {
+        var mine = await f.AddRoleAsync("場內的" + Guid.NewGuid().ToString("N")[..4], persona: "場內角色的人格", memory: "場內角色的記憶");
+        var other = await f.AddRoleAsync("場外的" + Guid.NewGuid().ToString("N")[..4], persona: "場外角色的人格不該給主持人");
+        var c = await f.ClientAsync("ChatNow");
+        var id = (await c.PostJson("/api/stages", new { name = "設定可見", roleIds = new[] { mine.Id } }))["id"]!.GetValue<int>();
+
+        // 管理員：每個角色都有設定
+        var admin = Browser();
+        await Html.LoginAsync(admin);
+        var roles = Boot(await admin.GetStringAsync("/stages/setup"))["roles"]!.AsArray();
+        Assert.Equal("場外角色的人格不該給主持人", roles.Single(r => r!["id"]!.GetValue<int>() == other.Id)!["info"]!["persona"]!.GetValue<string>());
+
+        // 主持連結：只有這一場的角色有設定，其他角色只有名字
+        var link = new Uri((await c.PostJson($"/api/stages/{id}/host-link", new { hostExternalId = "u9" }))["url"]!.GetValue<string>());
+        var host = Browser();
+        await host.GetAsync(link.PathAndQuery);
+        var html = await host.GetStringAsync("/stages/setup/" + id);
+        Assert.DoesNotContain("場外角色的人格不該給主持人", html);
+        roles = Boot(html)["roles"]!.AsArray();
+        Assert.Equal("場內角色的記憶", roles.Single(r => r!["id"]!.GetValue<int>() == mine.Id)!["info"]!["memory"]!.GetValue<string>());
+        Assert.Null(roles.Single(r => r!["id"]!.GetValue<int>() == other.Id)!["info"]);
+    }
 }

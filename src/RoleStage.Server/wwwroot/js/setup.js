@@ -25,6 +25,7 @@
       const l = x.closest('label'), tags = (l.dataset.pktags || '').split(',').filter(Boolean).map(Number);
       const okTag = name !== 'part' || pkTags.size === 0 || tags.some(t => pkTags.has(t));
       l.hidden = !((!q || l.dataset.pkname.includes(q)) && okTag);
+      if (l.parentElement.classList.contains('pkitem')) l.parentElement.hidden = l.hidden;
     });
   }
   // 勾選清單：全選、全清除，超過 6 人可以篩選（成品的 picker）
@@ -34,9 +35,38 @@
       (items.length > 6 ? '　<input type="text" data-pkfilter="' + name + '" placeholder="篩選：名字、別名或標籤" style="width:200px;padding:2px 6px" />' : '') + '</div>' +
       // 參與者可以依標籤篩選（比照角色庫：選多個時符合任一個）
       (name === 'part' && (boot.tags || []).length ? '<div class="tagbar" style="margin:0 0 4px">' + boot.tags.map(t => '<button type="button" class="tag" data-pktag="' + t.id + '" aria-pressed="' + pkTags.has(t.id) + '"><span class="tdot" style="background:var(--tag-' + esc(t.color) + ')"></span>' + esc(t.name) + '</button>').join('') + '</div>' : '') +
-      '<div class="pick">' + items.map(x => '<label class="chk" data-pktags="' + esc((x.tagIds || []).join(',')) + '" data-pkname="' + esc((x.name + ' ' + (x.aliases || '') + ' ' + (x.tagNames || '')).toLowerCase()) + '"><input type="checkbox" name="' + name + '" value="' + x.id + '"' + (checked(x.id) ? ' checked' : '') + ' />' +
-        '<span class="dot" style="background:' + esc(x.color) + '"></span>' + esc(x.name) + '</label>').join('') + '</div>';
+      '<div class="pick">' + items.map(x => (x.info && name === 'part' ? '<span class="pkitem">' : '') + '<label class="chk"' + (x.info && x.info.persona ? ' title="' + esc(x.info.persona.slice(0, 120)) + '"' : '') + ' data-pktags="' + esc((x.tagIds || []).join(',')) + '" data-pkname="' + esc((x.name + ' ' + (x.aliases || '') + ' ' + (x.tagNames || '')).toLowerCase()) + '"><input type="checkbox" name="' + name + '" value="' + x.id + '"' + (checked(x.id) ? ' checked' : '') + ' />' +
+        '<span class="dot" style="background:' + esc(x.color) + '"></span>' + esc(x.name) + '</label>' +
+        (x.info && name === 'part' ? '<button type="button" class="ri" data-rinfo="' + x.id + '" title="看「' + esc(x.name) + '」的設定" aria-label="看「' + esc(x.name) + '」的設定">ⓘ</button></span>' : '')).join('') + '</div>';
   }
+
+  // 角色的設定（不用離開這一頁）：人格、技能、發言習慣、記憶、標籤
+  const TIER = { quick: '快速', default: '一般', complex: '深思' };
+  function roleInfo(id) {
+    const x = role(id); if (!x || !x.info) return;
+    let dlg = $('#ri-dlg');
+    if (!dlg) { dlg = document.createElement('dialog'); dlg.id = 'ri-dlg'; dlg.className = 'dlg'; document.body.appendChild(dlg); }
+    const tags = (boot.tags || []).filter(t => (x.tagIds || []).includes(t.id));
+    const sec = (label, v) => '<h3 style="margin:12px 0 4px;font-size:14px">' + label + '</h3>' + (v ? '<div style="white-space:pre-wrap">' + esc(v) + '</div>' : '<div class="muted">（空）</div>');
+    const on = !!document.querySelector('input[name="part"][value="' + id + '"]:checked');
+    dlg.innerHTML = '<div class="dh"><span class="dot" style="background:' + esc(x.color) + '"></span><h2>' + esc(x.name) + '</h2><button type="button" class="x sm" data-riclose>關閉</button></div>' +
+      '<div class="db"><div class="small muted">' + [x.aliases ? '別名：' + esc(x.aliases.split('\n').join('、')) : '', '等級：' + (TIER[x.info.tier] || '一般')].filter(Boolean).join('　') + '</div>' +
+      (tags.length ? '<div style="margin-top:6px">' + tags.map(t => '<span class="tag"><span class="tdot" style="background:var(--tag-' + esc(t.color) + ')"></span>' + esc(t.name) + '</span>').join('') + '</div>' : '') +
+      sec('人格與背景', x.info.persona) + sec('知識與技能', x.info.skills) + sec('發言習慣', x.info.style) + sec('記憶', x.info.memory) + '</div>' +
+      '<div class="df">' + (boot.admin ? '<a class="btn" href="/roles/edit/' + id + '" target="_blank" rel="noopener">在新分頁編輯</a>' : '') +
+      '<button type="button" class="' + (on ? '' : 'primary') + '" data-ritoggle="' + id + '">' + (on ? '移出這一場' : '加入這一場') + '</button></div>';
+    if (!dlg.open) dlg.showModal();
+  }
+  document.addEventListener('click', e => {
+    const t = e.target.closest('[data-riclose],[data-ritoggle]');
+    if (!t) return;
+    const dlg = $('#ri-dlg');
+    if (t.dataset.ritoggle) {
+      const cb = document.querySelector('input[name="part"][value="' + t.dataset.ritoggle + '"]');
+      if (cb) { cb.checked = !cb.checked; read(); draw(); saveDraft(); }
+    }
+    dlg.close();
+  });
   function pkCount() {
     document.querySelectorAll('[data-pkcount]').forEach(el => {
       const n = el.dataset.pkcount;
@@ -159,6 +189,7 @@
   box.addEventListener('click', e => {
     const a = e.target.closest('a,button');
     if (!a) return;
+    if (a.dataset.rinfo) { roleInfo(+a.dataset.rinfo); return; }
     if (a.dataset.pktag) {
       const id = +a.dataset.pktag;
       if (pkTags.has(id)) pkTags.delete(id); else pkTags.add(id);
@@ -205,7 +236,46 @@
       document.querySelectorAll('[data-briefname]').forEach(x => { x.hidden = !!q && !x.dataset.briefname.includes(q); });
     } else if (t.dataset.dk === 'text') cost();
   });
+  // 沒送出的內容暫存在這個分頁（sessionStorage，關掉分頁就清掉）：切到別的頁面再回來可以還原
+  const draftKey = 'rs-setup:' + (boot.mode === 'new' ? 'new' : boot.stage.id);
+  let saveTimer = 0, submitted = false;
+  function saveDraft() {
+    clearTimeout(saveTimer);
+    if (submitted) return;
+    saveTimer = setTimeout(() => { try { read(); sessionStorage.setItem(draftKey, JSON.stringify({ t: Date.now(), d })); } catch (e) { } }, 300);
+  }
+  box.addEventListener('input', saveDraft);
+  box.addEventListener('change', saveDraft);
+  // 上次沒送出的內容：讀進記憶體，讓使用者決定要不要還原（之後的輸入會蓋掉暫存，但這份還在）
+  let pending = null;
+  try {
+    const x = JSON.parse(sessionStorage.getItem(draftKey) || 'null');
+    const same = x && JSON.stringify(x.d) === JSON.stringify(d);
+    if (x && x.d && !same && Date.now() - x.t < 24 * 3600 * 1000) pending = x;
+  } catch (e) { }
+  if (pending) {
+    const bar = document.createElement('div');
+    bar.className = 'alert ok';
+    bar.id = 'setup-restore';
+    bar.innerHTML = '這個分頁有上次沒送出的內容（' + esc(new Date(pending.t).toLocaleString('zh-TW', { hour12: false })) + (pending.d.name ? '，「' + esc(pending.d.name) + '」' : '') + '）。' +
+      '<button type="button" class="sm primary" id="setup-restore-yes" style="margin-left:8px">還原</button> <button type="button" class="sm" id="setup-restore-no">不用了</button>';
+    $('#setup-form').before(bar);
+    $('#setup-restore-yes').addEventListener('click', () => {
+      Object.keys(d).forEach(k => delete d[k]);
+      Object.assign(d, pending.d);
+      d.briefs = d.briefs || {}; d.docs = d.docs || []; d.tpl = '';
+      d.docs.forEach(x => { x.imgs = x.imgs || []; });
+      // 已經不在角色庫的角色拿掉
+      d.roleIds = (d.roleIds || []).filter(id => role(id));
+      draw(); bar.remove();
+      try { sessionStorage.setItem(draftKey, JSON.stringify({ t: Date.now(), d })); } catch (e) { }
+    });
+    $('#setup-restore-no').addEventListener('click', () => { bar.remove(); try { sessionStorage.removeItem(draftKey); } catch (e) { } });
+  }
   $('#setup-form').addEventListener('submit', () => {
+    // 按按鈕時文字框失去焦點會觸發 change：送出後不再暫存，免得把剛清掉的又存回去
+    submitted = true; clearTimeout(saveTimer);
+    try { sessionStorage.removeItem(draftKey); } catch (e) { }
     read();
     const out = { ...d, briefs: Object.fromEntries(Object.entries(d.briefs).filter(([k]) => d.roleIds.includes(+k))) };
     delete out.tpl;
