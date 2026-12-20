@@ -107,15 +107,20 @@ public class IndexModel(RoleStageDb db, StageService stages, StageExport export,
     private string Back() => "/stages" + (Show != null || Q != null ? "?show=" + Uri.EscapeDataString(Show ?? "") + "&q=" + Uri.EscapeDataString(Q ?? "") : "");
 
     /// <summary>匯入完整備份（成品或 RoleStage 匯出的 multi-role-chat）或角色包（multi-role-chat-roles）。</summary>
-    public async Task<IActionResult> OnPostImportAsync(IFormFile? file)
+    public async Task<IActionResult> OnPostImportAsync(IFormFile? file, string? text, bool updateSameName)
     {
         var ct = HttpContext.RequestAborted;
-        if (file == null || file.Length == 0) { TempData["FlashErr"] = "請選擇檔案"; return Redirect("/stages"); }
-        if (file.Length > 200 * 1024 * 1024) { TempData["FlashErr"] = "檔案太大（上限 200 MB）"; return Redirect("/stages"); }
         string json;
-        using (var r = new StreamReader(file.OpenReadStream())) json = await r.ReadToEndAsync(ct);
+        if (file is { Length: > 0 })
+        {
+            if (file.Length > 200 * 1024 * 1024) { TempData["FlashErr"] = "檔案太大（上限 200 MB）"; return Redirect("/stages#import"); }
+            json = await Infrastructure.TextFiles.ReadAsync(file, ct);
+        }
+        else if (!string.IsNullOrWhiteSpace(text)) json = text;
+        else { TempData["FlashErr"] = "請貼上 JSON 或選擇檔案"; return Redirect("/stages#import"); }
         try
         {
+            json = StageExport.CleanJson(json);
             if (json.Contains("\"multi-role-chat-roles\"", StringComparison.Ordinal) && !json.Contains("\"rooms\"", StringComparison.Ordinal))
             {
                 var x = await lib.ImportAsync(json, true, ct);
@@ -123,8 +128,10 @@ public class IndexModel(RoleStageDb db, StageService stages, StageExport export,
             }
             else
             {
-                var x = await export.ImportBackupAsync(json, ct);
-                TempData["Flash"] = "已匯入 " + x.Roles + " 個角色、" + x.Stages + " 場" + (x.Missing.Count > 0 ? "；角色庫裡找不到：" + string.Join("、", x.Missing) + "，這些角色沒有加進場次" : "");
+                var x = await export.ImportBackupAsync(json, ct, updateSameName);
+                TempData["Flash"] = x.Summary();
+                // 只匯入一場時直接打開
+                if (x.StageIds.Count == 1 && x.Missing.Count == 0) return Redirect("/host/" + x.StageIds[0]);
             }
         }
         catch (StageException e)

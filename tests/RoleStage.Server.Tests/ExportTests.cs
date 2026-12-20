@@ -119,7 +119,7 @@ public class ExportTests(TestFactory f) : IClassFixture<TestFactory>
         var r = await Html.PostFileAsync(b, "/stages", "/stages?handler=import", "file", "artifact.json", json);
         Assert.Equal(HttpStatusCode.Redirect, r.StatusCode);
         var page = await b.GetStringAsync("/stages");
-        Assert.Contains("角色庫裡找不到：不存在的人", page);
+        Assert.Contains("角色庫和檔案裡都找不到：不存在的人", page);
         var s = await f.DbAsync(db => db.Stages.Include(x => x.Roles).Include(x => x.Humans).OrderByDescending(x => x.Id).FirstAsync(x => x.Name == "成品的聊天室"));
         Assert.Equal(StageStatus.Ended, s.Status);
         Assert.Equal([(role.Id, "多問技術細節")], s.Roles.Select(x => (x.RoleId, x.Brief)));

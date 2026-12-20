@@ -1,0 +1,23 @@
+@page "/stages/import-guide"
+@model RoleStage.Server.Pages.Stages.ImportGuideModel
+@{ ViewData["Title"] = "匯入引導"; }
+<h1>匯入引導：請其他 AI 寫場景</h1>
+<div class="card">
+    <p style="margin-top:0">把下面這份引導整段複製給其他 AI（ChatGPT、Claude、Gemini 等），再告訴它你想要的場景，例如「幫我寫一場新人到職第一天的部門會議，三個同事，一個很熱心、一個很冷淡、一個在趕專案」。它會照格式寫出一份 JSON，貼回「場次」頁下方的「匯入」就會同時建立新角色、場景和開場對話。</p>
+    <form method="get" class="actions" style="margin-top:0">
+        <label class="chk" style="margin:0"><input type="checkbox" name="roles" value="true" checked="@Model.Roles" onchange="this.form.submit()" />附上角色庫已有的角色名稱（只有名字與別名，不含人格、記憶等設定），讓 AI 可以直接引用</label>
+    </form>
+    <div class="actions">
+        <button class="primary" id="g-copy" type="button">複製引導</button>
+        <a class="btn" href="?download=true&roles=@Model.Roles.ToString().ToLowerInvariant()" download>下載 .md</a>
+        <a class="btn" href="/stages#import">到匯入</a>
+    </div>
+</div>
+<pre id="g-text">@Model.Text</pre>
+@section Scripts {
+<script>
+document.getElementById('g-copy').addEventListener('click', () => {
+  navigator.clipboard.writeText(document.getElementById('g-text').textContent).then(() => { const b = document.getElementById('g-copy'); b.textContent = '已複製'; setTimeout(() => { b.textContent = '複製引導'; }, 2000); }, () => alert('無法複製，請手動選取'));
+});
+</script>
+}
