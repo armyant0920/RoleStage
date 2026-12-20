@@ -21,5 +21,6 @@
   <ItemGroup>
     <!-- 匯入引導（給其他 AI 看的場景檔格式）：原稿在 docs，頁面直接顯示 -->
     <EmbeddedResource Include="..\..\docs\import-guide.md" LogicalName="ImportGuide.md" />
+    <EmbeddedResource Include="..\..\docs\role-pack-guide.md" LogicalName="RolePackGuide.md" />
   </ItemGroup>
 </Project>

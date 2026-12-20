@@ -27,7 +27,7 @@ public class IndexModel(RoleStageDb db, RoleLibrary lib, TimeProvider time) : Pa
         try
         {
             var res = await lib.ImportAsync(text, includeMemory, HttpContext.RequestAborted);
-            ImportMessage = $"匯入完成：新增 {res.Added} 個、更新 {res.Updated} 個" + (res.Skipped.Count > 0 ? "；略過 " + string.Join("、", res.Skipped) : "") + "。";
+            ImportMessage = res.Summary();
         }
         catch (StageException e)
         {

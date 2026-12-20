@@ -1,0 +1,24 @@
+@page "/roles/pack-guide"
+@model RoleStage.Server.Pages.Roles.PackGuideModel
+@{ ViewData["Title"] = "角色包引導"; }
+<h1>角色包引導：請其他 AI 寫角色</h1>
+<div class="card">
+    <p style="margin-top:0">把下面這份引導整段複製給其他 AI（ChatGPT、Claude、Gemini 等），再交給它資料或描述你要的人，例如「從這段會議紀錄整理出每個人的角色」或「幫我設計一個很保守的財務長」。它會照格式寫出一份角色包 JSON，貼進「角色庫」的「匯入對話」，就能逐一決定新建、整合進既有角色、覆蓋或略過。</p>
+    <p class="small muted">如果你手上就是一段對話，也可以直接貼進「匯入對話」讓 RoleStage 自己分析，不一定要先經過其他 AI。想連場景和開場對話一起寫，改用<a href="/stages/import-guide">場景的匯入引導</a>。</p>
+    <form method="get" class="actions" style="margin-top:0">
+        <label class="chk" style="margin:0"><input type="checkbox" name="roles" value="true" checked="@Model.Roles" onchange="this.form.submit()" />附上角色庫已有的角色名稱（只有名字與別名，不含人格、記憶等設定），讓 AI 補充既有角色時用同一個名字</label>
+    </form>
+    <div class="actions">
+        <button class="primary" id="g-copy" type="button">複製引導</button>
+        <a class="btn" href="?download=true&roles=@Model.Roles.ToString().ToLowerInvariant()" download>下載 .md</a>
+        <a class="btn" href="/roles/convert">到匯入對話</a>
+    </div>
+</div>
+<pre id="g-text">@Model.Text</pre>
+@section Scripts {
+<script>
+document.getElementById('g-copy').addEventListener('click', () => {
+  navigator.clipboard.writeText(document.getElementById('g-text').textContent).then(() => { const b = document.getElementById('g-copy'); b.textContent = '已複製'; setTimeout(() => { b.textContent = '複製引導'; }, 2000); }, () => alert('無法複製，請手動選取'));
+});
+</script>
+}

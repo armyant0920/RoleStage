@@ -124,7 +124,7 @@ public class IndexModel(RoleStageDb db, StageService stages, StageExport export,
             if (json.Contains("\"multi-role-chat-roles\"", StringComparison.Ordinal) && !json.Contains("\"rooms\"", StringComparison.Ordinal))
             {
                 var x = await lib.ImportAsync(json, true, ct);
-                TempData["Flash"] = "這是角色包：新增 " + x.Added + " 個、更新 " + x.Updated + " 個角色。";
+                TempData["Flash"] = "這是角色包（只有角色，沒有場景）。" + x.Summary();
             }
             else
             {

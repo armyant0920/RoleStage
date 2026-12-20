@@ -128,6 +128,24 @@
       '<option value="skip"' + (r.action === 'skip' ? ' selected' : '') + '>不建立</option>';
   }
 
+  // 貼上的是 JSON 檔（角色包或完整備份）時回傳 { j }；看得出是角色包但 JSON 壞掉時回傳 { err }；其他（一般對話）回傳 null。
+  // 其他 AI 寫的角色包常在前後加說明文字或 ```json 圍欄，也可能有多餘的逗號，這裡都容忍。
+  function fileOf(text) {
+    const t = String(text || '');
+    const fmt = /"format"\s*:\s*"(multi-role-chat(?:-roles)?)"/.exec(t);
+    try { const j = JSON.parse(t); if (j && typeof j === 'object' && fmt) return { j }; } catch (e) { }
+    if (!fmt) return null;
+    let body = t;
+    const fence = /```(?:json)?\s*\n([\s\S]*?)```/i.exec(body);
+    if (fence) body = fence[1];
+    const a = body.indexOf('{'), b = body.lastIndexOf('}');
+    if (a >= 0 && b > a) {
+      body = body.slice(a, b + 1);
+      for (const x of [body, body.replace(/,(\s*[}\]])/g, '$1')]) { try { const j = JSON.parse(x); if (j && typeof j === 'object') return { j }; } catch (e) { } }
+    }
+    return { err: fmt[1] === 'multi-role-chat-roles' ? '看起來是角色包，但 JSON 格式有錯（可能少了逗號、引號或括號，或沒有輸出完整），請請 AI 重新輸出完整的 JSON。' : '看起來是完整備份或場景檔，請到「場次」頁下方的「匯入」。' };
+  }
+
   // 成品的 openPkg：角色包逐一選擇處理方式
   function openPkg(j) {
     const str = (v, n) => typeof v === 'string' ? v.slice(0, n) : '';
@@ -200,11 +218,10 @@
   async function analyze() {
     const c = C;
     c.text = $('#cv-text').value; c.err = '';
-    try {
-      const j = JSON.parse(c.text);
-      if (j && j.format === 'multi-role-chat') { c.err = '這是完整備份（含聊天室），請到「場次」頁下方的「匯入」。'; draw(); return; }
-      if (j && j.format === 'multi-role-chat-roles') { openPkg(j); return; }
-    } catch (e) { }
+    const f = fileOf(c.text);
+    if (f && f.err) { c.err = f.err; draw(); return; }
+    if (f && f.j.format === 'multi-role-chat') { c.err = '這是完整備份或場景檔（含聊天室），請到「場次」頁下方的「匯入」。'; draw(); return; }
+    if (f && f.j.format === 'multi-role-chat-roles') { openPkg(f.j); return; }
     if (c.text.trim().length < 20) { c.err = '對話太短，至少貼幾句來回。'; draw(); return; }
     c.step = 'busy'; draw();
     try {
@@ -274,7 +291,8 @@
     const t = e.target;
     if (t.id === 'cv-file' && t.files[0]) {
       const text = (await readText(t.files[0])).slice(0, 200000);
-      try { const j = JSON.parse(text); if (j && j.format === 'multi-role-chat-roles') { openPkg(j); return; } } catch (err) { }
+      const f = fileOf(text);
+      if (f && !f.err && f.j.format === 'multi-role-chat-roles') { openPkg(f.j); return; }
       C.text = text; draw();
     } else if (t.dataset.cvact !== undefined) { read(); draw(); }
   });

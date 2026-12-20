@@ -38,7 +38,7 @@
     <label for="cv-file">或選擇文字檔（.txt、.md、.csv；UTF-8 或 Big5 都可以）</label>
     <input type="file" id="cv-file" name="file" accept=".txt,.md,.csv,.json,text/*,application/json" />
     <div class="small muted">超過 3 萬字時，只取開頭與結尾送去分析。分析後會先讓你確認每位發言者要新建、更新哪個既有角色、當作主持人或略過，才寫入角色庫。</div>
-    <div class="actions"><button class="primary">分析對話</button></div>
+    <div class="actions"><button class="primary">分析對話</button><a class="btn" href="/roles/pack-guide">請其他 AI 寫角色包（引導）</a></div>
 </form>
 
 <details class="card">
@@ -47,7 +47,7 @@
         <label>選擇檔案（.json）</label><input type="file" name="File" accept=".json,application/json" />
         <label>或貼上 JSON</label><textarea name="Json" rows="5" placeholder='{"format":"multi-role-chat-roles","version":1,"roles":[…]}'></textarea>
         <label class="chk"><input type="checkbox" name="IncludeMemory" value="true" checked />一併匯入記憶</label>
-        <div class="small muted">同一個 id 的角色會更新（更新前存一版），其他的新增。想逐一決定新建、整合、覆蓋或略過，改在上方「匯入對話」選角色包。</div>
+        <div class="small muted">同一個 id，或名字、別名對得到角色庫的角色會用檔案內容更新（更新前存一版；檔案沒寫的欄位保留原本的內容），其他的新增。想逐一決定新建、整合、覆蓋或略過，改在上方「匯入對話」貼上角色包。其他 AI 寫的角色包前後有說明文字也沒關係。</div>
         <div class="actions"><button class="primary">匯入</button></div>
     </form>
 </details>
