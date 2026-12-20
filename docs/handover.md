@@ -4,8 +4,8 @@
 
 ## 1. 一句話現況
 
-設計已確認。階段 0–1 的程式**已經寫好，但還沒有建置過、沒有資料庫遷移、測試一次都沒跑過**。
-原因是先前的雲端環境連不到 NuGet。程式在分支 **`dev/phase1`**；`main` 目前只有文件。
+設計已確認。階段 0–1 **已建置、已有初始遷移、50 個測試全綠**，也實際啟動走過整個流程（見第 3 節）。**等擁有者驗收。**
+程式在分支 `claude/zealous-hopper-mhn6qi`（由 `dev/phase1` 接續）；`main` 目前只有文件。
 
 ## 2. 擁有者的要求（這一輪）
 
@@ -14,34 +14,29 @@
 - 不要改動 `claudeartifactrepo`（成品版）的任何程式，也不要發布或修改 claude.ai 上的成品。
 - 一律用繁體中文回覆。
 
-## 3. 接手後先做的事（依序）
+## 3. 第一次建置與實測的結果（2026-12-20）
 
-1. **環境**：.NET 8 SDK、SQL Server（Windows 用 LocalDB；Linux 或 macOS 用 Docker）、`dotnet-ef` 工具。
-   ```bash
-   git checkout dev/phase1
-   dotnet tool install --global dotnet-ef --version 8.0.*   # 或用 tool manifest
-   dotnet restore
-   dotnet build
-   ```
-   Linux 上的測試資料庫（測試預設連 localhost:14334）：
-   ```bash
-   docker run -d --name rs-mssql -e ACCEPT_EULA=Y -e MSSQL_PID=Express \
-     -e 'MSSQL_SA_PASSWORD=RoleStage_Dev_Passw0rd!' -p 14334:1433 mcr.microsoft.com/mssql/server:2022-latest
-   ```
-   也可以用環境變數 `ROLESTAGE_TEST_DB` 指定任何 SQL Server（不含 Database，測試會自己建、自己刪）。
-2. **修編譯錯誤**：程式沒有編譯過，一定會有錯。`TreatWarningsAsErrors` 是開的（沿用 ChatNow 的 `Directory.Build.props`）。
-3. **產生第一個遷移**（還沒有任何遷移檔，啟動時的 `MigrateAsync` 需要它）：
-   ```bash
-   dotnet ef migrations add Initial --project src/RoleStage.Data.SqlServer --startup-project src/RoleStage.Server
-   ```
-   遷移產生時不需要連線。設計時的工廠在 `SqlServerSetup.cs`，預設用 LocalDB 的連線字串，可用 `ROLESTAGE_DESIGN_DB` 覆蓋。
-4. **跑測試**：`dotnet test`，全部要綠。測試說明見第 6 節。
-5. **實際跑起來看**：
-   - Windows：VS 開 `RoleStage.sln` 按 F5（profile `RoleStage`，http://localhost:5280），第一次會進設定精靈。
-   - Linux：`dotnet run --project src/RoleStage.Server --launch-profile RoleStage-Docker`，連線字串由 profile 帶入。
-   - 走完一次：精靈 → 匯入角色包 → 場次頁建一場試聊 → 主持頁發言 → 送出紀錄檢查提示 → 建用戶端金鑰 → 用 `/openapi` 打 API。
-   - 要真的接 AI 時，用 Ollama 或擁有者提供的來源；沒有 AI 也能驗證到「無法呼叫 AI，已暫停」為止。
-6. 都通過後：寫 README 的使用方法與 `docs/API.md`，合併進 `main`，通知擁有者驗收。
+環境：Linux 雲端容器，.NET 8.0 SDK，SQL Server 2022 Express（Docker，localhost:14334）。
+
+- **建置**：修了 5 個編譯錯誤（設計時工廠、PromptBuilder 的方法群組、HostController 的變數名稱、兩個 xUnit 分析器規則）。
+- **遷移**：`Initial` 已產生。注意啟動專案要用 SqlServer 專案本身（用 Server 專案的話，DI 會因為還沒設定資料庫而丟例外）：
+  ```bash
+  dotnet ef migrations add 名稱 --project src/RoleStage.Data.SqlServer --startup-project src/RoleStage.Data.SqlServer
+  ```
+- **測試發現並修好的問題**：
+  - HostController 的篩選器方法被當成動作（加 `[NonAction]`）；場次編號改從路由取，因為不是每個動作都有 `id` 參數。
+  - 建立場次的 201、真人發言的 202 被 `ObjectResult` 蓋成 200。
+  - 長輪詢被只給主持人看的訊息或狀態改變喚醒時，會回空的結果；也可能漏掉讀取與等待之間進來的訊息。
+  - `(ClientId, ExternalRef)` 唯一索引用了 `HasFilter(null)`，SQL Server 把 NULL 當成相同值，同一個用戶端建不了第二場。
+  - Razor 把中文編成 `&#x...;`（加 `WebEncoderOptions`）。
+  - 設定完成後，管理員再進 `/setup` 改為回首頁。
+  - 點名提示的刻意差異寫進 `decisions.md`，對照測試據此比對，其餘仍逐字相同。
+- **實際跑起來發現並修好的問題**：
+  - 主持頁的啟動資料用 PascalCase 序列化，JS 讀不到，「加入角色」和 AI 來源下拉是空的。
+  - 從資料庫讀回的時間沒有 `Z`（EF 加了 UTC 轉換，不影響遷移）。
+  - 正式環境中 API 的未處理例外會導到錯誤頁（POST 再被防偽驗證擋成 400）；改成一律回 problem+json 500 `internal_error`。
+- **實測走過**（用假的 OpenAI 相容服務當 AI）：精靈（管理員、AI 來源測試連線）→ 匯入角色包 → 建試聊 → 主持頁發言、角色回應、內心獨白、交代、點名、暫停／繼續、收回、「這一輪」→ 送出紀錄與洩漏檢查 → 建用戶端金鑰 → 用 API 建場次、發言（202、重送 200）、長輪詢、409、400、401、404 → 主持連結只開那一場、用戶端拿不到交代 → `/openapi` 正常。
+- **沒有實測**：真的 AI 模型（Ollama、Anthropic、Claude Code）；Windows 上的 LocalDB 與 F5；Claude Code 在 Windows 上的參數處理。
 
 ## 4. 程式地圖
 
@@ -91,7 +86,7 @@ tests/parity/make-fixtures.js      用成品自己的函式產生提示對照資
   - 涵蓋：私下交代、靜音、場景、目標、資料可見範圍、真人身分、旁白、代打、以真人發言、點名、暫停、繼續、檢查目標、結束、重開，以及每一輪的送出紀錄。
 - **管理頁**：儀表板（24 小時用量、錯誤、洩漏警示）、角色庫（匯入匯出成品的角色包）、場次（建試聊、刪除）、AI 來源、用戶端金鑰（只顯示一次、可停用或重產、切換主持權限）、送出紀錄（完整提示與回覆）、帳號。
 
-## 6. 測試（已寫，沒跑過）
+## 6. 測試（50 個，全綠）
 
 | 檔案 | 驗證什麼 |
 |---|---|
@@ -133,7 +128,9 @@ tests/parity/make-fixtures.js      用成品自己的函式產生提示對照資
 - **收回訊息時，「誰看過」以送出紀錄的時間判斷**：收回前被送過提示的角色就算看過。
 - 輪流發言的「設定是否改過」以 `Stage.UpdatedAt` 判斷，對應成品的 `r.rev`。
 
-## 10. 驗收時給擁有者的說明（草稿，測完後再定稿）
+## 10. 驗收時給擁有者的說明
+
+已定稿，寫在 `README.md` 的「使用方法」，API 在 `docs/API.md`。以下是原本的草稿。
 
 1. 啟動：Visual Studio 按 F5，或 `dotnet run`。第一次會進設定精靈（資料庫 → 管理員 → AI 來源）。
 2. 角色庫：匯入成品匯出的角色包，或直接新增。

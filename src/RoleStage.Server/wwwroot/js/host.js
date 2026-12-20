@@ -122,7 +122,7 @@
       h.push('<div class="rolecard" data-role="' + r.id + '"><div class="head"><span class="dot" style="background:' + esc(r.color) + '"></span><b>' + esc(r.name) + '</b>' +
         '<label class="chk small" style="margin:0 0 0 auto"><input type="checkbox" data-mute="' + r.id + '"' + (r.muted ? ' checked' : '') + ' />靜音</label>' +
         '<button class="sm" data-nudge="' + r.id + '">點名</button><button class="sm danger" data-remove="' + r.id + '">移出</button></div>' +
-        '<label class="small" style="font-weight:normal;margin:6px 0 2px">私下交代（只有他看得到）</label>' +
+        '<label class="small" style="font-weight:normal;margin:6px 0 2px">私下交代（只有這個角色看得到）</label>' +
         '<textarea data-brief="' + r.id + '" rows="3">' + esc(r.brief) + '</textarea>' +
         '<div class="actions" style="margin-top:4px"><button class="sm" data-savebrief="' + r.id + '">儲存交代</button></div>' +
         '<div class="sc" data-sc="' + r.id + '"></div></div>');

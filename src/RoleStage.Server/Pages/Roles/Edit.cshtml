@@ -23,6 +23,6 @@
     <div class="actions">
         <button class="primary">儲存</button>
         <a class="btn" href="/roles">返回</a>
-        @if (Model.Role.Id != 0) { <button class="danger" asp-page-handler="delete" onclick="return confirm('刪除這個角色？他會從所有場次中移除。')">刪除</button> }
+        @if (Model.Role.Id != 0) { <button class="danger" asp-page-handler="delete" onclick="return confirm('刪除這個角色？這個角色會從所有場次中移除。')">刪除</button> }
     </div>
 </form>

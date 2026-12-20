@@ -1,4 +1,6 @@
 @page
+@* 表單送出時出錯也會轉到這裡（POST），不檢查防偽權杖 *@
+@attribute [Microsoft.AspNetCore.Mvc.IgnoreAntiforgeryToken]
 @{ ViewData["Title"] = "錯誤"; }
 <h1>發生錯誤</h1>
 <p class="muted">伺服器處理這個請求時出錯了。詳細原因記在伺服器的記錄中。</p>

@@ -86,6 +86,7 @@ public sealed class StagesController(RoleStageDb db, StageService stages, StageE
 
     /// <summary>建立一場對話。</summary>
     [HttpPost]
+    [ProducesResponseType<StageDto>(StatusCodes.Status201Created)]
     public Task<ActionResult<StageDto>> Create(CreateStageRequest req, CancellationToken ct) => RunWith(async () =>
     {
         var s = await stages.CreateAsync(ClientId, req.Name ?? "", req.Topic, req.ExternalRef, req.RoleIds, ct);
@@ -159,8 +160,10 @@ public sealed class StagesController(RoleStageDb db, StageService stages, StageE
         return StageMapper.ToDto(s, engine);
     });
 
-    /// <summary>真人說了一句話。角色會在背景決定要不要回應；回應用 GET messages 取得。</summary>
+    /// <summary>真人說了一句話：新訊息回 202，同一個 externalId 重複送出回 200（只記一次）。角色會在背景決定要不要回應；回應用 GET messages 取得。</summary>
     [HttpPost("{id:int}/messages")]
+    [ProducesResponseType<MessageDto>(StatusCodes.Status202Accepted)]
+    [ProducesResponseType<MessageDto>(StatusCodes.Status200OK)]
     public Task<ActionResult<MessageDto>> Post(int id, PostMessageRequest req, CancellationToken ct) => RunWith(async () =>
     {
         var s = await stages.GetAsync(id, ClientId, ct);

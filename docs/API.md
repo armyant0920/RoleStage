@@ -1,0 +1,155 @@
+# RoleStage API
+
+給 ChatNow 等用戶端呼叫的 REST API。執行中的伺服器在 `/openapi` 有可以直接試打的文件（Swagger），欄位說明以那裡為準；這份文件說明整體用法與規則。
+
+## 驗證
+
+- 每個用戶端一把金鑰，在管理頁「用戶端」建立。金鑰只在建立或重新產生時顯示一次。
+- 每個請求帶 `Authorization: Bearer rsk_…`。
+- 用戶端**只看得到、只能操作自己建立的場次**。管理頁建立的試聊不屬於任何用戶端，用戶端看不到。
+- 「給主持權限」的金鑰才能呼叫 `/api/stages/{id}/host/...`（主持人 API）。ChatNow 這類一般用戶端不需要主持權限：主持人改用主持連結到 RoleStage 的主持頁操作，私密內容不經過用戶端。
+
+## 錯誤格式
+
+錯誤一律是 `application/problem+json`，帶機器可判斷的 `code`：
+
+```json
+{ "title": "找不到這場對話", "status": 404, "code": "stage_not_found" }
+```
+
+| 狀態 | code（舉例） | 意思 |
+|---|---|---|
+| 400 | `validation_failed`（附 `errors`）、`unknown_action`、`no_goal` | 輸入不正確 |
+| 401 | `unauthorized` | 沒帶金鑰、金鑰錯誤或已停用 |
+| 403 | `host_access_required` | 這把金鑰沒有主持權限 |
+| 404 | `stage_not_found`、`role_not_found`、`message_not_found`、`human_not_found` | 找不到，或不是這個用戶端的 |
+| 409 | `stage_exists`、`stage_ended`、`busy` | 狀態衝突 |
+| 500 | `internal_error` | 伺服器錯誤（原因只記在伺服器記錄檔） |
+| 503 | `setup_required` | 伺服器還沒完成初次設定 |
+
+時間一律是 UTC（ISO 8601，結尾 `Z`）。列舉值用字串（例如 `"Open"`、`"Human"`）。
+
+## 典型流程
+
+```
+GET  /api/roles                              有哪些角色可以加入
+POST /api/stages                             建立一場對話（201）
+POST /api/stages/{id}/messages               真人說話（202）
+GET  /api/stages/{id}/messages?after=N&wait=25   取得角色的發言（長輪詢）
+```
+
+1. 建立場次時指定角色與真人。`externalRef` 是用戶端那邊的編號（例如 ChatNow 的對話編號），同一個用戶端內不能重複，之後可用 `GET /api/stages?externalRef=…` 找回來。
+2. 真人每說一句就 `POST messages`。RoleStage 在背景決定哪些角色要開口，**這個呼叫不會等角色回覆**。
+3. 用 `GET messages` 取角色的發言：`after` 帶上次回應的 `last`，`wait` 最多 30 秒。沒有新訊息時，伺服器會等到有新的公開訊息或逾時才回應。
+
+## 用戶端 API
+
+### 角色
+
+| 方法 | 路徑 | 說明 |
+|---|---|---|
+| GET | `/api/roles` | 角色庫裡的角色：`id`、`key`、`name`、`aliases`、`color`。**拿不到**人格、記憶、技能、發言習慣。 |
+
+### 場次
+
+| 方法 | 路徑 | 說明 |
+|---|---|---|
+| POST | `/api/stages` | 建立。回 201 與場次內容。 |
+| GET | `/api/stages?externalRef=` | 這個用戶端的場次（最新的 200 場）。 |
+| GET | `/api/stages/{id}` | 一場的內容與目前活動。 |
+| PATCH | `/api/stages/{id}` | 修改名稱、場景、續聊上限、安靜秒數、主持人、狀態（`Open`／`Ended`）。只傳要改的欄位。 |
+| DELETE | `/api/stages/{id}` | 刪除。訊息、內心獨白、自評、私下交代、資料與送出紀錄**一起刪除**，無法復原。 |
+| POST | `/api/stages/{id}/roles` | 加入角色：`{ "roleId": 3 }`。 |
+| DELETE | `/api/stages/{id}/roles/{roleId}` | 移出角色。 |
+| PUT | `/api/stages/{id}/humans/{externalId}` | 新增或修改真人：`name`、`identity`、`present`。 |
+| POST | `/api/stages/{id}/host-link` | 主持連結（10 分鐘內有效），見下方。 |
+
+建立場次的內容：
+
+```json
+{
+  "name": "週會",
+  "topic": "討論下週的上線日期",
+  "externalRef": "chatnow-conv-42",
+  "roleIds": [1, 2],
+  "humans": [ { "externalId": "u1", "name": "小林", "identity": "專案負責人" } ],
+  "hostExternalId": "u1",
+  "maxTurns": 8,
+  "quietSeconds": 3
+}
+```
+
+- `topic`、真人的 `identity` 所有角色都看得到。
+- `maxTurns`（1–40）：真人沒說話時，角色之間最多自動續聊幾輪。
+- `quietSeconds`（0–60）：真人停下來幾秒後角色才接話。
+
+回應裡的 `activity` 是這場目前的狀態：`busy`（正在輪流發言）、`paused`、`waitingHuman`（角色在等真人回答）、`thinking`（正在想的角色編號）、`judging`（正在判定目標）。可以拿來顯示「正在輸入」。
+
+### 訊息
+
+| 方法 | 路徑 | 說明 |
+|---|---|---|
+| POST | `/api/stages/{id}/messages` | 真人說話。新訊息回 **202**；同一個 `externalId` 重複送出回 **200**，只記一次。 |
+| GET | `/api/stages/{id}/messages?after=&wait=&limit=` | 公開訊息，由舊到新。 |
+| POST | `/api/stages/{id}/messages/{externalId}/retract` | 收回一則真人訊息（以用戶端的訊息編號指定）。回 204。 |
+
+```json
+POST /api/stages/5/messages
+{ "human": { "externalId": "u1", "name": "小林" }, "text": "大家覺得下週能上線嗎？", "externalId": "chatnow-msg-1001" }
+```
+
+- 第一次出現的真人會自動加入這場。
+- `externalId` 是用戶端那邊的訊息編號：Webhook 重送時不會重複，收回時用它指定。
+
+`GET messages` 的回應：
+
+```json
+{
+  "items": [
+    { "seq": 2, "kind": "Role", "speaker": { "type": "role", "roleId": 1, "name": "阿哲" },
+      "text": "下週有點趕。", "retracted": false, "createdAt": "2026-12-20T06:48:54.0496007Z" }
+  ],
+  "last": 2,
+  "activity": { "busy": true, "paused": false, "waitingHuman": false, "thinking": [2], "judging": false }
+}
+```
+
+- `kind`：`Human`、`Role`、`Narration`（旁白）。只給主持人看的系統訊息不會出現。
+- `last`：下次呼叫帶 `after=last`。
+- 收回的訊息 `retracted` 為 `true`、`text` 是空字串（原文不再對外提供）。
+
+### 主持連結
+
+```json
+POST /api/stages/5/host-link
+{ "hostExternalId": "u1" }
+→ { "url": "http://伺服器/host-enter?t=…", "expiresAt": "2026-12-20T06:58:54Z" }
+```
+
+把 `url` 給主持人用瀏覽器打開，就會進到 RoleStage 這一場的主持頁：寫私下交代、看內心獨白與自評、設目標、看送出紀錄。連結 10 分鐘內有效，只能進這一場，進不了管理頁。
+
+## 主持人 API
+
+路徑都在 `/api/stages/{id}/host` 下。需要有主持權限的金鑰，或主持頁的登入（Cookie；POST／PUT／DELETE 要帶 `X-RoleStage: 1` 標頭）。這些 API 會回傳私密內容，**不要給一般用戶端主持權限**。
+
+| 方法 | 路徑 | 說明 |
+|---|---|---|
+| GET | `/host?afterSeq=` | 主持人看到的全部內容：場次、目標、前情提要、角色（含私下交代）、資料、所有訊息（含系統訊息）、內心獨白、自評。 |
+| GET | `/host/rounds/{roundId}` | 某一輪每個角色的送出紀錄：結果、洩漏檢查、錯誤。 |
+| PUT | `/host/roles/{roleId}` | 私下交代（`brief`）、靜音（`muted`）。 |
+| PUT | `/host/settings` | 名稱、場景、續聊上限、安靜秒數、目標（`goal`、`goalAuto`）、內心獨白開關（`thoughtsOn`）、限時（`limitMinutes`）、AI 來源（`aiProviderId` 或 `useDefaultProvider`）。 |
+| POST | `/host/roles` | 加入角色。 |
+| DELETE | `/host/roles/{roleId}` | 移出角色。 |
+| PUT | `/host/humans/{externalId}` | 修改真人的名稱、身分、是否在場。 |
+| PUT | `/host/documents` | 整批取代資料（最多 12 份）：`title`、`text`、`visibleToAll`、`visibleRoleIds`。 |
+| POST | `/host/narrate` | 旁白：`{ "text": "…" }`，公開，不屬於任何人。 |
+| POST | `/host/puppet` | 代替角色發言：`{ "roleId": 1, "text": "…" }`，其他人看不出是代打。 |
+| POST | `/host/as-human` | 以真人發言（試聊用），內容和用戶端的 `POST messages` 相同。 |
+| POST | `/host/messages/{seq}/retract` | 收回一則訊息（以 `seq` 指定）。 |
+| POST | `/host/control` | `{ "action": "…" }`：`pause`、`resume`、`nudge`（點名，帶 `roleId`）、`checkGoal`、`end`、`reopen`。 |
+
+## 其他
+
+- `GET /health`（不需金鑰）：`{"status":"ok"}`；資料庫連不上時是 `database_unavailable`，還沒設定時是 `setup_required`。
+- 只支援單一伺服器執行個體（訊息編號與長輪詢的通知在記憶體中）。
+- 伺服器重新啟動後，暫停、續聊輪數等執行期狀態會歸零；資料庫內容不受影響。

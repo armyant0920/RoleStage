@@ -117,7 +117,11 @@ builder.Services.AddSwaggerGen(o =>
 
 var app = builder.Build();
 
-if (!app.Environment.IsDevelopment()) app.UseExceptionHandler("/Error");
+// API 的未處理例外一律回 problem+json（原因記在記錄檔，不回給用戶端）；網頁在正式環境顯示錯誤頁
+app.UseWhen(c => c.Request.Path.StartsWithSegments("/api"), a => a.UseExceptionHandler(e => e.Run(ctx =>
+    ApiProblem.WriteAsync(ctx, 500, "internal_error", "伺服器發生錯誤，請稍後再試"))));
+if (!app.Environment.IsDevelopment())
+    app.UseWhen(c => !c.Request.Path.StartsWithSegments("/api"), a => a.UseExceptionHandler("/Error"));
 app.UseStaticFiles();
 app.UseMiddleware<SetupGateMiddleware>();
 app.UseSwagger(o => o.RouteTemplate = "openapi/{documentName}.json");

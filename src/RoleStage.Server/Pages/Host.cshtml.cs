@@ -13,6 +13,7 @@ public class HostModel(RoleStageDb db) : PageModel
     public int Id;
     public string StageName = "";
     public string BootJson = "{}";
+    private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
 
     public async Task<IActionResult> OnGetAsync(int id)
     {
@@ -24,7 +25,7 @@ public class HostModel(RoleStageDb db) : PageModel
         var roles = await db.Roles.AsNoTracking().OrderBy(r => r.Name).Select(r => new { r.Id, r.Name, r.Color }).ToListAsync();
         var providers = await db.AiProviders.AsNoTracking().OrderBy(p => p.Name).Select(p => new { p.Id, p.Name, p.IsDefault }).ToListAsync();
         // 放進 <script type="application/json">：把 < 轉義，避免名稱中的 </script> 結束標籤
-        BootJson = JsonSerializer.Serialize(new { id, admin = User.IsAdmin(), library = roles, providers }).Replace("<", "\\u003c");
+        BootJson = JsonSerializer.Serialize(new { id, admin = User.IsAdmin(), library = roles, providers }, JsonOpts).Replace("<", "\\u003c");
         return Page();
     }
 }

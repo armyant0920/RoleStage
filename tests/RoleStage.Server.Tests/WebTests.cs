@@ -85,7 +85,12 @@ public class WebTests(TestFactory f) : IClassFixture<TestFactory>
         Assert.Equal(HttpStatusCode.Redirect, r.StatusCode);
         var hostUrl = r.Headers.Location!.OriginalString;
         var id = int.Parse(hostUrl.Split('/').Last());
-        Assert.Equal(HttpStatusCode.OK, (await b.GetAsync(hostUrl)).StatusCode);
+        var page = await b.GetAsync(hostUrl);
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        // 主持頁的 JS 讀的是小寫開頭的欄位（角色庫、AI 來源下拉）
+        var html = await page.Content.ReadAsStringAsync();
+        Assert.Contains("\"library\":[{\"id\":", html);
+        Assert.Contains("\"providers\":[{\"id\":", html);
 
         f.Ai.Respond = p => FakeAi.Reply(["老闆好"], urgency: 6, expectReply: "老闆");
         var noHeader = await b.PostAsJsonAsync($"/api/stages/{id}/host/as-human", new { human = new { externalId = "host", name = "老闆" }, text = "大家好" });
@@ -97,6 +102,8 @@ public class WebTests(TestFactory f) : IClassFixture<TestFactory>
         var view = await (await b.GetAsync($"/api/stages/{id}/host")).Json2();
         Assert.Contains(view["messages"]!.AsArray(), m => m!["text"]!.GetValue<string>() == "老闆好");
         Assert.Contains("老闆", PromptOf(role.Name));
+        // 從資料庫讀回的時間也標成 UTC
+        Assert.All(view["messages"]!.AsArray(), m => Assert.EndsWith("Z", m!["createdAt"]!.GetValue<string>()));
     }
 
     private string PromptOf(string name) => f.Ai.Prompts.Last(p => FakeAi.For(p, name));

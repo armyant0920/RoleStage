@@ -54,7 +54,7 @@ pre{background:#f3f4f6;border:1px solid var(--line);border-radius:8px;padding:10
 .msg.sys{background:none;color:var(--mut);font-size:13px;padding:2px 10px}
 .msg.retracted .body{text-decoration:line-through;color:var(--mut)}
 .thought{margin:2px 0 6px 18px;font-size:13px;color:#6b5a2b;background:#fffaeb;border-radius:6px;padding:4px 8px}
-.compose{display:flex;gap:8px;margin-top:10px;align-items:flex-end}
+.compose{display:flex;gap:8px;margin-top:10px;align-items:flex-end}.compose button{white-space:nowrap}
 .compose select{width:auto;max-width:220px}.compose textarea{min-height:44px;height:44px}
 .status{font-size:13px;color:var(--mut);margin:6px 0}
 .rolecard{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:8px;background:#fff}

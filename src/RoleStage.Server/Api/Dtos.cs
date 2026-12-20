@@ -14,10 +14,10 @@ public sealed class HumanDto
     public string ExternalId { get; set; } = "";
     [StringLength(64)]
     public string? Name { get; set; }
-    /// <summary>他在這個場景中的身分，所有角色都看得到。不傳則不變。</summary>
+    /// <summary>這位真人在場景中的身分，所有角色都看得到。不傳則不變。</summary>
     [StringLength(300)]
     public string? Identity { get; set; }
-    /// <summary>還在場。false 時角色不再把他當成在場的真人。</summary>
+    /// <summary>還在場。false 時角色不再把這位真人當成在場者。</summary>
     public bool? Present { get; set; }
 }
 
