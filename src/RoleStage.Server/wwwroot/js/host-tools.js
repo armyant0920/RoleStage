@@ -159,12 +159,39 @@
     if (dlg.open) drawReport();
   }
 
+  // ---------------- 匯出對話、完整備份、另存成新場次（成品的 openXport、另存成新聊天室） ----------------
+  const XP = [['sys', '系統訊息（輪替說明等只有主持人看得到的行）', false], ['thoughts', '各角色的內心獨白', false], ['briefs', '私下交代、角色自評與檢查目標', false],
+    ['docs', '資料', false], ['reports', '觀察報告', true], ['retracted', '收回訊息的原文（不勾時只寫「某某收回了一則訊息」）', false]];
+  function xpUrl() { return H.API + '/export/markdown?' + XP.map(x => x[0] + '=' + (document.querySelector('[data-xo="' + x[0] + '"]').checked ? 'true' : 'false')).join('&'); }
+  function openExport() {
+    const V = H.view();
+    const body = '<h3 style="margin-top:0">匯出對話</h3><p class="small" style="margin-top:0">產生一份可以直接閱讀的 Markdown 檔：標題、場景說明、參與者、時間，以及每則公開發言的時間與發言者。下面勾選的內容只有主持人看得到，匯出前請想好這份檔案會給誰。</p>' +
+      XP.map(x => '<label class="chk"><input type="checkbox" data-xo="' + x[0] + '"' + (x[2] ? ' checked' : '') + ' />' + esc(x[1]) + '</label>').join('') +
+      '<div class="actions"><button id="xp-copy">複製</button><a class="btn primary" id="xp-dl" download href="#">下載 Markdown</a></div>' +
+      '<h3>完整備份</h3><p class="small" style="margin-top:0">這一場的全部內容（含私密內容）與角色庫，格式和「多角色模擬」成品相同（multi-role-chat），可以在成品或另一台 RoleStage 匯入。</p>' +
+      '<div class="actions"><a class="btn" download href="' + H.API + '/export/backup">下載完整備份（JSON）</a></div>' +
+      (H.boot.admin ? '<h3>另存成新場次</h3><p class="small" style="margin-top:0">用這一場目前的設定（角色、私下交代、資料、真人、目標、限時）開一場新的，不帶對話；這一場不變。</p>' +
+      '<label for="xp-name">新場次的名稱</label><input type="text" id="xp-name" maxlength="100" value="' + esc(V.stage.name + '（副本）') + '" />' +
+      '<div class="actions"><button class="primary" id="xp-clone">另存並打開</button></div>' : '');
+    open('匯出／另存：' + V.stage.name, body, '');
+  }
+
   // ---------------- 事件 ----------------
   document.addEventListener('click', e => {
     const t = e.target.closest('button,a');
     if (!t) return;
     const d = t.dataset;
     if (t.id === 'h-mem') openMemory();
+    else if (t.id === 'h-xp') openExport();
+    else if (t.id === 'xp-dl') t.href = xpUrl();
+    else if (t.id === 'xp-copy') {
+      fetch(xpUrl(), { credentials: 'same-origin' }).then(r => r.ok ? r.text() : Promise.reject(new Error('HTTP ' + r.status)))
+        .then(x => navigator.clipboard.writeText(x)).then(() => H.toast('已複製這場的對話（Markdown）'), e => H.toast('無法複製：' + e.message, true));
+    }
+    else if (t.id === 'xp-clone') {
+      t.disabled = true;
+      H.call('POST', '/clone', { name: $('#xp-name').value.trim() }).then(r => { location.href = '/host/' + r.id; }, e => { H.toast(e.message, true); t.disabled = false; });
+    }
     else if (t.id === 'h-rep') openReport();
     else if (t.id === 'mem-gen') genMemory();
     else if (t.id === 'mem-save') saveMemory();

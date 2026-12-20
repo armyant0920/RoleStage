@@ -100,6 +100,10 @@ public class Stage
     public int QuietSeconds { get; set; } = 4;
     public bool ThoughtsOn { get; set; } = true;
     public bool ThinkLite { get; set; }
+    /// <summary>主持方旁觀（不在場）：角色之間自己對話，提示不列真人。</summary>
+    public bool Spectate { get; set; }
+    /// <summary>封存：不在清單上列出（成品的 archived）。</summary>
+    public bool Archived { get; set; }
     public string Goal { get; set; } = "";
     public bool GoalAuto { get; set; }
     /// <summary>上次目標判定的結果（JSON）。</summary>

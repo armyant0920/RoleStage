@@ -43,6 +43,7 @@ builder.Services.AddHostedService<EngineHostedService>();
 builder.Services.AddScoped<StageService>();
 builder.Services.AddScoped<RoleLibrary>();
 builder.Services.AddSingleton<MeetingService>();
+builder.Services.AddScoped<StageExport>();
 
 builder.Services.AddAuthentication(AuthNames.Cookie)
     .AddCookie(AuthNames.Cookie, o =>

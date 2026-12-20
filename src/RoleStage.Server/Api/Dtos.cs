@@ -209,3 +209,12 @@ public sealed class ReportRequest
 }
 
 public sealed record StageReportDto(long Id, int RoleId, string RoleName, string Subject, string SubjectLabel, string Focus, string Text, DateTime CreatedAt);
+
+public sealed class CloneRequest
+{
+    /// <summary>新場次的名稱；不傳或和原本相同時是「原名（副本）」。</summary>
+    [StringLength(100)]
+    public string? Name { get; set; }
+}
+
+public sealed record CloneResultDto(int Id, string Name);

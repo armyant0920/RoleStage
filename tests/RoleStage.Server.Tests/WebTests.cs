@@ -31,6 +31,23 @@ internal static partial class Html
         return await c.PostAsync(postUrl, new FormUrlEncodedContent(form));
     }
 
+    /// <summary>同一個欄位名稱可以出現多次（例如勾選多個場次）。</summary>
+    public static async Task<HttpResponseMessage> PostFormListAsync(HttpClient c, string pageUrl, string postUrl, List<KeyValuePair<string, string>> form)
+    {
+        form.Add(new("__RequestVerificationToken", await TokenAsync(c, pageUrl)));
+        return await c.PostAsync(postUrl, new FormUrlEncodedContent(form));
+    }
+
+    public static async Task<HttpResponseMessage> PostFileAsync(HttpClient c, string pageUrl, string postUrl, string field, string fileName, string content)
+    {
+        var form = new MultipartFormDataContent
+        {
+            { new StringContent(await TokenAsync(c, pageUrl)), "__RequestVerificationToken" },
+            { new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes(content)), field, fileName },
+        };
+        return await c.PostAsync(postUrl, form);
+    }
+
     public static async Task LoginAsync(HttpClient c)
     {
         var r = await PostFormAsync(c, "/login", "/login", new() { ["UserName"] = "admin", ["Password"] = "admin-password" });

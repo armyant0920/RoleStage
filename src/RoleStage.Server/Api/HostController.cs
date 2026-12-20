@@ -18,7 +18,7 @@ namespace RoleStage.Server.Api;
 [ApiController]
 [Route("api/stages/{id:int}/host")]
 [Authorize(AuthenticationSchemes = AuthNames.Cookie + "," + AuthNames.ApiKey)]
-public sealed class HostController(RoleStageDb db, StageService stages, StageEngine engine, MeetingService meeting) : ControllerBase, IAsyncActionFilter
+public sealed class HostController(RoleStageDb db, StageService stages, StageEngine engine, MeetingService meeting, StageExport export) : ControllerBase, IAsyncActionFilter
 {
     private Stage _s = null!;
 
@@ -274,5 +274,32 @@ public sealed class HostController(RoleStageDb db, StageService stages, StageEng
     {
         await db.StageReports.Where(r => r.StageId == _s.Id && r.Id == reportId).ExecuteDeleteAsync(ct);
         return NoContent();
+    }
+
+    // ---------------- 匯出與另存 ----------------
+
+    /// <summary>
+    /// 匯出對話（Markdown）。預設只有公開內容與觀察報告；勾選的私密內容只有主持人看得到，匯出前想好檔案會給誰。
+    /// </summary>
+    [HttpGet("export/markdown")]
+    public async Task<IActionResult> ExportMarkdown(int id, [FromQuery] bool sys = false, [FromQuery] bool thoughts = false, [FromQuery] bool briefs = false,
+        [FromQuery] bool docs = false, [FromQuery] bool reports = true, [FromQuery] bool retracted = false, CancellationToken ct = default)
+    {
+        var (name, text) = await export.MarkdownAsync(_s.Id, new MarkdownOptions(sys, thoughts, briefs, docs, reports, retracted), ct);
+        return File(System.Text.Encoding.UTF8.GetBytes(text), "text/markdown; charset=utf-8", name);
+    }
+
+    /// <summary>這一場的完整備份（multi-role-chat v1，和成品互通；含角色庫的所有角色）。</summary>
+    [HttpGet("export/backup")]
+    public async Task<IActionResult> ExportBackup(int id, CancellationToken ct)
+        => File(System.Text.Encoding.UTF8.GetBytes(await export.BackupAsync([_s.Id], ct)), "application/json; charset=utf-8", StageExport.SafeName(_s.Name) + ".json");
+
+    /// <summary>另存成新場次：用這一場的設定開一場新的（不帶對話），這一場不變。</summary>
+    [HttpPost("clone")]
+    public async Task<CloneResultDto> Clone(int id, CloneRequest req, CancellationToken ct)
+    {
+        var s = await export.CloneAsync(_s.Id, req.Name, ct);
+        if (_s.ClientId != null) { s.ClientId = _s.ClientId; await db.SaveChangesAsync(ct); }
+        return new CloneResultDto(s.Id, s.Name);
     }
 }

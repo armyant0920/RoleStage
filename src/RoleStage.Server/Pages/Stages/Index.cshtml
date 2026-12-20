@@ -3,22 +3,63 @@
 @{ ViewData["Title"] = "場次"; }
 <h1>場次</h1>
 @if (Model.Error != null) { <div class="alert err">@Model.Error</div> }
+<form method="get" class="actions" style="margin:0 0 12px">
+    <input type="text" name="q" value="@Model.Q" placeholder="搜尋名稱、場景、角色" style="max-width:280px" />
+    <select name="show" style="width:auto">
+        <option value="" selected="@(string.IsNullOrEmpty(Model.Show))">全部（不含封存）</option>
+        <option value="open" selected="@(Model.Show == "open")">進行中</option>
+        <option value="ended" selected="@(Model.Show == "ended")">已散會</option>
+        <option value="archived" selected="@(Model.Show == "archived")">封存</option>
+    </select>
+    <button>篩選</button>
+</form>
+<form method="post" asp-page-handler="batch" asp-route-show="@Model.Show" asp-route-q="@Model.Q" id="batch">
 <table>
-    <tr><th>名稱</th><th>來源</th><th>狀態</th><th>角色</th><th>訊息</th><th>最後更新（UTC）</th><th></th></tr>
+    <tr><th style="width:28px"><input type="checkbox" id="all" title="全選" /></th><th>名稱</th><th>來源</th><th>狀態</th><th>角色</th><th>訊息</th><th>最後更新</th></tr>
     @foreach (var s in Model.Stages)
     {
         <tr>
+            <td><input type="checkbox" name="ids" value="@s.Id" /></td>
             <td><a href="/host/@s.Id">@s.Name</a><div class="small muted">#@s.Id@(s.ExternalRef != null ? "　外部編號 " + s.ExternalRef : "")</div></td>
             <td class="small">@(s.ClientName ?? "管理頁")</td>
-            <td>@if (s.Status == StageStatus.Open) { <span class="pill on">進行中</span> } else { <span class="pill">已結束</span> }</td>
+            <td>@if (s.Archived) { <span class="pill">封存</span> } else if (s.Status == StageStatus.Open) { <span class="pill on">進行中</span> } else { <span class="pill">已散會</span> }</td>
             <td class="small">@s.Roles</td>
             <td>@s.Messages</td>
-            <td class="small">@s.LastAt?.ToString("yyyy-MM-dd HH:mm")</td>
-            <td><form method="post" asp-page-handler="delete" asp-route-id="@s.Id" onclick="return confirm('刪除這場？對話、內心獨白、自評與送出紀錄會一起刪除，無法復原。')"><button class="sm danger">刪除</button></form></td>
+            <td class="small">@if (s.LastAt != null) { <span data-utc="@s.LastAt.Value.ToString("o")">@s.LastAt.Value.ToString("yyyy-MM-dd HH:mm") UTC</span> }</td>
         </tr>
     }
-    @if (Model.Stages.Count == 0) { <tr><td colspan="7" class="muted">還沒有場次。</td></tr> }
+    @if (Model.Stages.Count == 0) { <tr><td colspan="7" class="muted">@(string.IsNullOrEmpty(Model.Q) ? "沒有場次。" : "找不到符合的場次。")</td></tr> }
 </table>
+<div class="card" style="margin-top:12px">
+    <div class="actions" style="margin-top:0">
+        <span class="small muted" id="nsel">勾選場次後：</span>
+        <button name="act" value="markdown" data-nobusy>匯出對話（Markdown）</button>
+        <button name="act" value="backup" data-nobusy>完整備份（JSON）</button>
+        @if (Model.Show == "archived") { <button name="act" value="unarchive">取消封存</button> } else { <button name="act" value="archive">封存</button> }
+        <button name="act" value="delete" class="danger" onclick="return confirm('刪除勾選的場次？對話、內心獨白、自評、私下交代、資料、觀察報告與送出紀錄會一起刪除，無法復原。')">刪除</button>
+    </div>
+    <details style="margin-top:8px"><summary class="small">匯出對話要包含的內容</summary>
+        <p class="small muted" style="margin:4px 0">Markdown 檔一定有標題、場景說明、參與者、時間與每則公開發言。下面勾選的內容只有主持人看得到，匯出前請想好這份檔案會給誰。</p>
+        <label class="chk"><input type="checkbox" name="sys" value="true" />系統訊息（輪替說明等只有主持人看得到的行）</label>
+        <label class="chk"><input type="checkbox" name="thoughts" value="true" />各角色的內心獨白</label>
+        <label class="chk"><input type="checkbox" name="briefs" value="true" />私下交代、角色自評與檢查目標</label>
+        <label class="chk"><input type="checkbox" name="docs" value="true" />資料</label>
+        <label class="chk"><input type="checkbox" name="reports" value="true" checked />觀察報告</label>
+        <label class="chk"><input type="checkbox" name="retracted" value="true" />收回訊息的原文（不勾時只寫「某某收回了一則訊息」）</label>
+    </details>
+    <p class="small muted" style="margin:8px 0 0">完整備份是「多角色模擬」成品的格式（multi-role-chat），含角色庫的所有角色與勾選的場次，可以在成品或另一台 RoleStage 匯入。</p>
+</div>
+</form>
+<script>
+document.getElementById('all').addEventListener('change', e => document.querySelectorAll('#batch input[name=ids]').forEach(x => { x.checked = e.target.checked; }));
+</script>
+
+<h2>匯入</h2>
+<form method="post" asp-page-handler="import" enctype="multipart/form-data" class="card">
+    <p class="small muted" style="margin-top:0">「多角色模擬」成品或 RoleStage 匯出的完整備份（JSON）：角色以 id 對應角色庫（覆蓋前會存一版），聊天室一律建成新的場次。也可以選角色包。</p>
+    <input type="file" name="file" accept=".json,application/json" />
+    <div class="actions"><button class="primary">匯入</button></div>
+</form>
 
 <h2>建立一場試聊</h2>
 <div class="card">

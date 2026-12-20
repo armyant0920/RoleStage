@@ -389,6 +389,9 @@ namespace RoleStage.Data.SqlServer.Migrations
                     b.Property<int?>("AiProviderId")
                         .HasColumnType("int");
 
+                    b.Property<bool>("Archived")
+                        .HasColumnType("bit");
+
                     b.Property<int?>("ClientId")
                         .HasColumnType("int");
 
@@ -432,6 +435,9 @@ namespace RoleStage.Data.SqlServer.Migrations
 
                     b.Property<int>("RecapUpto")
                         .HasColumnType("int");
+
+                    b.Property<bool>("Spectate")
+                        .HasColumnType("bit");
 
                     b.Property<DateTime?>("StartedAt")
                         .HasColumnType("datetime2");
