@@ -1,7 +1,7 @@
 @page "/roles/convert"
 @model RoleStage.Server.Pages.Roles.ConvertModel
-@{ ViewData["Title"] = "從對話紀錄建立角色"; }
-<h1>從對話紀錄建立角色</h1>
+@{ ViewData["Title"] = "匯入對話"; }
+<h1>匯入對話：從對話紀錄建立角色</h1>
 <div class="card" id="cv"><p class="muted">載入中…</p></div>
 <div class="actions" id="cv-foot" style="justify-content:flex-end"></div>
 <script id="cv-boot" type="application/json">@Html.Raw(Model.BootJson)</script>

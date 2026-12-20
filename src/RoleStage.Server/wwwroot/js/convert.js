@@ -13,7 +13,14 @@
   const color = c => /^#[0-9a-f]{6}$/i.test(c || '') ? c : '#7a8a90';
   const CV_FIELDS = [['persona', '人格與背景'], ['skills', '知識與技能'], ['style', '發言習慣'], ['memory', '記憶']];
   const norm = t => String(t || '').replace(/\s+/g, '').toLowerCase();
-  let C = { step: 'input', text: '' };
+  let C = { step: 'input', text: boot.text || '' };
+
+  // 讀文字檔：先當 UTF-8，不是的話改用 Big5（台灣 Windows 記事本的舊預設）
+  async function readText(f) {
+    const buf = await f.arrayBuffer();
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); }
+    catch (e) { try { return new TextDecoder('big5').decode(buf); } catch (e2) { return new TextDecoder().decode(buf); } }
+  }
 
   async function call(path, data) {
     const r = await fetch('/api/admin/' + path, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-RoleStage': '1' }, body: JSON.stringify(data) });
@@ -266,11 +273,13 @@
   document.addEventListener('change', async e => {
     const t = e.target;
     if (t.id === 'cv-file' && t.files[0]) {
-      const text = (await t.files[0].text()).slice(0, 200000);
+      const text = (await readText(t.files[0])).slice(0, 200000);
       try { const j = JSON.parse(text); if (j && j.format === 'multi-role-chat-roles') { openPkg(j); return; } } catch (err) { }
       C.text = text; draw();
     } else if (t.dataset.cvact !== undefined) { read(); draw(); }
   });
   document.addEventListener('input', e => { if (e.target.id === 'cv-text') $('#cv-len').textContent = e.target.value.length + ' 字'; });
   draw();
+  // 從角色庫頁貼上或選檔送來的：直接開始
+  if (boot.autostart) analyze();
 })();

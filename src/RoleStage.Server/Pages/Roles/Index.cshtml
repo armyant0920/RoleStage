@@ -5,10 +5,10 @@
 @if (Model.ImportMessage != null) { <div class="alert ok">@Model.ImportMessage</div> }
 @if (Model.Error != null) { <div class="alert err">@Model.Error</div> }
 @if (!string.IsNullOrEmpty(Request.Query["msg"])) { <div class="alert ok">@Request.Query["msg"]</div> }
-<div class="actions" style="margin-top:0;margin-bottom:12px"><a class="btn primary" href="/roles/edit">新增角色</a><a class="btn" href="/roles/convert">從對話紀錄建立角色</a></div>
+<div class="actions" style="margin-top:0;margin-bottom:12px"><a class="btn primary" href="/roles/edit">新增角色</a><a class="btn" href="/roles/convert">匯入對話</a></div>
 <form method="post" asp-page-handler="export" data-nobusy>
 <table>
-    <tr><th style="width:30px"><input type="checkbox" onclick="document.querySelectorAll('[name=Ids]').forEach(x=>x.checked=this.checked)" /></th><th>名字</th><th>別名</th><th>等級</th><th>人格與背景</th><th>更新（UTC）</th></tr>
+    <tr><th style="width:30px"><input type="checkbox" onclick="document.querySelectorAll('[name=Ids]').forEach(x=>x.checked=this.checked)" /></th><th>名字</th><th>別名</th><th>等級</th><th>人格與背景</th><th>更新</th></tr>
     @foreach (var r in Model.Roles)
     {
         <tr>
@@ -17,7 +17,7 @@
             <td class="small">@string.Join("、", r.AliasList())</td>
             <td class="small">@(r.Tier switch { "quick" => "快速", "complex" => "深思", _ => "一般" })</td>
             <td class="small muted">@(r.Persona.Length > 60 ? r.Persona[..60] + "…" : r.Persona)</td>
-            <td class="small">@r.UpdatedAt.ToString("yyyy-MM-dd HH:mm")</td>
+            <td class="small"><span data-utc="@r.UpdatedAt.ToString("o")">@r.UpdatedAt.ToString("yyyy-MM-dd HH:mm") UTC</span></td>
         </tr>
     }
     @if (Model.Roles.Count == 0) { <tr><td colspan="6" class="muted">還沒有角色。可以新增，或匯入成品「多角色模擬」匯出的角色包。</td></tr> }
@@ -29,13 +29,25 @@
 </div>
 </form>
 
-<h2>匯入角色包</h2>
-<div class="card">
+<h2>匯入對話</h2>
+<form method="post" action="/roles/convert" enctype="multipart/form-data" class="card">
+    @Html.AntiForgeryToken()
+    <p style="margin-top:0">貼上一段多人對話，例如會議紀錄、群組聊天匯出或逐字稿，或選一個純文字檔。AI 會辨識發言者，依各自的言行推斷人格、技能、發言習慣與記憶；已經在角色庫裡的人，可以把這次的新資訊整合進原本的設定。也可以選角色包（.json），逐一決定新建、整合、覆蓋或略過。</p>
+    <label for="cv-paste">對話內容</label>
+    <textarea id="cv-paste" name="text" rows="8" placeholder="例如：&#10;A君：三週後上線沒問題&#10;B君：那是日期還是願望？我要能跟上面交代的日子"></textarea>
+    <label for="cv-file">或選擇文字檔（.txt、.md、.csv；UTF-8 或 Big5 都可以）</label>
+    <input type="file" id="cv-file" name="file" accept=".txt,.md,.csv,.json,text/*,application/json" />
+    <div class="small muted">超過 3 萬字時，只取開頭與結尾送去分析。分析後會先讓你確認每位發言者要新建、更新哪個既有角色、當作主持人或略過，才寫入角色庫。</div>
+    <div class="actions"><button class="primary">分析對話</button></div>
+</form>
+
+<details class="card">
+    <summary>直接匯入角色包（JSON）</summary>
     <form method="post" asp-page-handler="import" enctype="multipart/form-data">
         <label>選擇檔案（.json）</label><input type="file" name="File" accept=".json,application/json" />
         <label>或貼上 JSON</label><textarea name="Json" rows="5" placeholder='{"format":"multi-role-chat-roles","version":1,"roles":[…]}'></textarea>
         <label class="chk"><input type="checkbox" name="IncludeMemory" value="true" checked />一併匯入記憶</label>
-        <div class="small muted">同一個 id 的角色會更新（更新前存一版），其他的新增。想逐一決定新建、整合、覆蓋或略過，改用 <a href="/roles/convert">從對話紀錄建立角色</a> 頁選擇角色包。</div>
+        <div class="small muted">同一個 id 的角色會更新（更新前存一版），其他的新增。想逐一決定新建、整合、覆蓋或略過，改在上方「匯入對話」選角色包。</div>
         <div class="actions"><button class="primary">匯入</button></div>
     </form>
-</div>
+</details>

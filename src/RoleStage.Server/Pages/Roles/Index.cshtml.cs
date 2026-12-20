@@ -21,8 +21,7 @@ public class IndexModel(RoleStageDb db, RoleLibrary lib, TimeProvider time) : Pa
         if (file != null && file.Length > 0)
         {
             if (file.Length > 5_000_000) { Error = "檔案太大"; await OnGetAsync(); return Page(); }
-            using var r = new StreamReader(file.OpenReadStream(), Encoding.UTF8);
-            text = await r.ReadToEndAsync();
+            text = await Infrastructure.TextFiles.ReadAsync(file, HttpContext.RequestAborted);
         }
         if (string.IsNullOrWhiteSpace(text)) { Error = "請選擇檔案或貼上 JSON"; await OnGetAsync(); return Page(); }
         try

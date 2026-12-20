@@ -130,6 +130,44 @@ public class ConversationTests(TestFactory f) : IClassFixture<TestFactory>
     }
 
     [Fact]
+    public void 文字檔_UTF8_與_Big5_都讀得懂()
+    {
+        System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
+        const string t = "小林：三週後上線沒問題\n美玲：那是日期還是願望？";
+        Assert.Equal(t, RoleStage.Server.Infrastructure.TextFiles.Decode(System.Text.Encoding.UTF8.GetBytes(t)));
+        Assert.Equal(t, RoleStage.Server.Infrastructure.TextFiles.Decode(System.Text.Encoding.GetEncoding(950).GetBytes(t)));
+        Assert.Equal(t, RoleStage.Server.Infrastructure.TextFiles.Decode([0xEF, 0xBB, 0xBF, .. System.Text.Encoding.UTF8.GetBytes(t)]));
+    }
+
+    [Fact]
+    public async Task 角色庫頁貼上或選檔_直接進到分析()
+    {
+        var b = await AdminAsync();
+        var page = await b.GetStringAsync("/roles");
+        Assert.Contains("action=\"/roles/convert\"", page);
+        Assert.Contains(">分析對話<", page);
+        System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
+        var form = new MultipartFormDataContent
+        {
+            { new StringContent(await Html.TokenAsync(b, "/roles")), "__RequestVerificationToken" },
+            { new ByteArrayContent(System.Text.Encoding.GetEncoding(950).GetBytes("小林：三週後上線沒問題\n美玲：那是日期還是願望？")), "file", "chat.txt" },
+        };
+        var r = await b.PostAsync("/roles/convert", form);
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        static JsonNode Boot(string html)
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(html, "<script id=\"cv-boot\" type=\"application/json\">(.*?)</script>", System.Text.RegularExpressions.RegexOptions.Singleline);
+            return JsonNode.Parse(m.Groups[1].Value)!;
+        }
+        var boot = Boot(await r.Content.ReadAsStringAsync());
+        Assert.Equal("小林：三週後上線沒問題\n美玲：那是日期還是願望？", boot["text"]!.GetValue<string>());
+        Assert.True(boot["autostart"]!.GetValue<bool>());
+        // 直接貼上也可以
+        var r2 = await Html.PostFormAsync(b, "/roles", "/roles/convert", new() { ["text"] = "甲：你好\n乙：你好嗎" });
+        Assert.Equal("甲：你好\n乙：你好嗎", Boot(await r2.Content.ReadAsStringAsync())["text"]!.GetValue<string>());
+    }
+
+    [Fact]
     public async Task 頁面打得開()
     {
         var b = await AdminAsync();
