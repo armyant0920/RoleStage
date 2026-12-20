@@ -65,7 +65,14 @@ public sealed class OpenAiCompatibleBackend(IHttpClientFactory http) : IAiBacken
         {
             ["model"] = model,
             ["stream"] = false,
-            ["messages"] = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = prompt }),
+            ["messages"] = new JsonArray(new JsonObject
+            {
+                ["role"] = "user",
+                ["content"] = call.Images is { Count: > 0 } imgs
+                    ? new JsonArray(imgs.Select(i => (JsonNode)new JsonObject { ["type"] = "image_url", ["image_url"] = new JsonObject { ["url"] = "data:" + i.MediaType + ";base64," + i.Base64 } })
+                        .Prepend(new JsonObject { ["type"] = "text", ["text"] = prompt }).ToArray())
+                    : prompt,
+            }),
         };
         if (effort != null) body["reasoning_effort"] = effort;
         using var req = new HttpRequestMessage(HttpMethod.Post, url) { Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json") };
@@ -114,7 +121,14 @@ public sealed class AnthropicBackend(IHttpClientFactory http) : IAiBackend
         {
             ["model"] = model,
             ["max_tokens"] = 4096,
-            ["messages"] = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = prompt }),
+            ["messages"] = new JsonArray(new JsonObject
+            {
+                ["role"] = "user",
+                ["content"] = call.Images is { Count: > 0 } imgs
+                    ? new JsonArray(imgs.Select(i => (JsonNode)new JsonObject { ["type"] = "image", ["source"] = new JsonObject { ["type"] = "base64", ["media_type"] = i.MediaType, ["data"] = i.Base64 } })
+                        .Append(new JsonObject { ["type"] = "text", ["text"] = prompt }).ToArray())
+                    : prompt,
+            }),
         };
         if (effort != null) body["output_config"] = new JsonObject { ["effort"] = effort };
         using var req = new HttpRequestMessage(HttpMethod.Post, baseUrl + "/v1/messages") { Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json") };

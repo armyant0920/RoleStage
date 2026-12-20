@@ -46,13 +46,24 @@ public sealed class MeetingService(IServiceScopeFactory scopes, AiService ai, Ti
 
     /// <summary>呼叫 AI 並寫一筆送出紀錄。傳回文字（失敗時是 null）、錯誤與紀錄編號。</summary>
     private async Task<(string? Text, string? Error, long LogId, List<string> Leaks)> AskAsync(
-        StageSnapshot? s, int? roleId, PromptPurpose purpose, string prompt, string tier, CancellationToken ct)
+        StageSnapshot? s, int? roleId, PromptPurpose purpose, string prompt, string tier, CancellationToken ct, IReadOnlyList<long>? imageIds = null)
     {
-        var leaks = s != null && roleId != null ? LeakCheck.Find(prompt, roleId.Value, s) : [];
+        var sent = imageIds?.ToList() ?? [];
+        var leaks = s != null && roleId != null ? LeakCheck.Find(prompt, roleId.Value, s, sent) : [];
         var started = Now;
         AiResult? r = null;
         string? err = null;
-        try { r = await ai.CompleteAsync(s?.AiProviderId, new AiRequest(prompt, tier), ct); }
+        List<AiImage> images;
+        using (var scope0 = scopes.CreateScope()) images = await ImageStore.LoadAsync(scope0.ServiceProvider.GetRequiredService<RoleStageDb>(), sent, ct);
+        try
+        {
+            try { r = await ai.CompleteAsync(s?.AiProviderId, new AiRequest(prompt, tier, null, images.Count > 0 ? images : null), ct); }
+            catch (AiException e) when (images.Count > 0 && ImageStore.Rejected(e))
+            {
+                sent = [];
+                r = await ai.CompleteAsync(s?.AiProviderId, new AiRequest(prompt, tier), ct);
+            }
+        }
         catch (AiException e) { err = e.Message; }
         var text = r?.Text.Trim();
         if (err == null && string.IsNullOrEmpty(text)) err = "回覆是空的";
@@ -63,6 +74,7 @@ public sealed class MeetingService(IServiceScopeFactory scopes, AiService ai, Ti
             StageId = s?.Id, RoleId = roleId, Purpose = purpose, Prompt = prompt, Response = r?.Text, Leaks = string.Join("\n", leaks), Error = err,
             ProviderId = r?.ProviderId, Model = r?.Model, InputTokens = r?.InputTokens, OutputTokens = r?.OutputTokens,
             DurationMs = r?.DurationMs ?? (int)(Now - started).TotalMilliseconds, CreatedAt = started,
+            ImageIds = sent.Count > 0 ? ImageIdList.Join(sent) : null,
             Summary = err == null ? purpose switch { PromptPurpose.Memory => "記憶草稿", PromptPurpose.Condense => "整理記憶", _ => "觀察報告" } : "失敗",
         };
         db.PromptLogs.Add(log);
@@ -151,9 +163,11 @@ public sealed class MeetingService(IServiceScopeFactory scopes, AiService ai, Ti
         var roles = roleIds.Distinct().Select(id => s.Role(id)).OfType<SRole>().ToList();
         if (roles.Count == 0) throw new StageException(400, "roles_required", "至少選一位角色");
         var label = PromptBuilder.SubjectLabel(s, subject);
+        var max = AiService.ImageLimit(await ai.ResolveAsync(s.AiProviderId, ct));
         var res = await PoolAsync(roles.Select(p => (Func<Task<ReportResult>>)(async () =>
         {
-            var (text, err, logId, leaks) = await AskAsync(s, p.Id, PromptPurpose.Report, PromptBuilder.ReportPrompt(s, p, subject, focus), p.Tier, ct);
+            var att = PromptBuilder.CollectAtt(s, p.Id, max);
+            var (text, err, logId, leaks) = await AskAsync(s, p.Id, PromptPurpose.Report, PromptBuilder.ReportPrompt(s, p, subject, focus, att), p.Tier, ct, att.Ids);
             return new ReportResult(null, p.Id, p.Name, subject, label, focus, TextUtil.Clip(text ?? "", 6000), err, logId, leaks);
         })).ToList(), Parallel);
         using var scope = scopes.CreateScope();

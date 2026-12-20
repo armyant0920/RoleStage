@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
 using RoleStage.Data;
+using RoleStage.Data.Entities;
 using RoleStage.Server.Auth;
 using RoleStage.Server.Stages;
 
@@ -46,7 +47,7 @@ public class SetupModel(RoleStageDb db, StageService stages) : PageModel
             {
                 Name = s.Name, Topic = s.Topic, Spectate = s.Spectate, HostName = host?.Name ?? "", HostAs = host?.Identity ?? "",
                 RoleIds = s.Roles.OrderBy(r => r.Position).Select(r => r.RoleId).ToList(),
-                Docs = s.Documents.OrderBy(d => d.Position).Select(d => new SetupDoc { Title = d.Title, Text = d.Text, All = d.VisibleToAll, Vis = d.VisibleRoleIdList().ToList() }).ToList(),
+                Docs = s.Documents.OrderBy(d => d.Position).Select(d => new SetupDoc { Title = d.Title, Text = d.Text, All = d.VisibleToAll, Vis = d.VisibleRoleIdList().ToList(), Imgs = ImageIdList.Parse(d.ImageIds).ToList() }).ToList(),
                 Briefs = s.Roles.ToDictionary(r => r.RoleId, r => r.Brief),
                 MaxTurns = s.MaxTurns, QuietSec = s.QuietSeconds, ThinkLite = s.ThinkLite, ThoughtsOn = s.ThoughtsOn, LimitMin = s.LimitMinutes,
                 Goal = s.Goal, GoalAuto = s.GoalAuto, ProviderId = s.AiProviderId,

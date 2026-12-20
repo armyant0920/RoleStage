@@ -38,7 +38,8 @@ public class ParityTests
             return new SMsg(id, (int)id, kind, kind == MessageKind.Human ? 100 : null, rid,
                 kind == MessageKind.Role ? roles.First(r => r.Id == rid).Name : kind == MessageKind.Human ? humans[0].Name : "",
                 S(m["text"]), kind == MessageKind.System, Ms(m["t"]), m["retracted"]?.GetValue<bool>() == true,
-                (m["seen"] as JsonArray)?.Select(x => x!.GetValue<int>()).ToArray() ?? []);
+                (m["seen"] as JsonArray)?.Select(x => x!.GetValue<int>()).ToArray() ?? [], false,
+                (m["imgs"] as JsonArray)?.Select(x => (long)x!.GetValue<int>()).ToArray());
         }).ToList();
         return new StageSnapshot
         {
@@ -55,7 +56,7 @@ public class ParityTests
             Humans = humans,
             Messages = msgs,
             Docs = (sc["docs"] as JsonArray ?? []).Select(d => new SDoc(S(d!["title"]), S(d["text"]), d["all"]!.GetValue<bool>(),
-                (d["vis"] as JsonArray)?.Select(x => x!.GetValue<int>()).ToArray() ?? [])).ToList(),
+                (d["vis"] as JsonArray)?.Select(x => x!.GetValue<int>()).ToArray() ?? [], (d["imgs"] as JsonArray)?.Select(x => (long)x!.GetValue<int>()).ToArray())).ToList(),
             Thoughts = (sc["thoughts"] as JsonArray ?? []).Select(t => new SThought(t!["roleId"]!.GetValue<int>(), S(t["text"]), DateTime.UnixEpoch)).ToList(),
             SelfChecks = (sc["selfChecks"] as JsonArray ?? []).Select(x => new SSelf(x!["roleId"]!.GetValue<int>(), x["p"]!.GetValue<int>(), S(x["view"]), S(x["need"]), DateTime.UnixEpoch)).ToList(),
             Hands = (sc["hands"] as JsonArray)?.Select(x => x!.GetValue<int>()).ToList() ?? [],
@@ -80,7 +81,10 @@ public class ParityTests
         {
             var parts = which.Split(':');
             var role = s.Role(int.Parse(parts[0]))!;
-            if (parts.Length == 1 || parts[1] == "nudge") actual = PromptBuilder.Build(s, role, parts.Length > 1);
+            // 隨附的圖片照成品的 collectAtt 挑（送圖上限依情境）
+            var att = PromptBuilder.CollectAtt(s, role.Id, sc["imgMax"]?.GetValue<int>() ?? 0);
+            if (parts.Length == 1 || parts[1] == "nudge") actual = PromptBuilder.Build(s, role, parts.Length > 1, att);
+            else if (parts[1] == "att") actual = string.Join(",", att.Ids);
             else if (parts[1] == "mem") actual = PromptBuilder.MemoryPrompt(s, role);
             else if (parts[1] == "condense")
                 actual = PromptBuilder.CondensePrompt(role.Name, role.Style, (role.Memory.Length > 0 ? role.Memory + "\n" : "") + "【2026/12/20 " + s.Name + "】這次會議的重點。");
@@ -89,7 +93,7 @@ public class ParityTests
                 // rep:host:重點、rep:all:重點、rep:role:{id}:重點
                 var subject = parts[2] == "role" ? "role:" + parts[3] : parts[2];
                 var focus = parts[2] == "role" ? parts[4] : parts[3];
-                actual = PromptBuilder.ReportPrompt(s, role, subject, focus);
+                actual = PromptBuilder.ReportPrompt(s, role, subject, focus, att);
             }
             else throw new InvalidOperationException("不認得的對照項目：" + which);
         }

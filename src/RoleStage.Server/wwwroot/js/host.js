@@ -68,12 +68,15 @@
       const color = k === 'Role' ? ' style="border-left-color:' + esc(roleColor(m.speaker.roleId)) + '"' : '';
       if (k === 'System') out.push('<div class="' + cls + '">' + esc(m.text) + ' <span class="t">' + tm(m.createdAt) + '</span></div>');
       else out.push('<div class="' + cls + '"' + color + '><span class="who">' + esc(who) + '</span><span class="t">' + tm(m.createdAt) + '</span>' + extra +
-        '<div class="body">' + esc(m.text).replace(/\n/g, '<br>') + (m.retracted ? '<span class="small muted">（已收回；收回前問過的角色記得內容）</span>' : '') + '</div></div>');
+        '<div class="body">' + esc(m.text).replace(/\n/g, '<br>') + (m.retracted ? '<span class="small muted">（已收回；收回前問過的角色記得內容）</span>' : '') + '</div>' + imgsHtml(m.imageIds) + '</div>');
       out.push(th(byAfter.get(m.id)));
     }
     log.innerHTML = out.join('') || '<p class="muted">還沒有訊息。用下方的輸入框以真人發言或寫一段旁白開始。</p>';
     if (atBottom) log.scrollTop = log.scrollHeight;
   }
+
+  const imgUrl = id => API + '/images/' + id;
+  function imgsHtml(ids) { return ids && ids.length ? '<div class="imgs">' + ids.map(id => '<a href="' + imgUrl(id) + '" target="_blank"><img src="' + imgUrl(id) + '" alt="附圖" loading="lazy" /></a>').join('') + '</div>' : ''; }
 
   function renderHead() {
     const s = V.stage, a = s.activity;
@@ -194,6 +197,8 @@
     if (!el) return;
     el.innerHTML = docs.map((d, i) => '<div class="rolecard" data-doc="' + i + '"><input type="text" data-dtitle placeholder="標題" value="' + esc(d.title) + '" />' +
       '<textarea data-dtext rows="4" placeholder="內容" style="margin-top:4px">' + esc(d.text) + '</textarea>' +
+      '<div class="imgs" data-dimgs="' + esc((d.imageIds || []).join(',')) + '">' + (d.imageIds || []).map(id => '<span class="ph"><img src="' + imgUrl(id) + '" alt="資料附圖" /><button type="button" class="sm x" data-dimgdel="' + i + ':' + id + '">×</button></span>').join('') +
+      ((d.imageIds || []).length < 4 ? '<label class="btn sm" style="margin:0;align-self:center">加入圖片<input type="file" accept="image/*" data-dimgadd="' + i + '" hidden /></label>' : '') + '</div>' +
       '<div class="small" style="margin-top:4px">誰看得到：<label class="chk" style="display:inline-flex;margin:0 8px 0 0"><input type="checkbox" data-dall' + (d.visibleToAll ? ' checked' : '') + ' />所有角色</label>' +
       V.roles.map(r => '<label class="chk" style="display:inline-flex;margin:0 8px 0 0"><input type="checkbox" data-dvis="' + r.id + '"' + (d.visibleRoleIds.includes(r.id) ? ' checked' : '') + (d.visibleToAll ? ' disabled' : '') + ' />' + esc(r.name) + '</label>').join('') +
       ' <button class="sm danger" data-ddel="' + i + '">刪除</button></div></div>').join('') || '<p class="small muted">沒有資料。資料可以只給特定角色看。</p>';
@@ -203,6 +208,7 @@
       title: el.querySelector('[data-dtitle]').value.trim(), text: el.querySelector('[data-dtext]').value,
       visibleToAll: el.querySelector('[data-dall]').checked,
       visibleRoleIds: [...el.querySelectorAll('[data-dvis]:checked')].map(x => +x.dataset.dvis),
+      imageIds: (el.querySelector('[data-dimgs]').dataset.dimgs || '').split(',').filter(Boolean).map(Number),
     }));
   }
 
@@ -228,6 +234,7 @@
     }
     else if (t.id === 'd-add') { const cur = readDocs(); cur.push({ title: '', text: '', visibleToAll: true, visibleRoleIds: [] }); drawDocs(cur); }
     else if (d.ddel !== undefined) { const cur = readDocs(); cur.splice(+d.ddel, 1); drawDocs(cur); }
+    else if (d.dimgdel) { const [i, id] = d.dimgdel.split(':'); const cur = readDocs(); cur[+i].imageIds = cur[+i].imageIds.filter(x => String(x) !== id); drawDocs(cur); }
     else if (t.id === 'd-save') { const cur = readDocs(); sideKey = ''; act(() => call('PUT', '/documents', cur), '資料已儲存'); }
     else if (t.id === 'g-save') act(() => call('PUT', '/settings', { goal: $('#g-text').value, goalAuto: $('#g-auto').checked }), '目標已儲存');
     else if (t.id === 'h-pause') act(() => call('POST', '/control', { action: 'pause' }), '已暫停自動續聊');
@@ -254,8 +261,39 @@
     }
     else if (d.close !== undefined) { e.preventDefault(); $('#h-round').style.display = 'none'; }
   });
-  document.addEventListener('change', e => {
+  // 附圖：送出前先上傳（以真人發言時才能附圖，和成品相同）
+  let pend = [];
+  function drawPend() {
+    $('#h-pend').innerHTML = pend.map((p, i) => '<span class="imgs" style="margin:0"><span class="ph"><img src="' + p.data + '" alt="待送出的圖" /><button type="button" class="sm x" data-pdel="' + i + '">×</button></span></span>').join('');
+  }
+  async function addFiles(files) {
+    for (const f of [...files].filter(x => /^image\//.test(x.type))) {
+      if (pend.length >= 8) { toast('一則訊息最多 8 張圖', true); break; }
+      try { pend.push(await window.RSImages.upload(API + '/images', f)); drawPend(); }
+      catch (err) { toast('無法加入圖片：' + err.message, true); }
+    }
+  }
+  document.addEventListener('click', e => { const t = e.target.closest('[data-pdel]'); if (t) { pend.splice(+t.dataset.pdel, 1); drawPend(); } });
+  $('#h-text').addEventListener('paste', e => {
+    const fs = e.clipboardData ? [...e.clipboardData.files].filter(f => /^image\//.test(f.type)) : [];
+    if (!fs.length) return;
+    if (![...e.clipboardData.types].includes('text/plain')) e.preventDefault();
+    addFiles(fs);
+  });
+  const chat = document.querySelector('.host .chat');
+  chat.addEventListener('dragover', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+  chat.addEventListener('drop', e => { if (!e.dataTransfer || !e.dataTransfer.files.length) return; e.preventDefault(); addFiles(e.dataTransfer.files); });
+
+  document.addEventListener('change', async e => {
     const t = e.target;
+    if (t.id === 'h-img') { const fs = [...t.files]; t.value = ''; addFiles(fs); return; }
+    if (t.dataset.dimgadd !== undefined) {
+      const i = +t.dataset.dimgadd, f = t.files[0]; t.value = '';
+      if (!f) return;
+      try { const up = await window.RSImages.upload(API + '/images', f); const cur = readDocs(); cur[i].imageIds = [...cur[i].imageIds, up.id].slice(0, 4); drawDocs(cur); toast('已加入圖片，記得按「儲存資料」'); }
+      catch (err) { toast('無法加入圖片：' + err.message, true); }
+      return;
+    }
     if (t.dataset.mute) act(() => call('PUT', '/roles/' + t.dataset.mute, { muted: t.checked }), t.checked ? '已靜音' : '已取消靜音');
     if (t.dataset.dall !== undefined) t.closest('[data-doc]').querySelectorAll('[data-dvis]').forEach(x => { x.disabled = t.checked; });
     if (t.id === 'h-showth' || t.id === 'h-showsys') { logKey = ''; renderLog(); }
@@ -264,15 +302,17 @@
 
   async function send() {
     const text = $('#h-text').value.trim(), as = $('#h-as').value;
-    if (!text) return;
+    if (!text && !pend.length) return;
+    if (pend.length && !as.startsWith('h:')) { toast('只有以真人發言時可以附圖', true); return; }
     try {
       if (as === 'narr') await call('POST', '/narrate', { text });
       else if (as.startsWith('p:')) await call('POST', '/puppet', { text, roleId: +as.slice(2) });
       else {
         const ext = as.slice(2), h = V.stage.humans.find(x => x.externalId === ext);
-        await call('POST', '/as-human', { human: { externalId: ext, name: h ? h.name : '主持人' }, text });
+        await call('POST', '/as-human', { human: { externalId: ext, name: h ? h.name : '主持人' }, text, imageIds: pend.map(p => p.id) });
       }
       $('#h-text').value = '';
+      pend = []; drawPend();
       await load();
     } catch (e) { toast(e.message, true); }
   }

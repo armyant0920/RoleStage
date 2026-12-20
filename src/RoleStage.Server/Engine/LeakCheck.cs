@@ -6,7 +6,7 @@ namespace RoleStage.Server.Engine;
 /// </summary>
 public static class LeakCheck
 {
-    public static List<string> Find(string prompt, int selfId, StageSnapshot s)
+    public static List<string> Find(string prompt, int selfId, StageSnapshot s, IReadOnlyCollection<long>? sentImages = null)
     {
         var hits = new List<string>();
         foreach (var x in s.Roles)
@@ -46,6 +46,13 @@ public static class LeakCheck
             if (!m.Retracted || m.RetractSeenBy.Contains(selfId)) continue;
             var v = m.Text.Trim();
             if (v.Length >= 12 && prompt.Contains(v, StringComparison.Ordinal)) hits.Add("收回前他沒看過的訊息");
+        }
+        // 隨附的圖片（成品的 imgLeaks）：只能是公開面板上（沒收回）的附圖，或他看得到的資料附圖
+        if (sentImages is { Count: > 0 })
+        {
+            var ok = PromptBuilder.Public(s).Where(m => !m.Retracted).SelectMany(m => m.Images)
+                .Concat(PromptBuilder.VisibleDocs(s, selfId).SelectMany(d => d.Images)).ToHashSet();
+            if (sentImages.Any(x => !ok.Contains(x))) hits.Add("沒給他看的圖片");
         }
         return hits.Distinct().ToList();
     }

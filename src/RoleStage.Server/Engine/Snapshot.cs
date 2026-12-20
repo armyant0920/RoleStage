@@ -10,8 +10,9 @@ public sealed record SRole(int Id, string Name, string[] Aliases, string Color, 
 public sealed record SHuman(int Id, string ExternalId, string Name, string Identity, bool Present);
 
 public sealed record SMsg(long Id, int Seq, MessageKind Kind, int? HumanId, int? RoleId, string Name, string Text,
-    bool HostOnly, DateTime At, bool Retracted, int[] RetractSeenBy, bool Puppet = false)
+    bool HostOnly, DateTime At, bool Retracted, int[] RetractSeenBy, bool Puppet = false, long[]? Imgs = null)
 {
+    public long[] Images => Imgs ?? [];
     public bool IsHuman => Kind == MessageKind.Human;
     /// <summary>成品裡 who==='sys' 的訊息：旁白與系統訊息。</summary>
     public bool IsSys => Kind is MessageKind.Narration or MessageKind.System;
@@ -25,7 +26,16 @@ public sealed record SMsg(long Id, int Seq, MessageKind Kind, int? HumanId, int?
     };
 }
 
-public sealed record SDoc(string Title, string Text, bool All, int[] Vis);
+public sealed record SDoc(string Title, string Text, bool All, int[] Vis, long[]? Imgs = null)
+{
+    public long[] Images => Imgs ?? [];
+}
+
+/// <summary>成品的 att：這次隨附給某個角色的圖片（編號 → 第幾張，從 1 開始）。</summary>
+public sealed record Att(Dictionary<long, int> Map, List<long> Ids)
+{
+    public static readonly Att None = new([], []);
+}
 
 public sealed record SThought(int RoleId, string Text, DateTime At);
 
@@ -113,9 +123,9 @@ public sealed class StageSnapshot
             Roles = s.Roles.OrderBy(r => r.Position).ThenBy(r => r.Id).Select(r => new SRole(r.RoleId, r.Role.Name, r.Role.AliasList().ToArray(),
                 r.Role.Color, r.Role.Tier, r.Role.Persona, r.Role.Skills, r.Role.Memory, r.Role.Style, r.Brief, r.Muted)).ToList(),
             Humans = s.Humans.OrderBy(h => h.Id).Select(h => new SHuman(h.Id, h.ExternalId, h.Name, h.Identity, h.Present)).ToList(),
-            Docs = s.Documents.OrderBy(d => d.Position).ThenBy(d => d.Id).Select(d => new SDoc(d.Title, d.Text, d.VisibleToAll, d.VisibleRoleIdList().ToArray())).ToList(),
+            Docs = s.Documents.OrderBy(d => d.Position).ThenBy(d => d.Id).Select(d => new SDoc(d.Title, d.Text, d.VisibleToAll, d.VisibleRoleIdList().ToArray(), ImageIdList.Parse(d.ImageIds))).ToList(),
             Messages = msgs.Select(m => new SMsg(m.Id, m.Seq, m.Kind, m.HumanId, m.RoleId, m.SpeakerName, m.Text, m.HostOnly, m.CreatedAt,
-                m.RetractedAt != null, (m.RetractSeenBy ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).ToArray(), m.Puppet)).ToList(),
+                m.RetractedAt != null, (m.RetractSeenBy ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).ToArray(), m.Puppet, ImageIdList.Parse(m.ImageIds))).ToList(),
             Thoughts = thoughts.Select(t => new SThought(t.RoleId, t.Text, t.CreatedAt)).ToList(),
             SelfChecks = selfs.Select(x => new SSelf(x.RoleId, x.Progress, x.View, x.Need, x.CreatedAt)).ToList(),
             Now = now,

@@ -168,6 +168,32 @@ public class BackendTests : IDisposable
     }
 
     [Fact]
+    public async Task 附圖的送法()
+    {
+        var imgs = new[] { new AiImage("image/jpeg", "QUJD") };
+        var o = new AiProvider { Id = 8, Kind = AiProviderKind.OpenAiCompatible, Endpoint = _url + "v1", ModelDefault = "qwen-vl", TimeoutSeconds = 30 };
+        Reply = _ => (200, """{"choices":[{"message":{"content":"好"}}]}""");
+        await Ai.CompleteWithAsync(o, new AiRequest("看圖", "default", null, imgs), default);
+        var content = JsonNode.Parse(Requests.Last().Body)!["messages"]![0]!["content"]!.AsArray();
+        Assert.Equal("text", content[0]!["type"]!.GetValue<string>());
+        Assert.Equal("看圖", content[0]!["text"]!.GetValue<string>());
+        Assert.Equal("data:image/jpeg;base64,QUJD", content[1]!["image_url"]!["url"]!.GetValue<string>());
+
+        var a = new AiProvider { Id = 9, Kind = AiProviderKind.Anthropic, Endpoint = _url.TrimEnd('/'), ModelDefault = "claude-x", ProtectedApiKey = Protect("ak-1"), TimeoutSeconds = 30 };
+        Reply = _ => (200, """{"content":[{"type":"text","text":"OK"}]}""");
+        await Ai.CompleteWithAsync(a, new AiRequest("看圖", "default", null, imgs), default);
+        var ac = JsonNode.Parse(Requests.Last().Body)!["messages"]![0]!["content"]!.AsArray();
+        Assert.Equal("image", ac[0]!["type"]!.GetValue<string>());
+        Assert.Equal("base64", ac[0]!["source"]!["type"]!.GetValue<string>());
+        Assert.Equal("image/jpeg", ac[0]!["source"]!["media_type"]!.GetValue<string>());
+        Assert.Equal("QUJD", ac[0]!["source"]!["data"]!.GetValue<string>());
+        Assert.Equal("看圖", ac[1]!["text"]!.GetValue<string>());
+        // 沒有圖時 content 照舊是字串
+        await Ai.CompleteWithAsync(a, new AiRequest("不帶圖"), default);
+        Assert.Equal("不帶圖", JsonNode.Parse(Requests.Last().Body)!["messages"]![0]!["content"]!.GetValue<string>());
+    }
+
+    [Fact]
     public async Task ClaudeCode_提示走標準輸入_關掉工具()
     {
         if (OperatingSystem.IsWindows()) return; // 假的 claude 是 shell 腳本

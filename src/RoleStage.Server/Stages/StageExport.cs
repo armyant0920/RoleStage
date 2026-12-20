@@ -110,7 +110,11 @@ public sealed class StageExport(RoleStageDb db, RoleLibrary lib, TimeProvider ti
         if (o.Docs && s.Documents.Count > 0)
         {
             L.Add("## 資料"); L.Add("");
-            foreach (var d in s.Documents.OrderBy(d => d.Position)) { L.Add("### " + (d.Title.Length > 0 ? d.Title : "（無標題）")); L.Add(""); L.Add(d.Text.Trim()); L.Add(""); }
+            foreach (var d in s.Documents.OrderBy(d => d.Position))
+            {
+                var n = ImageIdList.Parse(d.ImageIds).Length;
+                L.Add("### " + (d.Title.Length > 0 ? d.Title : "（無標題）")); L.Add(""); L.Add(d.Text.Trim() + (n > 0 ? "\n\n（附 " + n + " 張圖）" : "")); L.Add("");
+            }
         }
         L.Add("## 對話"); L.Add("");
         var items = msgs.Select(m => (T: m.CreatedAt, M: (StageMessage?)m, Th: (Thought?)null))
@@ -126,7 +130,8 @@ public sealed class StageExport(RoleStageDb db, RoleLibrary lib, TimeProvider ti
             if (m!.RetractedAt != null) { L.Add("*" + hm + "　" + Who(m) + " 收回了一則訊息*" + (o.Retracted ? "　（原文：" + m.Text + "）" : "")); L.Add(""); continue; }
             if (m.Kind == MessageKind.System) { if (o.Sys) { L.Add("*" + hm + "　" + m.Text.Replace("\n", " ") + "*"); L.Add(""); } continue; }
             if (m.HostOnly && !o.Sys) continue;
-            L.Add("**" + Who(m) + "**　" + hm); L.Add(""); L.Add(m.Text); L.Add("");
+            var imgs = ImageIdList.Parse(m.ImageIds).Length;
+            L.Add("**" + Who(m) + "**　" + hm); L.Add(""); L.Add(m.Text + (imgs > 0 ? "\n\n（附 " + imgs + " 張圖）" : "")); L.Add("");
         }
         if (reports.Count > 0)
         {
@@ -172,6 +177,7 @@ public sealed class StageExport(RoleStageDb db, RoleLibrary lib, TimeProvider ti
         }).ToArray());
 
         var jRooms = new JsonArray();
+        var jImages = new JsonObject();
         foreach (var id in stageIds.Distinct())
         {
             var s = await LoadAsync(id, ct);
@@ -179,6 +185,10 @@ public sealed class StageExport(RoleStageDb db, RoleLibrary lib, TimeProvider ti
             var thoughts = await db.Thoughts.AsNoTracking().Where(t => t.StageId == id).OrderBy(t => t.Id).ToListAsync(ct);
             var selfs = await db.SelfChecks.AsNoTracking().Where(t => t.StageId == id).OrderBy(t => t.Id).ToListAsync(ct);
             var reports = await db.StageReports.AsNoTracking().Where(t => t.StageId == id).OrderBy(t => t.Id).ToListAsync(ct);
+            var used = msgs.SelectMany(m => ImageIdList.Parse(m.ImageIds)).Concat(s.Documents.SelectMany(d => ImageIdList.Parse(d.ImageIds))).ToHashSet();
+            foreach (var img in await db.StageImages.AsNoTracking().Where(i => i.StageId == id).ToListAsync(ct))
+                if (used.Contains(img.Id)) jImages["i" + img.Id] = ImageStore.ToDataUrl(img);
+            static JsonArray Imgs(string? ids) => new(ImageIdList.Parse(ids).Select(x => (JsonNode)("i" + x)).ToArray());
             var hs = s.Humans.OrderBy(h => h.Id).ToList();
             // 成品只有兩位真人：使用者（user）與出題者（owner）。第一位是 user，第二位是 owner，其他的也寫成 user 並帶上名字
             string WhoHuman(int? hid) => hs.Count > 1 && hs[1].Id == hid ? "owner" : "user";
@@ -198,7 +208,7 @@ public sealed class StageExport(RoleStageDb db, RoleLibrary lib, TimeProvider ti
                 ["thoughtsOn"] = s.ThoughtsOn, ["thinkLite"] = s.ThinkLite, ["spectate"] = s.Spectate, ["archived"] = s.Archived,
                 ["docs"] = new JsonArray(s.Documents.OrderBy(d => d.Position).Select(d => (JsonNode)new JsonObject
                 {
-                    ["id"] = "d" + d.Id, ["title"] = d.Title, ["text"] = d.Text, ["imgs"] = new JsonArray(), ["all"] = d.VisibleToAll,
+                    ["id"] = "d" + d.Id, ["title"] = d.Title, ["text"] = d.Text, ["imgs"] = Imgs(d.ImageIds), ["all"] = d.VisibleToAll,
                     ["vis"] = new JsonArray(d.VisibleRoleIdList().Select(v => (JsonNode)Key(v)).ToArray()),
                 }).ToArray()),
                 ["briefs"] = new JsonObject(s.Roles.Where(r => r.Brief.Trim().Length > 0).Select(r => KeyValuePair.Create(Key(r.RoleId), (JsonNode?)r.Brief))),
@@ -208,7 +218,7 @@ public sealed class StageExport(RoleStageDb db, RoleLibrary lib, TimeProvider ti
                     {
                         ["id"] = "m" + m.Id, ["t"] = Ms(m.CreatedAt),
                         ["who"] = m.Kind switch { MessageKind.Human => WhoHuman(m.HumanId), MessageKind.Role => Key(m.RoleId), _ => "sys" },
-                        ["name"] = m.SpeakerName, ["text"] = m.Text, ["imgs"] = new JsonArray(), ["hostOnly"] = m.HostOnly,
+                        ["name"] = m.SpeakerName, ["text"] = m.Text, ["imgs"] = Imgs(m.ImageIds), ["hostOnly"] = m.HostOnly,
                     };
                     if (m.Kind == MessageKind.Narration) o["narr"] = true;
                     if (m.Puppet) o["puppet"] = true;
@@ -240,7 +250,7 @@ public sealed class StageExport(RoleStageDb db, RoleLibrary lib, TimeProvider ti
         }
         var root = new JsonObject
         {
-            ["format"] = BackupFormat, ["version"] = 1, ["exported"] = Fmt(Now), ["roles"] = jRoles, ["rooms"] = jRooms, ["images"] = new JsonObject(),
+            ["format"] = BackupFormat, ["version"] = 1, ["exported"] = Fmt(Now), ["roles"] = jRoles, ["rooms"] = jRooms, ["images"] = jImages,
         };
         return root.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
     }
@@ -311,6 +321,7 @@ public sealed class StageExport(RoleStageDb db, RoleLibrary lib, TimeProvider ti
         // 歷史紀錄裡的發言者：對不到的保留原樣（舊備份可能有已刪除的角色），不回報
         int? Speaker(string k) => all.FirstOrDefault(y => y.Key == k)?.Id ?? ByName(k);
 
+        var imageData = j["images"] as JsonObject ?? [];
         var stageIds = new List<int>();
         foreach (var x in (j["rooms"] as JsonArray ?? []).OfType<JsonObject>())
         {
@@ -332,6 +343,25 @@ public sealed class StageExport(RoleStageDb db, RoleLibrary lib, TimeProvider ti
             await db.SaveChangesAsync(ct);
             stageIds.Add(s.Id);
 
+            // 附圖：備份裡的 images 是「編號 → data URL」，每場各存一份
+            var imgMap = new Dictionary<string, long>();
+            async Task<string> ImportImgs(JsonNode? list, int max)
+            {
+                var outIds = new List<long>();
+                foreach (var k in Ids(list).Take(max))
+                {
+                    if (!imgMap.TryGetValue(k, out var nid))
+                    {
+                        if (ImageStore.ParseDataUrl(S(imageData[k], 4_500_000)) is not { } p) continue;
+                        var row = new StageImage { StageId = s.Id, MediaType = p.MediaType, Data = p.Data, CreatedAt = Now };
+                        db.StageImages.Add(row);
+                        await db.SaveChangesAsync(ct);
+                        imgMap[k] = nid = row.Id;
+                    }
+                    outIds.Add(nid);
+                }
+                return ImageIdList.Join(outIds);
+            }
             var roleIds = Ids(x["roleIds"]).Select(RoleRef).OfType<int>().Distinct().ToList();
             var muted = Ids(x["muted"]).Select(RoleRef).OfType<int>().ToHashSet();
             var briefs = (x["briefs"] as JsonObject ?? []).Select(kv => (Id: RoleRef(kv.Key), Text: S(kv.Value, 3000))).Where(b => b.Id != null).ToDictionary(b => b.Id!.Value, b => b.Text);
@@ -344,6 +374,7 @@ public sealed class StageExport(RoleStageDb db, RoleLibrary lib, TimeProvider ti
                 {
                     StageId = s.Id, Title = TextUtil.Clip(S(d["title"]), 60), Text = S(d["text"], 20000), VisibleToAll = B(d["all"], true),
                     VisibleRoleIds = string.Join(",", Ids(d["vis"]).Select(RoleRef).OfType<int>().Where(roleIds.Contains).Distinct()), Position = dpos++,
+                    ImageIds = await ImportImgs(d["imgs"], 4),
                 });
 
             // 真人：RoleStage 匯出的有 rsHumans；成品的是 hostName（使用者）與 ownerName（出題者）
@@ -386,6 +417,7 @@ public sealed class StageExport(RoleStageDb db, RoleLibrary lib, TimeProvider ti
             {
                 var who = S(m["who"]);
                 var row = new StageMessage { StageId = s.Id, Seq = ++seq, Text = TextUtil.Clip(S(m["text"], 4000), 4000), CreatedAt = t, HostOnly = B(m["hostOnly"], false) };
+                if (m["imgs"] is JsonArray { Count: > 0 } mi) row.ImageIds = await ImportImgs(mi, 8) is { Length: > 0 } ii ? ii : null;
                 if (who is "user" or "owner") { var h = HumanFor(m); row.Kind = MessageKind.Human; row.HumanId = h.Id; row.SpeakerName = h.Name; }
                 else if (who == "sys") { row.Kind = B(m["narr"], false) ? MessageKind.Narration : MessageKind.System; row.SpeakerName = row.Kind == MessageKind.Narration ? "旁白" : "系統"; if (row.Kind == MessageKind.System) row.HostOnly = true; }
                 else
@@ -455,8 +487,22 @@ public sealed class StageExport(RoleStageDb db, RoleLibrary lib, TimeProvider ti
         };
         foreach (var r in src.Roles.OrderBy(r => r.Position)) s.Roles.Add(new StageRole { RoleId = r.RoleId, Brief = r.Brief, Muted = r.Muted, Position = r.Position, JoinedAt = Now });
         foreach (var h in src.Humans) s.Humans.Add(new StageHuman { ExternalId = h.ExternalId, Name = h.Name, Identity = h.Identity, Present = h.Present, CreatedAt = Now });
-        foreach (var d in src.Documents) s.Documents.Add(new StageDocument { Title = d.Title, Text = d.Text, VisibleToAll = d.VisibleToAll, VisibleRoleIds = d.VisibleRoleIds, Position = d.Position });
+        foreach (var d in src.Documents) s.Documents.Add(new StageDocument { Title = d.Title, Text = d.Text, VisibleToAll = d.VisibleToAll, VisibleRoleIds = d.VisibleRoleIds, Position = d.Position, ImageIds = d.ImageIds });
         db.Stages.Add(s);
+        await db.SaveChangesAsync(ct);
+        // 資料的附圖各自複製一份，兩場互不影響
+        foreach (var d in s.Documents.Where(d => d.ImageIds.Length > 0))
+        {
+            var outIds = new List<long>();
+            foreach (var img in await db.StageImages.AsNoTracking().Where(i => ImageIdList.Parse(d.ImageIds).Contains(i.Id)).ToListAsync(ct))
+            {
+                var copy = new StageImage { StageId = s.Id, MediaType = img.MediaType, Data = img.Data, CreatedAt = Now };
+                db.StageImages.Add(copy);
+                await db.SaveChangesAsync(ct);
+                outIds.Add(copy.Id);
+            }
+            d.ImageIds = ImageIdList.Join(outIds);
+        }
         await db.SaveChangesAsync(ct);
         return s;
     }

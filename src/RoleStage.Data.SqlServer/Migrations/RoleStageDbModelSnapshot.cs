@@ -180,6 +180,9 @@ namespace RoleStage.Data.SqlServer.Migrations
                     b.Property<string>("Error")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("ImageIds")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<int?>("InputTokens")
                         .HasColumnType("int");
 
@@ -477,6 +480,11 @@ namespace RoleStage.Data.SqlServer.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("ImageIds")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
                     b.Property<int>("Position")
                         .HasColumnType("int");
 
@@ -547,6 +555,36 @@ namespace RoleStage.Data.SqlServer.Migrations
                     b.ToTable("StageHumans");
                 });
 
+            modelBuilder.Entity("RoleStage.Data.Entities.StageImage", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<byte[]>("Data")
+                        .IsRequired()
+                        .HasColumnType("varbinary(max)");
+
+                    b.Property<string>("MediaType")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<int?>("StageId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StageId");
+
+                    b.ToTable("StageImages");
+                });
+
             modelBuilder.Entity("RoleStage.Data.Entities.StageMessage", b =>
                 {
                     b.Property<long>("Id")
@@ -567,6 +605,10 @@ namespace RoleStage.Data.SqlServer.Migrations
 
                     b.Property<int?>("HumanId")
                         .HasColumnType("int");
+
+                    b.Property<string>("ImageIds")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
 
                     b.Property<int>("Kind")
                         .HasColumnType("int");
@@ -786,6 +828,14 @@ namespace RoleStage.Data.SqlServer.Migrations
                         .HasForeignKey("StageId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("RoleStage.Data.Entities.StageImage", b =>
+                {
+                    b.HasOne("RoleStage.Data.Entities.Stage", null)
+                        .WithMany()
+                        .HasForeignKey("StageId")
+                        .OnDelete(DeleteBehavior.Cascade);
                 });
 
             modelBuilder.Entity("RoleStage.Data.Entities.StageMessage", b =>

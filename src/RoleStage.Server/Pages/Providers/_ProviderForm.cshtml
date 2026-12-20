@@ -32,11 +32,13 @@
     <div><label for="pf-cc">同時呼叫上限</label><input id="pf-cc" type="number" min="1" max="32" name="Form.MaxConcurrency" value="@Model.MaxConcurrency" /></div>
     <div><label for="pf-to">逾時（秒）</label><input id="pf-to" type="number" min="10" max="1800" name="Form.TimeoutSeconds" value="@Model.TimeoutSeconds" /></div>
 </div>
+<label class="chk" id="pf-img-box"><input type="checkbox" name="Form.SupportsImages" value="true" checked="@Model.SupportsImages" />模型看得懂圖片（角色會收到資料與對話的附圖，每次最多 6 張；來源不接受時自動改成不帶圖）</label>
 <label class="chk"><input type="checkbox" name="Form.IsDefault" value="true" checked="@Model.IsDefault" />設為預設的 AI 來源（場次沒有指定時用這個）</label>
 <script>
 function rsKind(k){
   const e=document.getElementById('pf-endpoint'),l=document.getElementById('pf-endpoint-label'),h=document.getElementById('pf-endpoint-hint'),
         kb=document.getElementById('pf-key-box'),m=document.getElementById('pf-m');
+  document.getElementById('pf-img-box').style.display=k==='ClaudeCode'?'none':'';
   if(k==='OpenAiCompatible'){l.textContent='API 位址';e.placeholder='http://localhost:11434/v1';h.textContent='Ollama 是 http://主機:11434/v1；vLLM、LM Studio 等填到 /v1 為止。';kb.style.display='';m.placeholder='例如 qwen2.5:14b';}
   else if(k==='Anthropic'){l.textContent='API 位址（選填）';e.placeholder='https://api.anthropic.com';h.textContent='一般不用填；經過公司代理時才填。';kb.style.display='';m.placeholder='例如 claude-sonnet-5-5';}
   else{l.textContent='Claude Code 執行檔';e.placeholder='claude';h.textContent='留空就用 PATH 裡的 claude。這台電腦要先安裝 Claude Code 並登入。';kb.style.display='none';m.placeholder='留空用 Claude Code 的預設模型';}

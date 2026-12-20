@@ -77,3 +77,9 @@ dialog.dlg .df{display:flex;gap:8px;justify-content:flex-end;padding:12px 18px;b
 .busy:after{content:'…';animation:dots 1.2s steps(3,end) infinite}
 @keyframes dots{0%{content:''}33%{content:'.'}66%{content:'..'}100%{content:'...'}}
 .rolecard button,.actions button{white-space:nowrap}
+/* 附圖 */
+.imgs{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.imgs a,.imgs .ph{display:block;position:relative}
+.imgs img{width:96px;height:96px;object-fit:cover;border-radius:6px;border:1px solid var(--line);background:#fff}
+.imgs button.x{position:absolute;top:2px;right:2px;padding:0 6px;font-size:12px;line-height:18px;border-radius:9px}
+.pend{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.pend:empty{display:none}

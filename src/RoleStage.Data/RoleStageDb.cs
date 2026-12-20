@@ -12,6 +12,7 @@ public class RoleStageDb(DbContextOptions<RoleStageDb> options) : DbContext(opti
     public DbSet<Stage> Stages => Set<Stage>();
     public DbSet<RoleVersion> RoleVersions => Set<RoleVersion>();
     public DbSet<StageReport> StageReports => Set<StageReport>();
+    public DbSet<StageImage> StageImages => Set<StageImage>();
     public DbSet<StageRole> StageRoles => Set<StageRole>();
     public DbSet<StageHuman> StageHumans => Set<StageHuman>();
     public DbSet<StageDocument> StageDocuments => Set<StageDocument>();
@@ -96,6 +97,7 @@ public class RoleStageDb(DbContextOptions<RoleStageDb> options) : DbContext(opti
         {
             e.Property(x => x.Title).HasMaxLength(60);
             e.Property(x => x.VisibleRoleIds).HasMaxLength(500);
+            e.Property(x => x.ImageIds).HasMaxLength(200);
         });
         b.Entity<StageMessage>(e =>
         {
@@ -104,6 +106,7 @@ public class RoleStageDb(DbContextOptions<RoleStageDb> options) : DbContext(opti
             e.Property(x => x.ExternalId).HasMaxLength(100);
             e.HasIndex(x => new { x.StageId, x.ExternalId });
             e.Property(x => x.RetractSeenBy).HasMaxLength(500);
+            e.Property(x => x.ImageIds).HasMaxLength(200);
             e.HasOne<Stage>().WithMany().HasForeignKey(x => x.StageId).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<RoleVersion>(e =>
@@ -111,6 +114,12 @@ public class RoleStageDb(DbContextOptions<RoleStageDb> options) : DbContext(opti
             e.HasIndex(x => x.RoleId);
             e.Property(x => x.Reason).HasMaxLength(120);
             e.HasOne<Role>().WithMany().HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<StageImage>(e =>
+        {
+            e.HasIndex(x => x.StageId);
+            e.Property(x => x.MediaType).HasMaxLength(40);
+            e.HasOne<Stage>().WithMany().HasForeignKey(x => x.StageId).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<StageReport>(e =>
         {

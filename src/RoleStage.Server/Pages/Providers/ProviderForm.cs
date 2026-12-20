@@ -18,6 +18,8 @@ public sealed class ProviderForm
     public int MaxConcurrency { get; set; } = 3;
     public int TimeoutSeconds { get; set; } = 180;
     public bool IsDefault { get; set; }
+    /// <summary>模型看得懂圖片：角色會收到資料與對話的附圖。</summary>
+    public bool SupportsImages { get; set; }
 
     public static string KindName(AiProviderKind k) => k switch
     {
@@ -30,7 +32,7 @@ public sealed class ProviderForm
     public static ProviderForm From(AiProvider p) => new()
     {
         Kind = p.Kind, Name = p.Name, Endpoint = p.Endpoint, ModelQuick = p.ModelQuick, ModelDefault = p.ModelDefault,
-        ModelComplex = p.ModelComplex, MaxConcurrency = p.MaxConcurrency, TimeoutSeconds = p.TimeoutSeconds, IsDefault = p.IsDefault,
+        ModelComplex = p.ModelComplex, MaxConcurrency = p.MaxConcurrency, TimeoutSeconds = p.TimeoutSeconds, IsDefault = p.IsDefault, SupportsImages = p.SupportsImages,
     };
 
     public string? Validate()
@@ -61,5 +63,6 @@ public sealed class ProviderForm
         p.MaxConcurrency = MaxConcurrency;
         p.TimeoutSeconds = TimeoutSeconds;
         p.IsDefault = IsDefault;
+        p.SupportsImages = SupportsImages && Kind != AiProviderKind.ClaudeCode;
     }
 }

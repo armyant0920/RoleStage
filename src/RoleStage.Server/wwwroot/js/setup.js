@@ -10,6 +10,11 @@
   d.docs = d.docs || [];
   d.tpl = '';
   const box = $('#setup');
+  // 附圖：開新場次時先傳到管理頁（還沒有場次），修改既有場次時傳到那一場
+  const imgUp = boot.mode === 'new' ? '/api/admin/images' : '/api/stages/' + boot.stage.id + '/host/images';
+  const localImg = new Map();
+  const imgSrc = id => localImg.get(id) || (boot.mode === 'new' ? '/api/admin/images/' + id : '/api/stages/' + boot.stage.id + '/host/images/' + id);
+  d.docs.forEach(x => { x.imgs = x.imgs || []; });
 
   // 勾選清單：全選、全清除，超過 6 人可以篩選（成品的 picker）
   function picker(name, items, checked, empty) {
@@ -43,11 +48,13 @@
     h.push('<label>誰參與' + (boot.mode === 'edit' ? ' <span class="small muted">加入或移出的角色會記在系統訊息；移出的人之前說過的話會留著</span>' : '') + '</label>' +
       picker('part', boot.roles, id => d.roleIds.includes(id), '角色庫是空的，先到「角色庫」新增或匯入角色。'));
 
-    h.push('<h2>資料</h2><p class="small muted" style="margin-top:0">履歷、職務需求、報表或規格等，可以只給部分角色看；你自己永遠看得到。每份最多送出 8000 字。</p>');
+    h.push('<h2>資料</h2><p class="small muted" style="margin-top:0">履歷、職務需求、報表或規格圖等，可以只給部分角色看；你自己永遠看得到。每份文字最多送出 8000 字、最多 4 張圖（AI 來源要標示看得懂圖片才會送圖）。</p>');
     d.docs.forEach((doc, i) => {
       h.push('<div class="rolecard"><div style="display:flex;gap:6px"><input type="text" data-di="' + i + '" data-dk="title" maxlength="60" value="' + esc(doc.title) + '" placeholder="標題，例如：履歷" />' +
         '<button type="button" class="sm" data-docdel="' + i + '">移除</button></div>' +
         '<textarea data-di="' + i + '" data-dk="text" placeholder="貼上內容" style="margin-top:6px">' + esc(doc.text) + '</textarea>' +
+        '<div class="imgs">' + (doc.imgs || []).map((id, k) => '<span class="ph"><img src="' + esc(imgSrc(id)) + '" alt="資料附圖 ' + (k + 1) + '" /><button type="button" class="sm x" data-dimgdel="' + i + ':' + k + '">×</button></span>').join('') +
+        ((doc.imgs || []).length < 4 ? '<label class="btn sm" style="margin:0;align-self:center">加入圖片<input type="file" accept="image/*" multiple data-dimgadd="' + i + '" hidden /></label>' : '') + '</div>' +
         '<label class="chk"><input type="checkbox" data-dall="' + i + '"' + (doc.all !== false ? ' checked' : '') + ' />所有角色都看得到</label>' +
         (doc.all !== false ? '' : picker('vis' + i, parts, id => (doc.vis || []).includes(id), '先選參與者')) + '</div>');
     });
@@ -129,7 +136,7 @@
     d.topic = t.topic; d.hostName = t.hostName; d.hostAs = t.hostAs; d.goal = t.goal; d.limitMin = t.limit;
     if (t.maxTurns) d.maxTurns = t.maxTurns;
     if (boot.mode === 'new' && (!d.name || boot.templates.some(x => x.name === d.name))) d.name = t.name;
-    for (const title of t.docs) if (!d.docs.some(x => x.title === title)) d.docs.push({ title, text: '', all: true, vis: [] });
+    for (const title of t.docs) if (!d.docs.some(x => x.title === title)) d.docs.push({ title, text: '', all: true, vis: [], imgs: [] });
     draw();
   }
 
@@ -141,17 +148,29 @@
       const n = a.dataset.pkall || a.dataset.pknone;
       document.querySelectorAll('label:not([hidden]) > input[name="' + n + '"]').forEach(x => { x.checked = !!a.dataset.pkall; });
       if (n === 'part') { read(); draw(); } else { pkCount(); cost(); }
-    } else if (a.id === 'doc-add') { read(); d.docs.push({ title: '', text: '', all: true, vis: [] }); draw(); }
+    } else if (a.id === 'doc-add') { read(); d.docs.push({ title: '', text: '', all: true, vis: [], imgs: [] }); draw(); }
     else if (a.dataset.docdel !== undefined) { read(); d.docs.splice(+a.dataset.docdel, 1); draw(); }
+    else if (a.dataset.dimgdel) { read(); const [i, k] = a.dataset.dimgdel.split(':').map(Number); d.docs[i].imgs.splice(k, 1); draw(); }
   });
   box.addEventListener('change', async e => {
     const t = e.target;
+    if (t.dataset.dimgadd !== undefined) {
+      read();
+      const doc = d.docs[+t.dataset.dimgadd], fs = [...t.files]; t.value = '';
+      for (const f of fs) {
+        if (doc.imgs.length >= 4) { alert('每份資料最多 4 張圖'); break; }
+        try { const up = await window.RSImages.upload(imgUp, f); localImg.set(up.id, up.data); doc.imgs.push(up.id); }
+        catch (err) { alert('無法加入圖片：' + err.message); }
+      }
+      draw();
+      return;
+    }
     if (t.id === 'rm-tpl') applyTpl(t.value);
     else if (t.id === 'rm-spect') $('#rm-hostbox').hidden = t.checked;
     else if (t.name === 'part' || t.dataset.dall !== undefined) { read(); draw(); }
     else if (t.id === 'doc-file') {
       read();
-      for (const f of [...t.files]) d.docs.push({ title: f.name.replace(/\.[^.]+$/, '').slice(0, 60), text: (await f.text()).slice(0, 20000), all: true, vis: [] });
+      for (const f of [...t.files]) d.docs.push({ title: f.name.replace(/\.[^.]+$/, '').slice(0, 60), text: (await f.text()).slice(0, 20000), all: true, vis: [], imgs: [] });
       draw();
     } else { pkCount(); cost(); }
   });

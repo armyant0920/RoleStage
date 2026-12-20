@@ -13,39 +13,45 @@ public static class PromptBuilder
 
     // ---- 成品的 lineOf / transcript ----
 
-    public static string LineOf(StageSnapshot s, SMsg m, int? selfId)
+    /// <summary>成品的 imgRef：沒有隨附圖片的提示（例如目標判定）寫〔圖片〕；有隨附的寫第幾張，沒附上的註明。</summary>
+    public static string ImgRef(long id, Att? att) => att == null ? "〔圖片〕" : att.Map.TryGetValue(id, out var n) ? "〔圖片 #" + n + "〕" : "〔圖片，未附上〕";
+
+    private static string ImgTag(SMsg m, Att? att) => m.Images.Length > 0 ? " " + string.Concat(m.Images.Select(x => ImgRef(x, att))) : "";
+
+    public static string LineOf(StageSnapshot s, SMsg m, int? selfId, Att? att = null)
     {
         string Label() => m.IsSys ? (m.IsNarr ? "旁白" : "系統")
             : m.IsHuman ? s.HumanName(m)
             : m.Name + (m.RoleId == selfId ? "（你）" : "");
         if (m.Retracted) return "[" + Label() + "] （收回了一則訊息）";
         if (m.IsSys) return (m.IsNarr ? "[旁白] " : "[系統] ") + m.Text;
-        if (m.IsHuman) return "[" + s.HumanName(m) + "] " + m.Text;
+        if (m.IsHuman) return "[" + s.HumanName(m) + "] " + m.Text + ImgTag(m, att);
         return "[" + m.Name + (m.RoleId == selfId ? "（你）" : "") + "] " + m.Text;
     }
 
     public static IEnumerable<SMsg> Public(StageSnapshot s) => s.Messages.Where(m => !m.HostOnly);
 
-    public static string Transcript(StageSnapshot s, int? selfId, int n = TranscriptWindow)
+    public static string Transcript(StageSnapshot s, int? selfId, int n = TranscriptWindow, Att? att = null)
     {
         var pub = Public(s).ToList();
-        var lines = pub.Skip(Math.Max(0, pub.Count - n)).Select(m => LineOf(s, m, selfId)).ToList();
+        var lines = pub.Skip(Math.Max(0, pub.Count - n)).Select(m => LineOf(s, m, selfId, att)).ToList();
         return lines.Count > 0 ? string.Join("\n", lines) : "（尚無訊息）";
     }
 
     // ---- 資料 ----
 
     public static IEnumerable<SDoc> VisibleDocs(StageSnapshot s, int roleId)
-        => s.Docs.Where(d => d.Text.Trim().Length > 0 && (d.All || d.Vis.Contains(roleId)));
+        => s.Docs.Where(d => (d.Text.Trim().Length > 0 || d.Images.Length > 0) && (d.All || d.Vis.Contains(roleId)));
 
     public static string ClipDoc(string t) => t.Length <= 8000 ? t : t[..8000] + "\n……（以下省略 " + (t.Length - 8000) + " 字）";
 
-    public static List<string> DocsBlock(StageSnapshot s, int roleId)
+    public static List<string> DocsBlock(StageSnapshot s, int roleId, Att? att = null)
     {
         var ds = VisibleDocs(s, roleId).ToList();
         if (ds.Count == 0) return [];
         var o = new List<string> { "【你手上的資料】" };
-        o.AddRange(ds.Select(d => "《" + (d.Title.Length > 0 ? d.Title : "資料") + "》" + (d.Text.Trim().Length > 0 ? "\n" + ClipDoc(d.Text.Trim()) : "")));
+        o.AddRange(ds.Select(d => "《" + (d.Title.Length > 0 ? d.Title : "資料") + "》" + (d.Text.Trim().Length > 0 ? "\n" + ClipDoc(d.Text.Trim()) : "")
+            + (d.Images.Length > 0 ? "\n附圖：" + string.Concat(d.Images.Select(x => ImgRef(x, att))) : "")));
         o.Add("");
         return o;
     }
@@ -306,7 +312,23 @@ public static class PromptBuilder
 
     // ---- 整份提示 ----
 
-    public static string Build(StageSnapshot s, SRole role, bool nudge)
+    /// <summary>
+    /// 成品的 collectAtt：這次隨附給角色的圖片。先放他看得到的資料附圖（最多 max 張），剩下的名額（最多 4 張）給公開面板最近 40 則的附圖。
+    /// 和成品不同：收回的訊息的附圖不送（成品會送）。
+    /// </summary>
+    public static Att CollectAtt(StageSnapshot s, int? roleId, int max)
+    {
+        var docIds = roleId != null ? VisibleDocs(s, roleId.Value).SelectMany(d => d.Images).Distinct().ToList() : [];
+        var pub = Public(s).ToList();
+        var chat = pub.Skip(Math.Max(0, pub.Count - 40)).Where(m => !m.Retracted).SelectMany(m => m.Images).ToList();
+        if (max <= 0 || (docIds.Count == 0 && chat.Count == 0)) return Att.None;
+        var pd = docIds.Take(max).ToList();
+        var rest = Math.Min(4, max - pd.Count);
+        var pick = pd.Concat(rest > 0 ? chat.Skip(Math.Max(0, chat.Count - rest)) : []).Distinct().ToList();
+        return new Att(pick.Select((id, i) => (id, i)).ToDictionary(x => x.id, x => x.i + 1), pick);
+    }
+
+    public static string Build(StageSnapshot s, SRole role, bool nudge, Att? att = null)
     {
         var th = s.ThoughtsOn;
         var rc = !string.IsNullOrEmpty(s.RecapText);
@@ -319,10 +341,11 @@ public static class PromptBuilder
         o.AddRange(PrivLines(s, role));
         o.AddRange(SeenRetracted(s, role.Id));
         o.AddRange(SceneLines(s, role));
-        o.AddRange(DocsBlock(s, role.Id));
+        o.AddRange(DocsBlock(s, role.Id, att));
         if (rc) { o.Add("【更早的對話重點】（程式整理，涵蓋下方面板以前的部分）"); o.Add(s.RecapText!); o.Add(""); }
         o.Add("【公共聊天面板】（由舊到新，最近 40 則）");
-        o.Add(Transcript(s, role.Id));
+        o.Add(Transcript(s, role.Id, TranscriptWindow, att));
+        if (att is { Ids.Count: > 0 }) o.Add("（標示〔圖片 #n〕的位置對應隨附的第 n 張圖片，請實際看圖再反應；「未附上」的圖片你看不到。）");
         o.Add("");
         if (th) o.AddRange(OwnThoughts(s, role.Id, 2));
         o.AddRange(FloorLines(s, role));
@@ -457,7 +480,7 @@ public static class PromptBuilder
         return "整場對話";
     }
 
-    public static string ReportPrompt(StageSnapshot s, SRole role, string subject, string focus)
+    public static string ReportPrompt(StageSnapshot s, SRole role, string subject, string focus, Att? att = null)
     {
         string subj;
         if (subject == "all") subj = "整場對話與所有參與者";
@@ -468,10 +491,11 @@ public static class PromptBuilder
         o.AddRange(PrivLines(s, role));
         o.AddRange(SeenRetracted(s, role.Id));
         o.AddRange(SceneLines(s, role));
-        o.AddRange(DocsBlock(s, role.Id));
+        o.AddRange(DocsBlock(s, role.Id, att));
         o.Add("【完整公開對話】（由舊到新）");
-        o.Add(Transcript(s, role.Id, 300));
+        o.Add(Transcript(s, role.Id, 300, att));
         o.Add("");
+        if (att is { Ids.Count: > 0 }) { o.Add("（資料或對話中標示〔圖片 #n〕的位置，對應這次隨附的第 n 張圖片；標示「未附上」的圖片你看不到內容。）"); o.Add(""); }
         o.AddRange(OwnThoughts(s, role.Id, 30));
         o.Add("【這份報告的對象】" + subj);
         if (focus.Length > 0) o.Add("【使用者特別想了解】" + focus);

@@ -16,7 +16,7 @@ namespace RoleStage.Server.Api;
 [Route("api/admin")]
 [Authorize(Policy = AuthNames.AdminPolicy)]
 [ApiExplorerSettings(IgnoreApi = true)]
-public sealed class AdminController(ConversationImport conv) : ControllerBase, IActionFilter
+public sealed class AdminController(ConversationImport conv, StageService stages, RoleStage.Data.RoleStageDb db) : ControllerBase, IActionFilter
 {
     [NonAction]
     public void OnActionExecuting(ActionExecutingContext ctx)
@@ -52,6 +52,17 @@ public sealed class AdminController(ConversationImport conv) : ControllerBase, I
     [HttpPost("conversation/merge")]
     public Task<MergeResult> Merge(MergeRequest req, CancellationToken ct)
         => conv.MergeAsync(req.RoleId, req.Srcs, req.Lines ?? [], req.RoomName ?? "", req.Pk, ct);
+
+    /// <summary>上傳一張圖（還沒有場次時，例如開新場次的資料附圖）。</summary>
+    [HttpPost("images")]
+    public async Task<ImageDto> UploadImage(ImageUploadRequest req, CancellationToken ct) => new((await stages.UploadImageAsync(null, req.Data, ct)).Id);
+
+    [HttpGet("images/{imageId:long}")]
+    public async Task<IActionResult> Image(long imageId, CancellationToken ct)
+    {
+        var img = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.FirstOrDefaultAsync(db.StageImages, i => i.Id == imageId, ct);
+        return img == null ? ApiProblem.NotFound("image_not_found", "找不到這張圖") : File(img.Data, img.MediaType);
+    }
 
     /// <summary>寫入角色，需要時開一場。</summary>
     [HttpPost("conversation/commit")]

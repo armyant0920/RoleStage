@@ -44,6 +44,8 @@ public sealed class SetupDoc
     public string Text { get; set; } = "";
     public bool All { get; set; } = true;
     public List<int> Vis { get; set; } = [];
+    /// <summary>附圖（上傳後拿到的編號，最多 4 張）。</summary>
+    public List<long> Imgs { get; set; } = [];
 }
 
 /// <summary>場次的建立、設定與訊息。API 與主持頁共用。</summary>
@@ -52,6 +54,45 @@ public sealed class StageService(RoleStageDb db, StageStore store, StageEngine e
     private DateTime Now => time.GetUtcNow().UtcDateTime;
 
     public static StageException NotFound() => new(404, "stage_not_found", "找不到這場對話");
+
+    // ---------------- 附圖 ----------------
+
+    /// <summary>上傳一張圖（data URL）。stageId 是 null 時先不屬於任何場次，用在之後才建立的場次。</summary>
+    public async Task<StageImage> UploadImageAsync(int? stageId, string? dataUrl, CancellationToken ct)
+    {
+        var x = ImageStore.ParseDataUrl(dataUrl) ?? throw new StageException(400, "invalid_image", "圖片格式不正確（JPEG、PNG、WebP、GIF，3 MB 以內）");
+        var img = new StageImage { StageId = stageId, MediaType = x.MediaType, Data = x.Data, CreatedAt = Now };
+        db.StageImages.Add(img);
+        await db.SaveChangesAsync(ct);
+        return img;
+    }
+
+    /// <summary>
+    /// 把圖片用在這一場：還沒有場次的拿過來，別的場次的（例如另存新場次）複製一份；找不到的略過。傳回實際用到的編號。
+    /// </summary>
+    public async Task<List<long>> ClaimImagesAsync(int stageId, IEnumerable<long> ids, int max, CancellationToken ct)
+    {
+        var want = ids.Distinct().Take(max).ToList();
+        if (want.Count == 0) return [];
+        var rows = await db.StageImages.Where(i => want.Contains(i.Id)).ToDictionaryAsync(i => i.Id, ct);
+        var outIds = new List<long>();
+        foreach (var id in want)
+        {
+            if (!rows.TryGetValue(id, out var img)) continue;
+            if (img.StageId == null) img.StageId = stageId;
+            else if (img.StageId != stageId)
+            {
+                var copy = new StageImage { StageId = stageId, MediaType = img.MediaType, Data = img.Data, CreatedAt = Now };
+                db.StageImages.Add(copy);
+                await db.SaveChangesAsync(ct);
+                outIds.Add(copy.Id);
+                continue;
+            }
+            outIds.Add(id);
+        }
+        await db.SaveChangesAsync(ct);
+        return outIds;
+    }
 
     /// <summary>主持頁與場景設定裡代表「你」（管理員或主持人）的真人編號。</summary>
     public const string HostHumanId = "host";
@@ -68,7 +109,8 @@ public sealed class StageService(RoleStageDb db, StageStore store, StageEngine e
         want = want.Where(known.Contains).ToList();
         if (want.Count == 0) throw new StageException(400, "roles_required", "至少選一個角色");
         if (d.ProviderId != null && !await db.AiProviders.AnyAsync(p => p.Id == d.ProviderId, ct)) d.ProviderId = null;
-        var docs = d.Docs.Where(x => (x.Title ?? "").Trim().Length > 0 || (x.Text ?? "").Trim().Length > 0).Take(12)
+        var srcDocs = d.Docs.Where(x => (x.Title ?? "").Trim().Length > 0 || (x.Text ?? "").Trim().Length > 0 || x.Imgs.Count > 0).Take(12).ToList();
+        var docs = srcDocs
             .Select((x, i) => new StageDocument
             {
                 Title = TextUtil.Clip((x.Title ?? "").Trim() is { Length: > 0 } t ? t : "資料", 60), Text = TextUtil.Clip(x.Text ?? "", 20000), VisibleToAll = x.All,
@@ -91,7 +133,7 @@ public sealed class StageService(RoleStageDb db, StageStore store, StageEngine e
         }
         var host = s.Humans.FirstOrDefault(h => h.ExternalId == (s.HostExternalId ?? HostHumanId)) ?? s.Humans.FirstOrDefault(h => h.ExternalId == HostHumanId);
         string Pub() => string.Join("\u0001", s.Topic, host?.Name ?? "", host?.Identity ?? "", s.Spectate);
-        string Sig() => string.Join("\u0001", s.Documents.OrderBy(x => x.Position).Select(x => x.Title + "\u0002" + x.Text + "\u0002" + x.VisibleToAll + "\u0002" + x.VisibleRoleIds));
+        string Sig() => string.Join("\u0001", s.Documents.OrderBy(x => x.Position).Select(x => x.Title + "\u0002" + x.Text + "\u0002" + x.VisibleToAll + "\u0002" + x.VisibleRoleIds + "\u0002" + x.ImageIds));
         var before = Pub();
         var beforeDocs = Sig();
         var limitChanged = !isNew && d.LimitMin != s.LimitMinutes;
@@ -123,6 +165,7 @@ public sealed class StageService(RoleStageDb db, StageStore store, StageEngine e
             host.Name = hn.Length > 0 ? hn : "主持人";
             host.Identity = ha;
         }
+        for (var i = 0; i < docs.Count; i++) docs[i].ImageIds = ImageIdList.Join(await ClaimImagesAsync(s.Id, srcDocs[i].Imgs, 4, ct));
         db.StageDocuments.RemoveRange(s.Documents);
         s.Documents.Clear();
         foreach (var x in docs) { x.StageId = s.Id; s.Documents.Add(x); }
@@ -224,10 +267,11 @@ public sealed class StageService(RoleStageDb db, StageStore store, StageEngine e
     }
 
     /// <summary>真人在公開面板上說話。重複的 externalId 只記一次（傳回 false）。</summary>
-    public async Task<(StageMessage Message, bool Created)> PostHumanAsync(Stage s, HumanInput h, string text, string? externalId, CancellationToken ct)
+    public async Task<(StageMessage Message, bool Created)> PostHumanAsync(Stage s, HumanInput h, string text, string? externalId, CancellationToken ct, IEnumerable<long>? imageIds = null)
     {
         text = (text ?? "").Trim();
-        if (text.Length == 0) throw new StageException(400, "text_required", "訊息不能是空的");
+        var imgs = imageIds?.ToList() ?? [];
+        if (text.Length == 0 && imgs.Count == 0) throw new StageException(400, "text_required", "訊息不能是空的");
         if (externalId != null)
         {
             var dup = await db.StageMessages.FirstOrDefaultAsync(m => m.StageId == s.Id && m.ExternalId == externalId, ct);
@@ -235,9 +279,11 @@ public sealed class StageService(RoleStageDb db, StageStore store, StageEngine e
         }
         var human = await UpsertHumanAsync(s, h, ct);
         if (s.LimitMinutes > 0 && s.StartedAt == null) { s.StartedAt = Now; await db.SaveChangesAsync(ct); }
+        var claimed = imgs.Count > 0 ? await ClaimImagesAsync(s.Id, imgs, 8, ct) : [];
         var m = await store.AddMessageAsync(db, new StageMessage
         {
             StageId = s.Id, Kind = MessageKind.Human, HumanId = human.Id, SpeakerName = human.Name, Text = TextUtil.Clip(text, 4000), ExternalId = externalId,
+            ImageIds = claimed.Count > 0 ? ImageIdList.Join(claimed) : null,
         }, ct);
         if (s.Status == StageStatus.Open) engine.OnPublicInput(s.Id);
         return (m, true);

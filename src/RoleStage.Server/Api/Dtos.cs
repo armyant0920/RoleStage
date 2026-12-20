@@ -72,17 +72,28 @@ public sealed class PostMessageRequest
     /// <summary>說話的真人。第一次出現時自動加入這場。</summary>
     [Required(ErrorMessage = "需要 human")]
     public HumanDto Human { get; set; } = new();
-    [Required(ErrorMessage = "需要 text")]
     [StringLength(4000)]
     public string Text { get; set; } = "";
     /// <summary>用戶端那邊的訊息編號：重複送出只記一次，收回時用它指定。</summary>
     [StringLength(100)]
     public string? ExternalId { get; set; }
+    /// <summary>附圖：先用 POST /api/stages/{id}/images 上傳拿到的編號（最多 8 張）。有附圖時 text 可以是空的。</summary>
+    public List<long>? ImageIds { get; set; }
 }
 
 public sealed record SpeakerDto(string Type, int? RoleId, string? HumanExternalId, string Name);
 
-public sealed record MessageDto(int Seq, MessageKind Kind, SpeakerDto Speaker, string Text, bool Retracted, string? ExternalId, DateTime CreatedAt);
+/// <summary>ImageIds：附圖編號，用 GET /api/stages/{id}/images/{imageId} 取得。</summary>
+public sealed record MessageDto(int Seq, MessageKind Kind, SpeakerDto Speaker, string Text, bool Retracted, string? ExternalId, DateTime CreatedAt, long[] ImageIds);
+
+public sealed class ImageUploadRequest
+{
+    /// <summary>data URL：data:image/jpeg;base64,…（JPEG、PNG、WebP、GIF，3 MB 以內；建議先縮到 1280 像素以內）。</summary>
+    [Required(ErrorMessage = "需要 data")]
+    public string Data { get; set; } = "";
+}
+
+public sealed record ImageDto(long Id);
 
 public sealed record MessagesDto(List<MessageDto> Items, int Last, StageActivityDto Activity);
 
@@ -141,6 +152,8 @@ public sealed class HostDocDto
     /// <summary>所有角色都看得到；false 時只有 VisibleRoleIds。</summary>
     public bool VisibleToAll { get; set; } = true;
     public List<int> VisibleRoleIds { get; set; } = [];
+    /// <summary>附圖（上傳後拿到的編號，最多 4 張）。</summary>
+    public List<long> ImageIds { get; set; } = [];
 }
 
 public sealed class HostTextRequest
@@ -160,7 +173,7 @@ public sealed class HostControlRequest
     public int? RoleId { get; set; }
 }
 
-public sealed record HostMessageDto(int Seq, long Id, MessageKind Kind, SpeakerDto Speaker, string Text, bool HostOnly, bool Puppet, bool Retracted, DateTime CreatedAt, Guid? RoundId);
+public sealed record HostMessageDto(int Seq, long Id, MessageKind Kind, SpeakerDto Speaker, string Text, bool HostOnly, bool Puppet, bool Retracted, DateTime CreatedAt, Guid? RoundId, long[] ImageIds);
 
 public sealed record ThoughtDto(long Id, int RoleId, string Text, long? AfterMessageId, DateTime CreatedAt);
 

@@ -8,10 +8,13 @@ using RoleStage.Server.Infrastructure;
 namespace RoleStage.Server.Ai;
 
 /// <summary>一次 AI 呼叫。Effort＝"low" 時請模型少想一點（場景的「角色精簡思考」）；不支援的來源忽略。</summary>
-public sealed record AiRequest(string Prompt, string Tier = "default", string? Effort = null);
+public sealed record AiRequest(string Prompt, string Tier = "default", string? Effort = null, IReadOnlyList<AiImage>? Images = null);
+
+/// <summary>隨附的圖片（base64，不含 data: 前綴）。</summary>
+public sealed record AiImage(string MediaType, string Base64);
 
 /// <summary>送到某個來源的內容（已選好模型）。</summary>
-public sealed record AiCall(string Prompt, string? Effort = null);
+public sealed record AiCall(string Prompt, string? Effort = null, IReadOnlyList<AiImage>? Images = null);
 
 public sealed record AiResult(string Text, string Model, int? InputTokens, int? OutputTokens, int DurationMs, int ProviderId);
 
@@ -59,6 +62,9 @@ public sealed class AiService(IServiceScopeFactory scopes, IEnumerable<IAiBacken
         return await db.AiProviders.AsNoTracking().OrderByDescending(x => x.IsDefault).ThenBy(x => x.Id).FirstOrDefaultAsync(ct);
     }
 
+    /// <summary>每次呼叫最多隨附幾張圖（成品的 imgMax，最多 6）。來源沒標示支援圖片、或是 Claude Code 時是 0。</summary>
+    public static int ImageLimit(AiProvider? p) => p is { SupportsImages: true } && p.Kind != AiProviderKind.ClaudeCode ? 6 : 0;
+
     public async Task<AiResult> CompleteAsync(int? providerId, AiRequest req, CancellationToken ct)
     {
         var p = await ResolveAsync(providerId, ct) ?? throw new AiException("no_provider", "還沒有設定 AI 來源");
@@ -78,7 +84,7 @@ public sealed class AiService(IServiceScopeFactory scopes, IEnumerable<IAiBacken
             var model = ModelFor(p, req.Tier);
             try
             {
-                var (text, i, o) = await backend.CompleteAsync(p, secrets.Unprotect(p.ProtectedApiKey), model, new AiCall(req.Prompt, req.Effort), cts.Token);
+                var (text, i, o) = await backend.CompleteAsync(p, secrets.Unprotect(p.ProtectedApiKey), model, new AiCall(req.Prompt, req.Effort, req.Images), cts.Token);
                 return new AiResult(text, model, i, o, (int)sw.ElapsedMilliseconds, p.Id);
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)

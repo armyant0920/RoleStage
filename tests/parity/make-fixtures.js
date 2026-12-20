@@ -26,23 +26,23 @@ function grab(n) {
 const names = ['buildPrompt', 'privLines', 'seenRetracted', 'sceneLines', 'docsBlock', 'transcript', 'lineOf', 'ownThoughts', 'floorLines',
   'ownRepeats', 'turnsBy', 'streakOf', 'lastSelf', 'visDocs', 'clipDoc', 'imgTag', 'imgRef', 'timeLeft', 'humanLabels', 'hostLabel', 'ownerLabel',
   'ownerPresent', 'isHumanMsg', 'lastHumanMsg', 'toAllMsg', 'spokeSince', 'EACH_RE', 'judgePrompt', 'isHostRef',
-  'memPrompt', 'condensePrompt', 'repPrompt', 'convPrompt', 'clip', 'mergePrompt'];
+  'memPrompt', 'condensePrompt', 'repPrompt', 'convPrompt', 'clip', 'mergePrompt', 'collectAtt', 'uniq'];
 const code = names.map(grab).join('\n');
 
-function run(sc) {
+async function run(sc) {
   const NOW = sc.now;
   const roles = sc.roles.map(r => ({ id: String(r.id), name: r.name, aliases: r.aliases || [], persona: r.persona || '', skills: r.skills || '', memory: r.memory || '', style: r.style || '', color: '#000', tier: 'default' }));
   const room = {
     id: 'room', name: sc.name, topic: sc.topic || '', hostName: sc.human ? sc.human.name : '', hostAs: sc.human ? sc.human.identity || '' : '',
     roleIds: roles.map(r => r.id), muted: sc.roles.filter(r => r.muted).map(r => String(r.id)),
     briefs: Object.fromEntries(sc.roles.filter(r => r.brief).map(r => [String(r.id), r.brief])),
-    docs: (sc.docs || []).map(d => ({ title: d.title, text: d.text, imgs: [], all: d.all, vis: (d.vis || []).map(String) })),
+    docs: (sc.docs || []).map(d => ({ title: d.title, text: d.text, imgs: (d.imgs || []).map(String), all: d.all, vis: (d.vis || []).map(String) })),
     messages: sc.messages.map((m, i) => ({
       id: 'm' + i, t: m.t,
       who: m.kind === 'human' ? 'user' : m.kind === 'role' ? String(m.roleId) : 'sys',
       ...(m.kind === 'narr' ? { narr: true } : {}), ...(m.kind === 'sys' ? { hostOnly: true } : {}),
       ...(m.kind === 'role' ? { name: roles.find(r => r.id === String(m.roleId)).name } : {}),
-      text: m.text, ...(m.retracted ? { retracted: { seen: (m.seen || []).map(String) } } : {}),
+      text: m.text, ...(m.imgs ? { imgs: m.imgs.map(String) } : {}), ...(m.retracted ? { retracted: { seen: (m.seen || []).map(String) } } : {}),
     })),
     thoughts: (sc.thoughts || []).map(t => ({ roleId: String(t.roleId), text: t.text, name: roles.find(r => r.id === String(t.roleId)).name })),
     selfChecks: Object.fromEntries(Object.entries((sc.selfChecks || []).reduce((a, x) => { (a[x.roleId] = a[x.roleId] || []).push({ p: x.p, view: x.view, need: x.need || '' }); return a }, {})).map(([k, v]) => [String(k), v])),
@@ -52,22 +52,30 @@ function run(sc) {
   };
   const ctx = { S: { roles, hands: { room: (sc.hands || []).map(id => ({ roleId: String(id) })) } }, Date: class extends Date { static now() { return NOW } } };
   ctx.getRole = id => roles.find(r => r.id === id);
+  // 圖片：成品的 collectAtt 依送圖上限挑出隨附的圖片（這裡只要編號，不需要真的圖）
+  const allImgs = [...room.messages.flatMap(m => m.imgs || []), ...room.docs.flatMap(d => d.imgs || [])];
+  ctx.S.imgs = new Map(allImgs.map(id => [id, { blob: 'blob' + id }]));
+  ctx.imgMax = () => sc.imgMax || 0;
+  ctx.loadImg = async () => { };
   vm.createContext(ctx);
   vm.runInContext(code, ctx);
   const prompts = {};
+  const atts = {};
+  for (const r of roles) atts[r.id] = await ctx.collectAtt(room, r.id);
   for (const r of roles) {
-    prompts[r.id] = ctx.buildPrompt(room, r, false, null);
-    prompts[r.id + ':nudge'] = ctx.buildPrompt(room, r, true, null);
+    prompts[r.id] = ctx.buildPrompt(room, r, false, atts[r.id]);
+    prompts[r.id + ':nudge'] = ctx.buildPrompt(room, r, true, atts[r.id]);
+    prompts[r.id + ':att'] = atts[r.id].ids.join(',');
   }
   if (room.goal) prompts.judge = ctx.judgePrompt(room);
   // 散會記憶、整理記憶、觀察報告
   for (const r of roles) prompts[r.id + ':mem'] = ctx.memPrompt(room, r);
   const r0 = roles[0], r1 = roles[1];
   prompts[r0.id + ':condense'] = ctx.condensePrompt(r0, (r0.memory ? r0.memory + '\n' : '') + '【2026/12/20 ' + room.name + '】這次會議的重點。');
-  prompts[r0.id + ':rep:host:'] = ctx.repPrompt(room, r0, 'host', '', null);
+  prompts[r0.id + ':rep:host:'] = ctx.repPrompt(room, r0, 'host', '', atts[r0.id]);
   if (r1) {
-    prompts[r1.id + ':rep:all:他被質疑時的反應'] = ctx.repPrompt(room, r1, 'all', '他被質疑時的反應', null);
-    prompts[r0.id + ':rep:role:' + r1.id + ':適不適合這個團隊'] = ctx.repPrompt(room, r0, r1.id, '適不適合這個團隊', null);
+    prompts[r1.id + ':rep:all:他被質疑時的反應'] = ctx.repPrompt(room, r1, 'all', '他被質疑時的反應', atts[r1.id]);
+    prompts[r0.id + ':rep:role:' + r1.id + ':適不適合這個團隊'] = ctx.repPrompt(room, r0, r1.id, '適不適合這個團隊', atts[r0.id]);
   }
   return prompts;
 }
@@ -155,6 +163,22 @@ const scenarios = [
     limitMinutes: 30, startedAt: min(0),
     goal: '阿哲知道延期的原因',
   },
+  {
+    // 附圖：資料附圖（只有阿哲看得到的那份）與真人訊息附圖；送圖上限 6 張
+    key: 'images', imgMax: 6,
+    name: '設計審查', topic: '看新版登入頁的設計稿', now: min(5),
+    human: { name: '小林', identity: '設計師' },
+    roles: [{ id: 1, name: '阿哲' }, { id: 2, name: '美玲' }],
+    docs: [
+      { title: '設計稿', text: '第一版', all: true, imgs: [21, 22] },
+      { title: '內部截圖', text: '', all: false, vis: [1], imgs: [23] },
+    ],
+    messages: [
+      { kind: 'human', text: '大家看一下這兩張', t: min(1), imgs: [11, 12] },
+      { kind: 'role', roleId: 1, text: '按鈕太小', t: min(2) },
+      { kind: 'human', text: '還有這張', t: min(3), imgs: [13, 14, 15] },
+    ],
+  },
 ];
 
 // 從對話紀錄建立角色：分析對話與整合角色的提示（虛構內容）
@@ -175,6 +199,10 @@ function extras() {
   };
 }
 
-const result = { generatedFrom: 'claudeartifactrepo apps/multi-role-chat v' + version, scenarios: scenarios.map(sc => ({ ...sc, expected: run(sc) })), extras: extras() };
+(async () => {
+const result = { generatedFrom: 'claudeartifactrepo apps/multi-role-chat v' + version, scenarios: [], extras: extras() };
+for (const sc of scenarios) result.scenarios.push({ ...sc, expected: await run(sc) });
 fs.writeFileSync(out, JSON.stringify(result, null, 1));
 console.log('寫入 ' + out + '：' + scenarios.length + ' 個情境，成品版本 ' + version);
+
+})();

@@ -184,28 +184,39 @@ public sealed class StageEngine(
     /// <summary>成品的 askRole：組提示、呼叫 AI、解析，並把完整提示與回覆記進送出紀錄。</summary>
     public async Task<RoleReply> AskRoleAsync(StageSnapshot s, SRole role, bool nudge, Guid round)
     {
-        var prompt = PromptBuilder.Build(s, role, nudge);
-        var leaks = LeakCheck.Find(prompt, role.Id, s);
+        using var scope = scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<RoleStageDb>();
+        // 隨附的圖片：他看得到的資料附圖，加上公開面板最近的附圖（成品的 collectAtt）
+        var att = PromptBuilder.CollectAtt(s, role.Id, AiService.ImageLimit(await ai.ResolveAsync(s.AiProviderId, Stopping)));
+        var prompt = PromptBuilder.Build(s, role, nudge, att);
+        var images = await ImageStore.LoadAsync(db, att.Ids, Stopping);
+        var sent = att.Ids.ToList();
+        var leaks = LeakCheck.Find(prompt, role.Id, s, sent);
         var started = Now;
         RoleReply reply;
         AiResult? r = null;
         try
         {
-            r = await ai.CompleteAsync(s.AiProviderId, new AiRequest(prompt, role.Tier, s.ThinkLite ? "low" : null), Stopping);
+            var effort = s.ThinkLite ? "low" : null;
+            try { r = await ai.CompleteAsync(s.AiProviderId, new AiRequest(prompt, role.Tier, effort, images.Count > 0 ? images : null), Stopping); }
+            catch (AiException e) when (images.Count > 0 && ImageStore.Rejected(e))
+            {
+                // 來源不接受圖片：不帶圖再送一次（提示不變，標示的圖片角色看不到）
+                sent = [];
+                r = await ai.CompleteAsync(s.AiProviderId, new AiRequest(prompt, role.Tier, effort), Stopping);
+            }
             reply = RoleReply.Parse(role.Id, r.Text, nudge, role.Brief.Trim().Length > 0, s.Spectate);
         }
         catch (AiException e)
         {
             reply = new RoleReply { RoleId = role.Id, Error = e };
         }
-        using var scope = scopes.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<RoleStageDb>();
         db.PromptLogs.Add(new PromptLog
         {
             StageId = s.Id, RoleId = role.Id, Purpose = PromptPurpose.Role, RoundId = round, Prompt = prompt, Response = r?.Text,
             Leaks = string.Join("\n", leaks), Error = reply.Error?.Message, ProviderId = r?.ProviderId, Model = r?.Model,
             InputTokens = r?.InputTokens, OutputTokens = r?.OutputTokens, DurationMs = r?.DurationMs ?? (int)(Now - started).TotalMilliseconds,
-            Summary = reply.Summary(), CreatedAt = started,
+            Summary = reply.Summary(), CreatedAt = started, ImageIds = sent.Count > 0 ? ImageIdList.Join(sent) : null,
         });
         await db.SaveChangesAsync(Stopping);
         return reply;
@@ -635,6 +646,15 @@ public sealed class StageEngine(
 
     // ---------------- 限時 ----------------
 
+    /// <summary>上傳後一天還沒用在任何場次的圖片刪掉。</summary>
+    public async Task CleanupImagesAsync(CancellationToken ct)
+    {
+        using var scope = scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<RoleStageDb>();
+        var cut = Now.AddDays(-1);
+        await db.StageImages.Where(i => i.StageId == null && i.CreatedAt < cut).ExecuteDeleteAsync(ct);
+    }
+
     /// <summary>限時到的場次結束（由背景服務定期呼叫）。</summary>
     public async Task EndTimedOutAsync(CancellationToken ct)
     {
@@ -671,7 +691,11 @@ public sealed class EngineHostedService(StageEngine engine, Infrastructure.Datab
             try
             {
                 await Task.Delay(TimeSpan.FromSeconds(15), ct);
-                if (db.IsReady) await engine.EndTimedOutAsync(ct);
+                if (db.IsReady)
+                {
+                    await engine.EndTimedOutAsync(ct);
+                    await engine.CleanupImagesAsync(ct);
+                }
             }
             catch (OperationCanceledException) { }
             catch (Exception e) { log.LogWarning(e, "檢查限時失敗"); }

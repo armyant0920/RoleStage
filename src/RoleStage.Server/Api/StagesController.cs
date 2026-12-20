@@ -35,7 +35,8 @@ public static class StageMapper
 
     /// <summary>給用戶端的公開訊息：收回的訊息不含原文。</summary>
     public static MessageDto Public(StageMessage m, IReadOnlyDictionary<int, StageHuman> humans)
-        => new(m.Seq, m.Kind, Speaker(m, humans), m.RetractedAt != null ? "" : m.Text, m.RetractedAt != null, m.ExternalId, m.CreatedAt);
+        => new(m.Seq, m.Kind, Speaker(m, humans), m.RetractedAt != null ? "" : m.Text, m.RetractedAt != null, m.ExternalId, m.CreatedAt,
+            m.RetractedAt != null ? [] : ImageIdList.Parse(m.ImageIds));
 }
 
 /// <summary>角色庫（唯讀）。用戶端只拿得到名字與顏色，拿不到角色設定。</summary>
@@ -167,9 +168,33 @@ public sealed class StagesController(RoleStageDb db, StageService stages, StageE
     public Task<ActionResult<MessageDto>> Post(int id, PostMessageRequest req, CancellationToken ct) => RunWith(async () =>
     {
         var s = await stages.GetAsync(id, ClientId, ct);
-        var (m, created) = await stages.PostHumanAsync(s, new HumanInput(req.Human.ExternalId, req.Human.Name ?? "", req.Human.Identity), req.Text, req.ExternalId, ct);
+        var (m, created) = await stages.PostHumanAsync(s, new HumanInput(req.Human.ExternalId, req.Human.Name ?? "", req.Human.Identity), req.Text, req.ExternalId, ct, req.ImageIds);
         return (created ? 202 : 200, StageMapper.Public(m, s.Humans.ToDictionary(h => h.Id)));
     });
+
+    /// <summary>上傳一張附圖，再把拿到的編號放進 POST messages 的 imageIds。</summary>
+    [HttpPost("{id:int}/images")]
+    [ProducesResponseType<ImageDto>(StatusCodes.Status201Created)]
+    public Task<ActionResult<ImageDto>> UploadImage(int id, ImageUploadRequest req, CancellationToken ct) => RunWith(async () =>
+    {
+        var s = await stages.GetAsync(id, ClientId, ct);
+        return (201, new ImageDto((await stages.UploadImageAsync(s.Id, req.Data, ct)).Id));
+    });
+
+    /// <summary>取得公開訊息的附圖。資料的附圖是私密內容，用戶端拿不到。</summary>
+    [HttpGet("{id:int}/images/{imageId:long}")]
+    public async Task<IActionResult> Image(int id, long imageId, CancellationToken ct)
+    {
+        try { await stages.GetAsync(id, ClientId, ct); }
+        catch (StageException e) { return Problem(e); }
+        var img = await db.StageImages.AsNoTracking().FirstOrDefaultAsync(i => i.Id == imageId && i.StageId == id, ct);
+        var key = imageId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        bool Has(string? list) => ImageIdList.Parse(list).Contains(imageId);
+        var inDoc = (await db.StageDocuments.AsNoTracking().Where(d => d.StageId == id && d.ImageIds.Contains(key)).Select(d => d.ImageIds).ToListAsync(ct)).Any(Has);
+        var inPublic = (await db.StageMessages.AsNoTracking().Where(m => m.StageId == id && !m.HostOnly && m.RetractedAt == null && m.ImageIds != null && m.ImageIds.Contains(key)).Select(m => m.ImageIds).ToListAsync(ct)).Any(Has);
+        if (img == null || (inDoc && !inPublic)) return ApiProblem.NotFound("image_not_found", "找不到這張圖");
+        return File(img.Data, img.MediaType);
+    }
 
     /// <summary>收回一則真人訊息（以用戶端的訊息編號指定）。</summary>
     [HttpPost("{id:int}/messages/{externalId}/retract")]

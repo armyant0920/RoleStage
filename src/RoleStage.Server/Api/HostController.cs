@@ -73,8 +73,8 @@ public sealed class HostController(RoleStageDb db, StageService stages, StageEng
             StageMapper.ToDto(s, engine), s.Goal, s.GoalAuto, s.ThoughtsOn, s.LimitMinutes, s.StartedAt, s.AiProviderId,
             StageEngine.ReadGoal(s.GoalState), s.RecapText,
             s.Roles.OrderBy(r => r.Position).Select(r => new HostStageRoleDto(r.RoleId, r.Role.Name, r.Role.Color, r.Muted, r.Brief)).ToList(),
-            s.Documents.OrderBy(d => d.Position).Select(d => new HostDocDto { Title = d.Title, Text = d.Text, VisibleToAll = d.VisibleToAll, VisibleRoleIds = d.VisibleRoleIdList().ToList() }).ToList(),
-            msgs.Select(m => new HostMessageDto(m.Seq, m.Id, m.Kind, StageMapper.Speaker(m, humans), m.Text, m.HostOnly, m.Puppet, m.RetractedAt != null, m.CreatedAt, m.RoundId)).ToList(),
+            s.Documents.OrderBy(d => d.Position).Select(d => new HostDocDto { Title = d.Title, Text = d.Text, VisibleToAll = d.VisibleToAll, VisibleRoleIds = d.VisibleRoleIdList().ToList(), ImageIds = ImageIdList.Parse(d.ImageIds).ToList() }).ToList(),
+            msgs.Select(m => new HostMessageDto(m.Seq, m.Id, m.Kind, StageMapper.Speaker(m, humans), m.Text, m.HostOnly, m.Puppet, m.RetractedAt != null, m.CreatedAt, m.RoundId, ImageIdList.Parse(m.ImageIds))).ToList(),
             thoughts.Select(t => new ThoughtDto(t.Id, t.RoleId, t.Text, t.AfterMessageId, t.CreatedAt)).ToList(),
             selfs.Select(x => new SelfCheckDto(x.RoleId, x.Progress, x.View, x.Need, x.CreatedAt)).ToList(),
             engine.State(s.Id).LastError, s.Spectate, s.ThinkLite);
@@ -158,6 +158,8 @@ public sealed class HostController(RoleStageDb db, StageService stages, StageEng
     {
         if (docs.Count > 12) throw new StageException(400, "too_many_documents", "資料最多 12 份");
         var roleIds = _s.Roles.Select(r => r.RoleId).ToHashSet();
+        var imgs = new List<string>();
+        foreach (var d in docs) imgs.Add(ImageIdList.Join(await stages.ClaimImagesAsync(_s.Id, d.ImageIds, 4, ct)));
         db.StageDocuments.RemoveRange(_s.Documents);
         _s.Documents.Clear();
         var i = 0;
@@ -165,7 +167,7 @@ public sealed class HostController(RoleStageDb db, StageService stages, StageEng
         {
             _s.Documents.Add(new StageDocument
             {
-                StageId = _s.Id, Title = d.Title.Trim(), Text = d.Text, VisibleToAll = d.VisibleToAll, Position = i++,
+                StageId = _s.Id, Title = d.Title.Trim(), Text = d.Text, VisibleToAll = d.VisibleToAll, Position = i, ImageIds = imgs[i++],
                 VisibleRoleIds = string.Join(",", d.VisibleRoleIds.Where(roleIds.Contains).Distinct()),
             });
         }
@@ -194,7 +196,7 @@ public sealed class HostController(RoleStageDb db, StageService stages, StageEng
     [HttpPost("as-human")]
     public async Task<IActionResult> AsHuman(int id, PostMessageRequest req, CancellationToken ct)
     {
-        await stages.PostHumanAsync(_s, new HumanInput(req.Human.ExternalId, req.Human.Name ?? "", req.Human.Identity), req.Text, req.ExternalId, ct);
+        await stages.PostHumanAsync(_s, new HumanInput(req.Human.ExternalId, req.Human.Name ?? "", req.Human.Identity), req.Text, req.ExternalId, ct, req.ImageIds);
         return NoContent();
     }
 
@@ -232,6 +234,21 @@ public sealed class HostController(RoleStageDb db, StageService stages, StageEng
             default: throw new StageException(400, "unknown_action", "不認得的動作：" + req.Action);
         }
         return NoContent();
+    }
+
+    // ---------------- 附圖 ----------------
+
+    /// <summary>上傳一張附圖（訊息或資料用）。</summary>
+    [HttpPost("images")]
+    public async Task<ImageDto> UploadImage(int id, ImageUploadRequest req, CancellationToken ct)
+        => new((await stages.UploadImageAsync(_s.Id, req.Data, ct)).Id);
+
+    /// <summary>這一場的附圖（含資料的附圖）。</summary>
+    [HttpGet("images/{imageId:long}")]
+    public async Task<IActionResult> Image(int id, long imageId, CancellationToken ct)
+    {
+        var img = await db.StageImages.AsNoTracking().FirstOrDefaultAsync(i => i.Id == imageId && i.StageId == _s.Id, ct);
+        return img == null ? ApiProblem.NotFound("image_not_found", "找不到這張圖") : File(img.Data, img.MediaType);
     }
 
     // ---------------- 散會：記憶 ----------------

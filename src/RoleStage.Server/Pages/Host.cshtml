@@ -23,9 +23,11 @@
         </div>
         <div class="status" id="h-error"></div>
         <div class="log" id="h-log"></div>
+        <div class="pend" id="h-pend"></div>
         <div class="compose">
             <select id="h-as"></select>
-            <textarea id="h-text" placeholder="輸入訊息，Enter 送出，Shift+Enter 換行"></textarea>
+            <textarea id="h-text" placeholder="輸入訊息，Enter 送出，Shift+Enter 換行；可以貼上或拖進圖片"></textarea>
+            <label class="btn" title="附圖（以真人發言時）" style="margin:0">圖片<input type="file" id="h-img" accept="image/*" multiple hidden /></label>
             <button class="primary" id="h-send">送出</button>
         </div>
         <div class="small muted" style="margin-top:4px">「以真人發言」＝模擬用戶端（ChatNow）上的真人；旁白公開、不屬於任何人；代替角色發言時，其他人看不出是代打。</div>
@@ -35,4 +37,4 @@
 <div id="h-round" style="display:none;position:fixed;right:20px;bottom:20px;max-width:460px;z-index:10" class="card"></div>
 <script id="h-boot" type="application/json">@Html.Raw(Model.BootJson)</script>
 <dialog class="dlg" id="dlg"><div class="dh"><h2 id="dlg-title"></h2><button class="sm x" id="dlg-x">關閉</button></div><div class="db" id="dlg-body"></div><div class="df" id="dlg-foot"></div></dialog>
-@section Scripts { <script src="~/js/host.js" asp-append-version="true"></script><script src="~/js/host-tools.js" asp-append-version="true"></script> }
+@section Scripts { <script src="~/js/images.js" asp-append-version="true"></script><script src="~/js/host.js" asp-append-version="true"></script><script src="~/js/host-tools.js" asp-append-version="true"></script> }

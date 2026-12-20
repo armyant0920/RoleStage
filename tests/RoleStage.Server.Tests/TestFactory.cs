@@ -31,9 +31,16 @@ public sealed class FakeAi : IAiBackend
     /// <summary>每次呼叫等待（模擬思考時間）。</summary>
     public int DelayMs { get; set; }
 
+    /// <summary>每次呼叫隨附的圖（提示、圖片數）。</summary>
+    public ConcurrentQueue<(string Prompt, int Images)> Calls { get; } = new();
+    /// <summary>為 true 時，帶圖的呼叫回 400（模擬不接受圖片的來源）。</summary>
+    public bool RejectImages { get; set; }
+
     public Task<(string, int?, int?)> CompleteAsync(AiProvider p, string? apiKey, string model, AiCall call, CancellationToken ct)
     {
         Efforts.Enqueue(call.Effort);
+        Calls.Enqueue((call.Prompt, call.Images?.Count ?? 0));
+        if (RejectImages && call.Images is { Count: > 0 }) throw new AiException("error", "AI 來源回應錯誤（400）：image input is not supported") { Status = 400 };
         return CompleteAsync(p, apiKey, model, call.Prompt, ct);
     }
 

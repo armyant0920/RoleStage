@@ -37,6 +37,7 @@ public class AiProvider
     public string ModelDefault { get; set; } = "";
     public string? ModelComplex { get; set; }
     public int MaxConcurrency { get; set; } = 3;
+    /// <summary>可以送圖片給模型（OpenAI 相容與 Anthropic；Claude Code 不送）。</summary>
     public bool SupportsImages { get; set; }
     /// <summary>每次呼叫的逾時秒數。</summary>
     public int TimeoutSeconds { get; set; } = 180;
@@ -162,6 +163,8 @@ public class StageDocument
     /// <summary>看得到的角色編號，以逗號分隔。</summary>
     public string VisibleRoleIds { get; set; } = "";
     public int Position { get; set; }
+    /// <summary>附圖（StageImage 的編號，逗號分隔，最多 4 張）。</summary>
+    public string ImageIds { get; set; } = "";
 
     public IEnumerable<int> VisibleRoleIdList()
         => VisibleRoleIds.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => int.TryParse(x, out var v) ? v : 0).Where(x => x > 0);
@@ -199,6 +202,27 @@ public class StageMessage
     /// <summary>收回前已經被問過的角色編號（逗號分隔）：他們記得原文。</summary>
     public string? RetractSeenBy { get; set; }
     public Guid? RoundId { get; set; }
+    /// <summary>附圖（StageImage 的編號，逗號分隔）。</summary>
+    public string? ImageIds { get; set; }
+}
+
+/// <summary>
+/// 訊息或資料的附圖（瀏覽器先縮成 JPEG）。上傳後還沒用在任何場次時 StageId 是 null，一段時間後清掉。
+/// 刪除場次時一起刪除。
+/// </summary>
+public class StageImage
+{
+    public long Id { get; set; }
+    public int? StageId { get; set; }
+    public string MediaType { get; set; } = "image/jpeg";
+    public byte[] Data { get; set; } = [];
+    public DateTime CreatedAt { get; set; }
+}
+
+public static class ImageIdList
+{
+    public static long[] Parse(string? s) => (s ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => long.TryParse(x, out var v) ? v : 0).Where(x => x > 0).ToArray();
+    public static string Join(IEnumerable<long> ids) => string.Join(",", ids.Distinct());
 }
 
 public class Thought
@@ -276,5 +300,7 @@ public class PromptLog
     public int DurationMs { get; set; }
     /// <summary>角色回覆的摘要：意願、是否發言。</summary>
     public string? Summary { get; set; }
+    /// <summary>這次隨附送出的圖片編號（逗號分隔）。</summary>
+    public string? ImageIds { get; set; }
     public DateTime CreatedAt { get; set; }
 }
