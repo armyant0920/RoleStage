@@ -182,7 +182,10 @@ public sealed class ClaudeCodeBackend(IWebHostEnvironment env) : IAiBackend
         catch (JsonException)
         {
             var msg = (errText + " " + outText).Trim();
-            throw new AiException("error", $"Claude Code 結束碼 {proc.ExitCode}：{(msg.Length > 300 ? msg[..300] + "…" : msg)}");
+            msg = msg.Length > 300 ? msg[..300] + "…" : msg;
+            throw new AiException("error", proc.ExitCode == 0
+                ? "Claude Code 的輸出不是預期的 JSON 格式（版本太舊或執行檔不是 Claude Code？）：" + msg
+                : $"Claude Code 結束碼 {proc.ExitCode}：{msg}");
         }
         var result = j?["result"]?.GetValue<string>() ?? "";
         if (j?["is_error"]?.GetValue<bool>() == true)

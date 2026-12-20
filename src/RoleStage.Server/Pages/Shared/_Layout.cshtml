@@ -41,5 +41,24 @@
     @RenderBody()
 </main>
 @await RenderSectionAsync("Scripts", required: false)
+<script>
+// 表單送出後到頁面回來之前（例如測試 AI 連線要等好幾秒），讓按下的按鈕顯示「處理中…」，並避免重複送出。
+// 下載檔案的表單（data-nobusy）不會換頁，所以不套用。
+document.addEventListener('submit', e => {
+  const f = e.target;
+  if (e.defaultPrevented || f.hasAttribute('data-nobusy')) return;
+  const b = e.submitter;
+  // 等瀏覽器收集完表單資料（包含按下的按鈕的 name/value）才停用
+  setTimeout(() => {
+    f.querySelectorAll('button').forEach(x => x.disabled = true);
+    if (b) { b.dataset.label = b.textContent; b.textContent = '處理中…'; }
+  });
+});
+// 按上一頁回來時，瀏覽器可能保留停用的狀態
+window.addEventListener('pageshow', e => {
+  if (!e.persisted) return;
+  document.querySelectorAll('form button:disabled').forEach(x => { x.disabled = false; if (x.dataset.label) x.textContent = x.dataset.label; });
+});
+</script>
 </body>
 </html>

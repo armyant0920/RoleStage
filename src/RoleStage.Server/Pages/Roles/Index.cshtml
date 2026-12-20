@@ -5,7 +5,7 @@
 @if (Model.ImportMessage != null) { <div class="alert ok">@Model.ImportMessage</div> }
 @if (Model.Error != null) { <div class="alert err">@Model.Error</div> }
 <div class="actions" style="margin-top:0;margin-bottom:12px"><a class="btn primary" href="/roles/edit">新增角色</a></div>
-<form method="post" asp-page-handler="export">
+<form method="post" asp-page-handler="export" data-nobusy>
 <table>
     <tr><th style="width:30px"><input type="checkbox" onclick="document.querySelectorAll('[name=Ids]').forEach(x=>x.checked=this.checked)" /></th><th>名字</th><th>別名</th><th>等級</th><th>人格與背景</th><th>更新（UTC）</th></tr>
     @foreach (var r in Model.Roles)

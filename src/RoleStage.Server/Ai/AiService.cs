@@ -102,7 +102,7 @@ public sealed class AiService(IServiceScopeFactory scopes, IEnumerable<IAiBacken
         {
             var r = await CompleteWithAsync(p, new AiRequest("這是連線測試。請只回覆「OK」兩個字，不要其他文字。"), ct);
             var t = r.Text.Trim();
-            return (true, $"成功（{r.DurationMs / 1000.0:0.0} 秒，模型 {r.Model}）：{(t.Length > 200 ? t[..200] + "…" : t)}");
+            return (true, $"成功（{r.DurationMs / 1000.0:0.0} 秒，模型 {(string.IsNullOrWhiteSpace(r.Model) ? "預設" : r.Model)}）：{(t.Length > 200 ? t[..200] + "…" : t)}");
         }
         catch (AiException e)
         {
