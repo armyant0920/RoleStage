@@ -196,4 +196,65 @@ public class IsolationTests(TestFactory f) : IClassFixture<TestFactory>
         });
         Assert.True(await f.DbAsync(db => db.Roles.AnyAsync(r => r.Id == a.Id)));
     }
+
+    /// <summary>
+    /// 主持方旁觀（角色之間自己對話）也要隔離：三個角色各自的人格、技能、發言習慣、記憶、別名、私下交代、
+    /// 每一輪產生的內心獨白與自評、只給某人的資料，都不能出現在別人的提示裡；公開發言彼此看得到。
+    /// </summary>
+    [Fact]
+    public async Task 旁觀模式_三個角色互相看不到設定獨白自評與交代()
+    {
+        string U() => Guid.NewGuid().ToString("N")[..8];
+        var names = new[] { "面試官甲", "人資乙", "應徵者丙" }.Select(x => x + U()[..4]).ToArray();
+        var roles = new List<Role>();
+        foreach (var nm in names)
+            roles.Add(await f.AddRoleAsync(nm, persona: nm + "的人格" + U(), style: nm + "的習慣" + U(), memory: nm + "的記憶" + U(), skills: nm + "的技能" + U(), aliases: [nm + "的祕密別名" + U()]));
+        var c = await f.ClientAsync(hostAccess: true);
+        var id = (await c.PostJson("/api/stages", new { name = "旁觀隔離", topic = "虛構的面試", roleIds = roles.Select(r => r.Id).ToArray(), quietSeconds = 0, maxTurns = 6 }))["id"]!.GetValue<int>();
+        await f.DbAsync(async db => { (await db.Stages.FirstAsync(x => x.Id == id)).Spectate = true; return await db.SaveChangesAsync(); });
+        var briefs = names.ToDictionary(x => x, x => x + "的私下交代" + U());
+        foreach (var r in roles) (await c.PutAsJsonAsync($"/api/stages/{id}/host/roles/{r.Id}", new { brief = briefs[r.Name] })).EnsureSuccessStatusCode();
+        var doc = "只給" + names[0] + "的資料" + U();
+        (await c.PutAsJsonAsync($"/api/stages/{id}/host/documents", new[] { new { title = "筆記", text = doc, visibleToAll = false, visibleRoleIds = new[] { roles[0].Id } } })).EnsureSuccessStatusCode();
+
+        // 每次回覆的內心獨白與自評都不一樣，記下來之後檢查
+        var made = new System.Collections.Concurrent.ConcurrentDictionary<string, System.Collections.Concurrent.ConcurrentBag<string>>();
+        var n = 0;
+        f.Ai.Respond = p =>
+        {
+            var me = names.FirstOrDefault(x => FakeAi.For(p, x));
+            if (me == null) return FakeAi.Silent();
+            string t = me + "的獨白" + U(), v = me + "的自評" + U(), need = me + "的需要" + U();
+            foreach (var x in new[] { t, v, need }) made.GetOrAdd(me, _ => []).Add(x);
+            return FakeAi.Reply([me + "公開說" + Interlocked.Increment(ref n)], urgency: 5 + n % 4, thought: t, selfCheck: new { progress = 30, view = v, need });
+        };
+        var before = f.Ai.Prompts.Count;
+        (await c.PostAsJsonAsync($"/api/stages/{id}/host/narrate", new { text = "面試開始" })).EnsureSuccessStatusCode();
+        await f.IdleAsync(id, 30000);
+        (await c.PostAsJsonAsync($"/api/stages/{id}/host/narrate", new { text = "請繼續追問" })).EnsureSuccessStatusCode();
+        await f.IdleAsync(id, 30000);
+
+        var prompts = f.Ai.Prompts.Skip(before).ToList();
+        Assert.True(await f.DbAsync(db => db.Thoughts.CountAsync(x => x.StageId == id)) >= 3, "每個角色都要有內心獨白");
+        foreach (var r in roles)
+        {
+            var mine = prompts.Where(p => FakeAi.For(p, r.Name)).ToList();
+            Assert.True(mine.Count >= 2, r.Name + " 至少要被問兩次");
+            foreach (var o in roles.Where(o => o.Id != r.Id))
+            {
+                var secrets = new[] { o.Persona, o.Style, o.Memory, o.Skills, o.AliasList().Single(), briefs[o.Name] }.Concat(made.GetValueOrDefault(o.Name) ?? []);
+                foreach (var secret in secrets)
+                    Assert.DoesNotContain(mine, p => p.Contains(secret, StringComparison.Ordinal));
+                // 公開發言看得到
+                Assert.Contains(mine, p => p.Contains(o.Name + "公開說", StringComparison.Ordinal));
+            }
+            if (r.Id != roles[0].Id) Assert.DoesNotContain(mine, p => p.Contains(doc, StringComparison.Ordinal));
+            // 自己的設定與交代有送到（不是因為什麼都沒送才沒外洩）
+            Assert.Contains(r.Persona, mine.Last());
+            Assert.Contains(briefs[r.Name], mine.Last());
+        }
+        Assert.Contains(doc, prompts.Last(p => FakeAi.For(p, roles[0].Name)));
+        // 系統自己的洩漏檢查也沒有標記
+        Assert.False(await f.DbAsync(db => db.PromptLogs.AnyAsync(l => l.StageId == id && l.Leaks != "")));
+    }
 }
