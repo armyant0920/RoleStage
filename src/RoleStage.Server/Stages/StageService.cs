@@ -243,11 +243,18 @@ public sealed class StageService(RoleStageDb db, StageStore store, StageEngine e
         return (m, true);
     }
 
+    /// <summary>旁觀的場次沒有真人發言：限時從第一則旁白或代替角色發言開始計時。</summary>
+    private async Task StartClockIfSpectateAsync(Stage s, CancellationToken ct)
+    {
+        if (s.Spectate && s.LimitMinutes > 0 && s.StartedAt == null) { s.StartedAt = Now; await db.SaveChangesAsync(ct); }
+    }
+
     /// <summary>旁白（公開，不屬於任何人）。</summary>
     public async Task<StageMessage> NarrateAsync(Stage s, string text, CancellationToken ct)
     {
         text = (text ?? "").Trim();
         if (text.Length == 0) throw new StageException(400, "text_required", "旁白不能是空的");
+        await StartClockIfSpectateAsync(s, ct);
         var m = await store.AddMessageAsync(db, new StageMessage { StageId = s.Id, Kind = MessageKind.Narration, SpeakerName = "旁白", Text = TextUtil.Clip(text, 4000) }, ct);
         if (s.Status == StageStatus.Open) engine.OnPublicInput(s.Id);
         return m;
@@ -259,6 +266,7 @@ public sealed class StageService(RoleStageDb db, StageStore store, StageEngine e
         text = (text ?? "").Trim();
         var sr = s.Roles.FirstOrDefault(r => r.RoleId == roleId) ?? throw new StageException(404, "role_not_in_stage", "這個角色不在這場對話中");
         if (text.Length == 0) throw new StageException(400, "text_required", "訊息不能是空的");
+        await StartClockIfSpectateAsync(s, ct);
         var m = await store.AddMessageAsync(db, new StageMessage
         {
             StageId = s.Id, Kind = MessageKind.Role, RoleId = roleId, SpeakerName = sr.Role.Name, Text = TextUtil.Clip(text, 1500), Puppet = true,

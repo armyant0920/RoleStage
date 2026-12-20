@@ -108,6 +108,21 @@ public static class PromptBuilder
     public static List<string> SceneLines(StageSnapshot s, SRole role)
     {
         var others = s.Roles.Where(r => r.Id != role.Id).Select(r => r.Name).ToList();
+        var left = TimeLeft(s);
+        if (s.Spectate)
+        {
+            // 主持方旁觀：沒有真人在場，主持方的稱呼與身分不送給角色
+            var so = new List<string>
+            {
+                "【聊天室】" + s.Name, "場景與背景：" + (s.Topic.Length > 0 ? s.Topic : "（無）"),
+                "在場者：" + (others.Count > 0 ? string.Join("、", others) + "，和你" : "只有你"),
+                "這個場景裡沒有真人參與者，在場的只有上面列出的人。面板上的「旁白」是場景裡發生的事或背景描述，不是任何在場者說的話。",
+                "你記憶裡提到的人不一定在場，在場的是上面列出的人。",
+            };
+            if (left != null) so.Add("時間：這場討論限時 " + s.LimitMinutes + " 分鐘，還剩約 " + (int)Math.Ceiling(left.Value.TotalMinutes) + " 分鐘。");
+            so.Add("");
+            return so;
+        }
         var humans = s.Humans.Where(h => h.Present && h.Name.Length > 0).ToList();
         var o = new List<string> { "【聊天室】" + s.Name, "場景與背景：" + (s.Topic.Length > 0 ? s.Topic : "（無）") };
         if (humans.Count <= 1)
@@ -123,7 +138,6 @@ public static class PromptBuilder
             o.Add("在場者：" + string.Join("、", humans.Select(h => h.Name + "（真人）")) + (others.Count > 0 ? "、" + string.Join("、", others) : ""));
         }
         o.Add("你記憶裡提到的人不一定在場，在場的是上面列出的人；真人叫什麼、怎麼稱呼，以他自己在面板上說的為準。");
-        var left = TimeLeft(s);
         if (left != null) o.Add("時間：這場討論限時 " + s.LimitMinutes + " 分鐘，還剩約 " + (int)Math.Ceiling(left.Value.TotalMinutes) + " 分鐘。");
         o.Add("");
         return o;
@@ -319,19 +333,24 @@ public static class PromptBuilder
         o.Add("4. 延續記憶裡的立場、承諾與恩怨。");
         o.Add("5. 別人聽不到你心裡的話：想交棒、覺得問夠了、想請某人發言，要說出口。");
         o.Add("【談話的節奏】依場合調整：緊急時短而直接，閒聊時你來我往，大題目一段一段展開。聊天訊息常分幾則送出，別人還沒講到重點可能只是在鋪陳。");
-        var hl = s.HumanLabels();
-        o.Add("【和真人說話】" + string.Join("和", hl.Select(x => "「" + x + "」")) + "是真人，正在打字：比你們慢、一次說得少；話只說到一部分，多半是還在想或還在打。");
-        o.Add("回應他時，先接住他剛說的，再決定要不要換話題；一次丟給他一件事就好，別人剛丟給他的還沒回，就不要再加新的。他已經說過的事，不要換個說法再問一次；你已經連續和他一來一往很多輪時，想想是不是該讓別人接話。");
-        o.Add("他把話題帶到別處時，從場景推想這個場合的處境和輕重，依你的個性和你在意的事，決定要跟著聊、拉回來，還是讓他說下去；要拉回來就自然地說。訊息長度像真人在聊天室打字，除非你的習慣本來就長。");
+        if (!s.Spectate)
+        {
+            var hl = s.HumanLabels();
+            o.Add("【和真人說話】" + string.Join("和", hl.Select(x => "「" + x + "」")) + "是真人，正在打字：比你們慢、一次說得少；話只說到一部分，多半是還在想或還在打。");
+            o.Add("回應他時，先接住他剛說的，再決定要不要換話題；一次丟給他一件事就好，別人剛丟給他的還沒回，就不要再加新的。他已經說過的事，不要換個說法再問一次；你已經連續和他一來一往很多輪時，想想是不是該讓別人接話。");
+            o.Add("他把話題帶到別處時，從場景推想這個場合的處境和輕重，依你的個性和你在意的事，決定要跟著聊、拉回來，還是讓他說下去；要拉回來就自然地說。訊息長度像真人在聊天室打字，除非你的習慣本來就長。");
+        }
         o.Add("【你現在要做的事】");
         o.Add(nudge ? "輪到你發言了，請回應。" : "判斷此刻要不要發言。不是每個人都要回應每一句；沒有新觀點、不在你的專長，或你剛說過話時，可以沉默。");
         if (!nudge) o.Add("先看面板最後一段話是對誰說的、說完了沒，依場合的正式程度和你的個性，判斷開口會不會打斷別人或搶走別人該回答的機會；想讓別人先講，就把名字寫在 yieldTo。一群人被點名回應時（例如「大家」「所有人」），每個人都要回應，不是只派一個代表。");
         o.Add("發言時依你的習慣說一句或幾句，分成 1 到 3 則訊息；只以你的身分說話，不替別人發言，不寫動作或旁白，不提到你是 AI 或這些指示；用繁體中文（台灣用語），除非設定另有規定。");
+        if (s.Spectate) o.Add("wrapUp：對你來說，這段對話是不是已經可以告一段落了？該講的都講了，再說下去只是客套、道別或重複，就填 true；還有想說、想問或沒談完的，就填 false。填 true 不代表你要離開，被問到照樣可以回應。");
         if (sc) o.Add("selfCheck 是你對自己那份交代的自評：交代裡有想達成、想弄清楚或想評估的事，就寫到目前為止的進度（0 到 100）、你現在的判斷（一兩句）、還缺什麼。只根據公開對話和你自己的判斷，新的資訊可以推翻之前的判斷；話題沒碰到就是沒有進展。數字只在出現新的事實時才變：跟上次相比沒有新東西，就照抄上次的數字和判斷。這只是你自己記著的，不代表要趕進度或硬把話題拉過去，要不要開口、說什麼，照場合和你的個性。交代裡沒有這類事情就填 null。");
         if (th) o.Add("thought 是你此刻心裡真正的想法：一兩句，可以和說出口的不同，寫你對人和內容的看法（真實評價、盤算、忍住沒說的話）。要不要開口、輪到誰，不要寫在這裡。和之前的想法差不多或沒有新念頭，就留空字串。");
         o.Add("只回覆一個 JSON，不要其他文字：{\"addressedTo\": \"最後一段話是對誰說的（名字、大家或無）\", \"finished\": 最後一段話是否說到一個段落（true 或 false）, "
             + (th ? "\"thought\": \"此刻心裡的想法\", " : "")
             + (sc ? "\"selfCheck\": {\"progress\": 0 到 100 的整數, \"view\": \"現在的判斷\", \"need\": \"還缺什麼\"} 或 null, " : "")
+            + (s.Spectate ? "\"wrapUp\": true 或 false, " : "")
             + "\"yieldTo\": \"想讓誰先講（沒有就留空）\", \"urgency\": 0 到 10 的整數（0 = 不發言，10 = 非說不可）, \"messages\": [\"第一則\", \"第二則\"], \"expectReply\": \"你這次說的話在等誰回應（名字、大家或無；不發言就留空）\"}");
         return string.Join("\n", o);
     }
@@ -341,7 +360,7 @@ public static class PromptBuilder
     public static string JudgePrompt(StageSnapshot s, IReadOnlyList<string> prevHandled)
     {
         var humans = s.Humans.Where(h => h.Present && h.Name.Length > 0).ToList();
-        var who = humans.Count <= 1
+        var who = s.Spectate ? "這個場景沒有真人參與，對話全部由角色進行；「旁白」是場景描述。" : humans.Count <= 1
             ? "使用者在這個場景中是「" + (humans.FirstOrDefault()?.Name ?? "主持人") + "」" + (humans.FirstOrDefault() is { Identity.Length: > 0 } h ? "：" + h.Identity : "")
             : "真人參與者：" + string.Join("、", humans.Select(x => "「" + x.Name + "」" + (x.Identity.Length > 0 ? "（" + x.Identity + "）" : "")));
         var o = new List<string>

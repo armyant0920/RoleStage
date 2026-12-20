@@ -29,6 +29,10 @@ public sealed class StageRuntime
     public readonly HashSet<int> Thinking = [];
     public List<int> Hands = [];
     public string? LastError;
+    /// <summary>旁觀的場次：每個角色最近一次是否覺得可以告一段落。</summary>
+    public readonly Dictionary<int, bool> Wrap = [];
+    /// <summary>上次因為大家都覺得可以告一段落而停下時的公開訊息數（同一處只停一次）。</summary>
+    public int WrapStop = -1;
 }
 
 public sealed record GoalStateDto(bool Done, int Progress, List<string> Handled, List<string> Missing, string Reason, int At, DateTime T);
@@ -187,8 +191,8 @@ public sealed class StageEngine(
         AiResult? r = null;
         try
         {
-            r = await ai.CompleteAsync(s.AiProviderId, new AiRequest(prompt, role.Tier), Stopping);
-            reply = RoleReply.Parse(role.Id, r.Text, nudge, role.Brief.Trim().Length > 0);
+            r = await ai.CompleteAsync(s.AiProviderId, new AiRequest(prompt, role.Tier, s.ThinkLite ? "low" : null), Stopping);
+            reply = RoleReply.Parse(role.Id, r.Text, nudge, role.Brief.Trim().Length > 0, s.Spectate);
         }
         catch (AiException e)
         {
@@ -339,6 +343,18 @@ public sealed class StageEngine(
                 if (PubCount(s2) + "/" + s2.UpdatedAt.Ticks != ver) continue;
                 await KeepThoughtsAsync(s, res, round);
                 foreach (var x in res) st.Quiet[x.RoleId] = x.Error == null && x.Urgency == 0 ? st.Quiet.GetValueOrDefault(x.RoleId) + 1 : 0;
+                // 旁觀的場次沒有人收尾：在場的角色最近一次都說可以告一段落時，自動續聊停下（同一處只停一次，「繼續」還能再聊一輪）
+                if (s.Spectate)
+                {
+                    foreach (var x in res) if (x.Error == null && !x.Bad) st.Wrap[x.RoleId] = x.WrapUp;
+                    var present = s.Roles.Where(r => !r.Muted).Select(r => r.Id).ToList();
+                    if (present.Count > 0 && present.All(id => st.Wrap.GetValueOrDefault(id)) && st.WrapStop != PubCount(s))
+                    {
+                        st.WrapStop = PubCount(s);
+                        await AddSysAsync(stageId, "在場的角色都覺得這段對話可以先告一段落，自動續聊先停在這裡。可以用旁白帶新的話題，或按「繼續」讓他們再聊。", round);
+                        break;
+                    }
+                }
                 var errs = res.Where(x => x.Error != null).ToList();
                 if (errs.Count == res.Length)
                 {
@@ -365,8 +381,8 @@ public sealed class StageEngine(
                 var lastPub = s.Messages.LastOrDefault(m => !m.HostOnly && !m.IsSys);
                 var humanLast = lastPub is { IsHuman: true };
                 // 角色把一個完整的問題丟給真人：其他人不接話，等他回答
-                var waitHost = !humanLast && ok.Count > 0 && ok.Count(x => x.Finished && PromptBuilder.IsHumanRef(s, x.AddressedTo)) * 2 > ok.Count;
-                if (humanLast && st.UfFor != lastPub!.Id && ok.Count > 0 && ok.Count(x => !x.Finished) * 2 > ok.Count)
+                var waitHost = !s.Spectate && !humanLast && ok.Count > 0 && ok.Count(x => x.Finished && PromptBuilder.IsHumanRef(s, x.AddressedTo)) * 2 > ok.Count;
+                if (!s.Spectate && humanLast && st.UfFor != lastPub!.Id && ok.Count > 0 && ok.Count(x => !x.Finished) * 2 > ok.Count)
                 {
                     st.UfFor = lastPub.Id;
                     await AddSysAsync(stageId, "多數角色判斷" + s.HumanName(lastPub) + "還沒說完，先等他。", round);
@@ -379,6 +395,31 @@ public sealed class StageEngine(
                         var s3 = await SnapAsync(stageId);
                         if (s3 == null || s3.Status != StageStatus.Open || PubCount(s3) != n0) break;
                     }
+                    continue;
+                }
+                // 旁觀的場次沒有人會來回答，不讓發言權空著：大家都讓了，最想說的人還是說；沒人想說，就請最久沒說話的人接話
+                if (sp.Count == 0 && s.Spectate && want.Count > 0)
+                    sp = want.OrderByDescending(x => x.Urgency).ThenBy(x => Turns(x.RoleId)).ThenBy(_ => rnd.Next()).ToList();
+                if (sp.Count == 0 && s.Spectate)
+                {
+                    DateTime LastAt(int id) => s.Messages.LastOrDefault(m => m.Kind == MessageKind.Role && m.RoleId == id)?.At ?? DateTime.MinValue;
+                    var pick = c.Where(id => !res.Any(x => x.RoleId == id && x.Error != null)).OrderBy(LastAt).Cast<int?>().FirstOrDefault();
+                    if (pick == null) { await AddSysAsync(stageId, "這一輪沒有角色可以接話，自動續聊先停在這裡。", round); break; }
+                    lock (st.Sync) st.Thinking.Add(pick.Value);
+                    store.Pulse(stageId);
+                    var round2 = Guid.NewGuid();
+                    RoleReply x2;
+                    try { x2 = await AskRoleAsync(s, s.Role(pick)!, true, round2); }
+                    finally { lock (st.Sync) st.Thinking.Clear(); store.Pulse(stageId); }
+                    var s5 = await SnapAsync(stageId);
+                    if (s5 == null || s5.Status != StageStatus.Open) break;
+                    await KeepThoughtsAsync(s, [x2], round2);
+                    if (x2.Error == null && !x2.Bad) st.Wrap[pick.Value] = x2.WrapUp;
+                    if (x2.Error != null || x2.Messages.Count == 0) { await AddSysAsync(stageId, "大家都沒有話要說，自動續聊先停在這裡。可以用旁白推進，或按「繼續」。", round2); break; }
+                    if (st.Paused) break;
+                    await SpeakAsync(s, x2, round2);
+                    st.AiTurns++;
+                    await Delay(300);
                     continue;
                 }
                 var humanWord = s.HumanLabels().Count == 1 ? s.HumanLabels()[0] : "真人";
@@ -397,7 +438,7 @@ public sealed class StageEngine(
                 await SpeakAsync(s, sp[0], round);
                 st.AiTurns++;
                 // 說話的人在等真人回應：停在這裡，不再問所有人
-                if (PromptBuilder.IsHumanRef(s, sp[0].ExpectReply))
+                if (!s.Spectate && PromptBuilder.IsHumanRef(s, sp[0].ExpectReply))
                 {
                     var s4 = await SnapAsync(stageId);
                     var lh = s4 == null ? null : PromptBuilder.LastHumanMsg(s4);
@@ -449,7 +490,7 @@ public sealed class StageEngine(
             var s = await SnapAsync(stageId);
             var role = s?.Role(roleId);
             if (s == null || role == null || s.Status != StageStatus.Open) return;
-            await AddSysAsync(stageId, "主持人點名 " + role.Name + " 發言");
+            await AddSysAsync(stageId, s.Spectate ? "請 " + role.Name + " 發言" : "主持人點名 " + role.Name + " 發言");
             lock (st.Sync) st.Thinking.Add(roleId);
             store.Pulse(stageId);
             s = await SnapAsync(stageId);
@@ -467,7 +508,7 @@ public sealed class StageEngine(
             store.Pulse(stageId);
         }
         var cur = await SnapAsync(stageId);
-        if (res != null && res.Error == null && cur != null && !PromptBuilder.IsHumanRef(cur, res.ExpectReply))
+        if (res != null && res.Error == null && cur != null && (cur.Spectate || !PromptBuilder.IsHumanRef(cur, res.ExpectReply)))
         {
             lock (st.Sync) { st.AiTurns = 0; st.Paused = false; }
             await RunFloorAsync(stageId);

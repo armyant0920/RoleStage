@@ -47,7 +47,7 @@ function run(sc) {
     thoughts: (sc.thoughts || []).map(t => ({ roleId: String(t.roleId), text: t.text, name: roles.find(r => r.id === String(t.roleId)).name })),
     selfChecks: Object.fromEntries(Object.entries((sc.selfChecks || []).reduce((a, x) => { (a[x.roleId] = a[x.roleId] || []).push({ p: x.p, view: x.view, need: x.need || '' }); return a }, {})).map(([k, v]) => [String(k), v])),
     recap: sc.recap ? { text: sc.recap, upto: 0 } : null,
-    thoughtsOn: sc.thoughtsOn !== false, limitMin: sc.limitMinutes || 0, startedAt: sc.startedAt || null,
+    thoughtsOn: sc.thoughtsOn !== false, spectate: !!sc.spectate, limitMin: sc.limitMinutes || 0, startedAt: sc.startedAt || null,
     goal: sc.goal || '', goalState: sc.prevHandled ? { handled: sc.prevHandled } : null, status: 'open',
   };
   const ctx = { S: { roles, hands: { room: (sc.hands || []).map(id => ({ roleId: String(id) })) } }, Date: class extends Date { static now() { return NOW } } };
@@ -140,6 +140,20 @@ const scenarios = [
     roles: [{ id: 1, name: '阿哲', brief: '觀察大家' }],
     messages: [{ kind: 'narr', text: '天色漸暗。', t: min(0) }],
     goal: '有人提到天色',
+  },
+  {
+    // 主持方旁觀（不在場）：角色之間自己對話，提示不列真人，多問 wrapUp
+    key: 'spectate', spectate: true,
+    name: '茶水間', topic: '兩個同事在茶水間聊上週的專案延期', now: min(40),
+    human: { name: '旁觀的主持人', identity: '不該出現在提示裡' },
+    roles: [{ id: 1, name: '阿哲', persona: '工程師', brief: '想打聽延期的真正原因' }, { id: 2, name: '美玲', persona: '專案經理' }],
+    messages: [
+      { kind: 'narr', text: '咖啡機剛煮好一壺。', t: min(0) },
+      { kind: 'role', roleId: 1, text: '上週那個延期到底怎麼回事？', t: min(1) },
+      { kind: 'role', roleId: 2, text: '說來話長。', t: min(2) },
+    ],
+    limitMinutes: 30, startedAt: min(0),
+    goal: '阿哲知道延期的原因',
   },
 ];
 

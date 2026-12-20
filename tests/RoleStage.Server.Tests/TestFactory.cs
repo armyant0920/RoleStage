@@ -25,9 +25,17 @@ public sealed class FakeAi : IAiBackend
 {
     public AiProviderKind Kind => AiProviderKind.OpenAiCompatible;
     public ConcurrentQueue<string> Prompts { get; } = new();
+    /// <summary>每次呼叫的 effort（精簡思考時是 low）。</summary>
+    public ConcurrentQueue<string?> Efforts { get; } = new();
     public Func<string, string>? Respond { get; set; }
     /// <summary>每次呼叫等待（模擬思考時間）。</summary>
     public int DelayMs { get; set; }
+
+    public Task<(string, int?, int?)> CompleteAsync(AiProvider p, string? apiKey, string model, AiCall call, CancellationToken ct)
+    {
+        Efforts.Enqueue(call.Effort);
+        return CompleteAsync(p, apiKey, model, call.Prompt, ct);
+    }
 
     public async Task<(string, int?, int?)> CompleteAsync(AiProvider p, string? apiKey, string model, string prompt, CancellationToken ct)
     {
@@ -47,8 +55,8 @@ public sealed class FakeAi : IAiBackend
     public static string Silent(string thought = "") => Reply([], urgency: 0, thought: thought);
 
     public static string Reply(string[] messages, int urgency = 6, string thought = "", string expectReply = "大家", bool finished = true,
-        string addressedTo = "大家", string yieldTo = "", object? selfCheck = null)
-        => JsonSerializer.Serialize(new { addressedTo, finished, thought, selfCheck, yieldTo, urgency, messages, expectReply });
+        string addressedTo = "大家", string yieldTo = "", object? selfCheck = null, bool wrapUp = false)
+        => JsonSerializer.Serialize(new { addressedTo, finished, thought, selfCheck, yieldTo, urgency, messages, expectReply, wrapUp });
 }
 
 /// <summary>

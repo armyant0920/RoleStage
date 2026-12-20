@@ -41,6 +41,9 @@ public sealed class StageSnapshot
     public int MaxTurns { get; init; } = 8;
     public int QuietSeconds { get; init; } = 4;
     public bool ThoughtsOn { get; init; } = true;
+    /// <summary>主持方旁觀（不在場）。</summary>
+    public bool Spectate { get; init; }
+    public bool ThinkLite { get; init; }
     public string Goal { get; init; } = "";
     public bool GoalAuto { get; init; }
     public string? GoalState { get; init; }
@@ -95,6 +98,8 @@ public sealed class StageSnapshot
             MaxTurns = s.MaxTurns,
             QuietSeconds = s.QuietSeconds,
             ThoughtsOn = s.ThoughtsOn,
+            Spectate = s.Spectate,
+            ThinkLite = s.ThinkLite,
             Goal = s.Goal,
             GoalAuto = s.GoalAuto,
             GoalState = s.GoalState,

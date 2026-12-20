@@ -46,6 +46,7 @@ public class ParityTests
             Name = S(sc["name"]),
             Topic = S(sc["topic"]),
             ThoughtsOn = sc["thoughtsOn"]?.GetValue<bool>() != false,
+            Spectate = sc["spectate"]?.GetValue<bool>() == true,
             Goal = S(sc["goal"]),
             RecapText = sc["recap"]?.GetValue<string>(),
             LimitMinutes = sc["limitMinutes"]?.GetValue<int>() ?? 0,

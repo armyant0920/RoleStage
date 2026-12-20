@@ -16,13 +16,15 @@ public sealed class RoleReply
     public bool Finished { get; init; }
     public string YieldTo { get; init; } = "";
     public string ExpectReply { get; init; } = "";
+    /// <summary>旁觀的場次：這個角色覺得對話可以告一段落了。</summary>
+    public bool WrapUp { get; init; }
     /// <summary>回覆不是有效的 JSON。</summary>
     public bool Bad { get; init; }
     public Exception? Error { get; init; }
     public string ErrorCode => Error is Ai.AiException a ? a.Code : Error != null ? "error" : "";
 
     /// <summary>照成品的規則解析並清理回覆。</summary>
-    public static RoleReply Parse(int roleId, string raw, bool nudge, bool hasBrief)
+    public static RoleReply Parse(int roleId, string raw, bool nudge, bool hasBrief, bool spectate = false)
     {
         var j = TextUtil.ParseJson(raw);
         var msgs = j?["messages"] is JsonArray arr
@@ -53,6 +55,7 @@ public sealed class RoleReply
             Finished = j != null && TextUtil.IsTrue(j["finished"]),
             YieldTo = j != null ? TextUtil.Clip(TextUtil.Flat(j["yieldTo"]).Trim(), 40) : "",
             Bad = j == null,
+            WrapUp = spectate && j?["wrapUp"] is JsonValue wv && wv.TryGetValue<bool>(out var w) && w,
         };
     }
 

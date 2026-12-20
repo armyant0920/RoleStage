@@ -19,6 +19,7 @@ public class BackendTests : IDisposable
     private readonly HttpListener _http = new();
     private readonly string _url;
     public List<(string Path, Dictionary<string, string> Headers, string Body)> Requests { get; } = [];
+    /// <summary>依送來的內容（request body）決定回應。</summary>
     public Func<string, (int Status, string Body)> Reply { get; set; } = _ => (200, "{}");
     private readonly ServiceProvider _sp;
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "rs-cli-" + Guid.NewGuid().ToString("N")[..8]);
@@ -67,7 +68,7 @@ public class BackendTests : IDisposable
             var body = await r.ReadToEndAsync();
             var headers = ctx.Request.Headers.AllKeys.Where(k => k != null).ToDictionary(k => k!.ToLowerInvariant(), k => ctx.Request.Headers[k]!);
             lock (Requests) Requests.Add((ctx.Request.Url!.AbsolutePath, headers, body));
-            var (status, resp) = Reply(ctx.Request.Url!.AbsolutePath);
+            var (status, resp) = Reply(body);
             ctx.Response.StatusCode = status;
             var bytes = Encoding.UTF8.GetBytes(resp);
             ctx.Response.ContentType = "application/json";
@@ -137,6 +138,33 @@ public class BackendTests : IDisposable
         Assert.Equal("claude-x", JsonNode.Parse(req.Body)!["model"]!.GetValue<string>());
         var noKey = new AiProvider { Id = 5, Kind = AiProviderKind.Anthropic, ModelDefault = "m", TimeoutSeconds = 30 };
         Assert.Contains("金鑰", (await Assert.ThrowsAsync<AiException>(() => Ai.CompleteWithAsync(noKey, new AiRequest("x"), default))).Message);
+    }
+
+    [Fact]
+    public async Task 精簡思考_送出_effort_不支援時拿掉再試()
+    {
+        // Anthropic：output_config.effort
+        var p = new AiProvider { Id = 6, Kind = AiProviderKind.Anthropic, Endpoint = _url.TrimEnd('/'), ModelDefault = "claude-x", ProtectedApiKey = Protect("ak-1"), TimeoutSeconds = 30 };
+        Reply = _ => (200, """{"content":[{"type":"text","text":"OK"}]}""");
+        await Ai.CompleteWithAsync(p, new AiRequest("x", "default", "low"), default);
+        Assert.Equal("low", JsonNode.Parse(Requests.Last().Body)!["output_config"]!["effort"]!.GetValue<string>());
+        await Ai.CompleteWithAsync(p, new AiRequest("x"), default);
+        Assert.Null(JsonNode.Parse(Requests.Last().Body)!["output_config"]);
+        Reply = b => b.Contains("output_config") ? (400, """{"type":"error","error":{"type":"invalid_request_error","message":"effort is not supported on this model"}}""") : (200, """{"content":[{"type":"text","text":"OK"}]}""");
+        var n = Requests.Count;
+        Assert.Equal("OK", (await Ai.CompleteWithAsync(p, new AiRequest("x", "default", "low"), default)).Text);
+        Assert.Equal(n + 2, Requests.Count);
+        // OpenAI 相容：reasoning_effort
+        var o = new AiProvider { Id = 7, Kind = AiProviderKind.OpenAiCompatible, Endpoint = _url + "v1", ModelDefault = "qwen", TimeoutSeconds = 30 };
+        Reply = b => b.Contains("reasoning_effort") ? (400, """{"error":{"message":"Unrecognized request argument supplied: reasoning_effort"}}""") : (200, """{"choices":[{"message":{"content":"好"}}]}""");
+        n = Requests.Count;
+        Assert.Equal("好", (await Ai.CompleteWithAsync(o, new AiRequest("x", "default", "low"), default)).Text);
+        Assert.Equal(n + 2, Requests.Count);
+        // 其他 400 不重試
+        Reply = _ => (400, """{"error":{"message":"bad model"}}""");
+        n = Requests.Count;
+        await Assert.ThrowsAsync<AiException>(() => Ai.CompleteWithAsync(o, new AiRequest("x", "default", "low"), default));
+        Assert.Equal(n + 1, Requests.Count);
     }
 
     [Fact]

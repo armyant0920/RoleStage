@@ -171,7 +171,7 @@ public sealed record HostStageRoleDto(int Id, string Name, string Color, bool Mu
 public sealed record HostViewDto(
     StageDto Stage, string Goal, bool GoalAuto, bool ThoughtsOn, int LimitMinutes, DateTime? StartedAt, int? AiProviderId,
     GoalStateDto? GoalState, string? Recap, List<HostStageRoleDto> Roles, List<HostDocDto> Documents,
-    List<HostMessageDto> Messages, List<ThoughtDto> Thoughts, List<SelfCheckDto> SelfChecks, string? LastError);
+    List<HostMessageDto> Messages, List<ThoughtDto> Thoughts, List<SelfCheckDto> SelfChecks, string? LastError, bool Spectate, bool ThinkLite);
 
 public sealed record RoundLogDto(long Id, int? RoleId, string? Summary, string Leaks, string? Error);
 

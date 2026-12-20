@@ -32,7 +32,7 @@ internal static partial class AiText
             529 or 503 => new AiException("unavailable", $"AI 來源暫時無法服務（{(int)status}）"),
             401 or 403 => new AiException("unavailable", $"AI 來源拒絕存取（{(int)status}），請檢查金鑰：{detail}"),
             404 => new AiException("unavailable", $"找不到 API 或模型（404），請檢查位址與模型名稱：{detail}"),
-            _ => new AiException("error", $"AI 來源回應錯誤（{(int)status}）：{detail}"),
+            _ => new AiException("error", $"AI 來源回應錯誤（{(int)status}）：{detail}") { Status = (int)status },
         };
     }
 }
@@ -42,8 +42,22 @@ public sealed class OpenAiCompatibleBackend(IHttpClientFactory http) : IAiBacken
 {
     public AiProviderKind Kind => AiProviderKind.OpenAiCompatible;
 
-    public async Task<(string, int?, int?)> CompleteAsync(AiProvider p, string? apiKey, string model, string prompt, CancellationToken ct)
+    public Task<(string, int?, int?)> CompleteAsync(AiProvider p, string? apiKey, string model, string prompt, CancellationToken ct)
+        => CompleteAsync(p, apiKey, model, new AiCall(prompt), ct);
+
+    public async Task<(string, int?, int?)> CompleteAsync(AiProvider p, string? apiKey, string model, AiCall call, CancellationToken ct)
     {
+        try { return await SendAsync(p, apiKey, model, call, call.Effort, ct); }
+        // 不是推理模型的來源可能不認得 reasoning_effort：拿掉再試一次
+        catch (AiException e) when (call.Effort != null && e.Status == 400 && e.Message.Contains("reasoning_effort", StringComparison.OrdinalIgnoreCase))
+        {
+            return await SendAsync(p, apiKey, model, call, null, ct);
+        }
+    }
+
+    private async Task<(string, int?, int?)> SendAsync(AiProvider p, string? apiKey, string model, AiCall call, string? effort, CancellationToken ct)
+    {
+        var prompt = call.Prompt;
         var baseUrl = (p.Endpoint ?? "").TrimEnd('/');
         if (baseUrl.Length == 0) throw new AiException("unavailable", "沒有設定 API 位址");
         var url = baseUrl.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase) ? baseUrl : baseUrl + "/chat/completions";
@@ -53,6 +67,7 @@ public sealed class OpenAiCompatibleBackend(IHttpClientFactory http) : IAiBacken
             ["stream"] = false,
             ["messages"] = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = prompt }),
         };
+        if (effort != null) body["reasoning_effort"] = effort;
         using var req = new HttpRequestMessage(HttpMethod.Post, url) { Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json") };
         if (!string.IsNullOrEmpty(apiKey)) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
         using var res = await http.CreateClient("ai").SendAsync(req, ct);
@@ -77,8 +92,22 @@ public sealed class AnthropicBackend(IHttpClientFactory http) : IAiBackend
 {
     public AiProviderKind Kind => AiProviderKind.Anthropic;
 
-    public async Task<(string, int?, int?)> CompleteAsync(AiProvider p, string? apiKey, string model, string prompt, CancellationToken ct)
+    public Task<(string, int?, int?)> CompleteAsync(AiProvider p, string? apiKey, string model, string prompt, CancellationToken ct)
+        => CompleteAsync(p, apiKey, model, new AiCall(prompt), ct);
+
+    public async Task<(string, int?, int?)> CompleteAsync(AiProvider p, string? apiKey, string model, AiCall call, CancellationToken ct)
     {
+        try { return await SendAsync(p, apiKey, model, call, call.Effort, ct); }
+        // 較舊的模型不支援 output_config.effort（回 400）：拿掉再試一次
+        catch (AiException e) when (call.Effort != null && e.Status == 400 && (e.Message.Contains("effort", StringComparison.OrdinalIgnoreCase) || e.Message.Contains("output_config", StringComparison.OrdinalIgnoreCase)))
+        {
+            return await SendAsync(p, apiKey, model, call, null, ct);
+        }
+    }
+
+    private async Task<(string, int?, int?)> SendAsync(AiProvider p, string? apiKey, string model, AiCall call, string? effort, CancellationToken ct)
+    {
+        var prompt = call.Prompt;
         if (string.IsNullOrEmpty(apiKey)) throw new AiException("unavailable", "沒有設定 API 金鑰");
         var baseUrl = string.IsNullOrWhiteSpace(p.Endpoint) ? "https://api.anthropic.com" : p.Endpoint!.TrimEnd('/');
         var body = new JsonObject
@@ -87,6 +116,7 @@ public sealed class AnthropicBackend(IHttpClientFactory http) : IAiBackend
             ["max_tokens"] = 4096,
             ["messages"] = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = prompt }),
         };
+        if (effort != null) body["output_config"] = new JsonObject { ["effort"] = effort };
         using var req = new HttpRequestMessage(HttpMethod.Post, baseUrl + "/v1/messages") { Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json") };
         req.Headers.Add("x-api-key", apiKey);
         req.Headers.Add("anthropic-version", "2023-06-01");

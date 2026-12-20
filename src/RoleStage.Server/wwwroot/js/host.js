@@ -86,6 +86,7 @@
     if (a.thinking.length) bits.push(a.thinking.map(roleName).join('、') + ' 思考中…');
     else if (a.waitingHuman) bits.push('等真人說完…');
     else if (a.busy) bits.push('輪流發言中…');
+    else if (V.spectate && s.status === 'Open') bits.push('旁觀中，已停下');
     if (a.judging) bits.push('目標判定中…');
     if (a.paused) bits.push('自動續聊已暫停');
     if (V.goalState) bits.push('目標：' + (V.goalState.done ? '全部達成' : '進度 ' + V.goalState.progress + '%'));
@@ -98,9 +99,9 @@
 
   function renderAs() {
     const sel = $('#h-as'), cur = sel.value;
-    const humans = V.stage.humans.filter(h => h.present);
+    const humans = V.spectate ? [] : V.stage.humans.filter(h => h.present);
     const opts = humans.map(h => ['h:' + h.externalId, '以「' + h.name + '」發言']);
-    if (!humans.length) opts.push(['h:host', '以「主持人」發言']);
+    if (!humans.length && !V.spectate) opts.push(['h:host', '以「主持人」發言']);
     opts.push(['narr', '旁白']);
     for (const r of V.roles) opts.push(['p:' + r.id, '代替 ' + r.name + ' 發言']);
     const html = opts.map(o => '<option value="' + esc(o[0]) + '">' + esc(o[1]) + '</option>').join('');

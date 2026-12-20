@@ -77,7 +77,7 @@ public sealed class HostController(RoleStageDb db, StageService stages, StageEng
             msgs.Select(m => new HostMessageDto(m.Seq, m.Id, m.Kind, StageMapper.Speaker(m, humans), m.Text, m.HostOnly, m.Puppet, m.RetractedAt != null, m.CreatedAt, m.RoundId)).ToList(),
             thoughts.Select(t => new ThoughtDto(t.Id, t.RoleId, t.Text, t.AfterMessageId, t.CreatedAt)).ToList(),
             selfs.Select(x => new SelfCheckDto(x.RoleId, x.Progress, x.View, x.Need, x.CreatedAt)).ToList(),
-            engine.State(s.Id).LastError);
+            engine.State(s.Id).LastError, s.Spectate, s.ThinkLite);
     }
 
     /// <summary>某一輪每個角色的送出紀錄（編號、結果、洩漏檢查）。</summary>

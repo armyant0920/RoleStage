@@ -7,7 +7,11 @@ using RoleStage.Server.Infrastructure;
 
 namespace RoleStage.Server.Ai;
 
-public sealed record AiRequest(string Prompt, string Tier = "default");
+/// <summary>一次 AI 呼叫。Effort＝"low" 時請模型少想一點（場景的「角色精簡思考」）；不支援的來源忽略。</summary>
+public sealed record AiRequest(string Prompt, string Tier = "default", string? Effort = null);
+
+/// <summary>送到某個來源的內容（已選好模型）。</summary>
+public sealed record AiCall(string Prompt, string? Effort = null);
 
 public sealed record AiResult(string Text, string Model, int? InputTokens, int? OutputTokens, int DurationMs, int ProviderId);
 
@@ -15,6 +19,8 @@ public sealed record AiResult(string Text, string Model, int? InputTokens, int? 
 public sealed class AiException(string code, string message) : Exception(message)
 {
     public string Code { get; } = code;
+    /// <summary>來源回應的 HTTP 狀態碼（有的話）。</summary>
+    public int? Status { get; init; }
 }
 
 /// <summary>某一種 AI 來源的實作。</summary>
@@ -22,6 +28,10 @@ public interface IAiBackend
 {
     AiProviderKind Kind { get; }
     Task<(string Text, int? In, int? Out)> CompleteAsync(AiProvider p, string? apiKey, string model, string prompt, CancellationToken ct);
+
+    /// <summary>帶額外選項的呼叫。沒有實作的來源只送提示。</summary>
+    Task<(string Text, int? In, int? Out)> CompleteAsync(AiProvider p, string? apiKey, string model, AiCall call, CancellationToken ct)
+        => CompleteAsync(p, apiKey, model, call.Prompt, ct);
 }
 
 /// <summary>選擇 AI 來源、限制同時呼叫數、計時。</summary>
@@ -68,7 +78,7 @@ public sealed class AiService(IServiceScopeFactory scopes, IEnumerable<IAiBacken
             var model = ModelFor(p, req.Tier);
             try
             {
-                var (text, i, o) = await backend.CompleteAsync(p, secrets.Unprotect(p.ProtectedApiKey), model, req.Prompt, cts.Token);
+                var (text, i, o) = await backend.CompleteAsync(p, secrets.Unprotect(p.ProtectedApiKey), model, new AiCall(req.Prompt, req.Effort), cts.Token);
                 return new AiResult(text, model, i, o, (int)sw.ElapsedMilliseconds, p.Id);
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)

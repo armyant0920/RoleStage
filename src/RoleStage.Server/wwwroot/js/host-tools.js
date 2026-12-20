@@ -97,7 +97,7 @@
   // ---------------- 觀察報告（成品的 openRep、drawRep、genReports） ----------------
   let rep = null;
   function subjects(V) {
-    const humans = V.stage.humans;
+    const humans = V.spectate ? [] : V.stage.humans;
     const o = [];
     if (humans.length === 1) o.push(['host', humans[0].name + '（真人）']);
     else for (const h of humans) o.push(['human:' + h.externalId, h.name + '（真人）']);
@@ -108,7 +108,7 @@
   async function openReport() {
     const V = H.view();
     if (!V) return;
-    rep = { step: 'setup', roles: V.roles.map(r => r.id), subject: V.stage.humans.length === 1 ? 'host' : 'all', focus: '', results: [], idx: 0, old: [] };
+    rep = { step: 'setup', roles: V.roles.map(r => r.id), subject: !V.spectate && V.stage.humans.length === 1 ? 'host' : 'all', focus: '', results: [], idx: 0, old: [] };
     try { rep.old = await H.call('GET', '/reports'); } catch (e) { rep.old = []; }
     drawReport();
   }
