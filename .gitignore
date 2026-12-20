@@ -1,0 +1,12 @@
+# .NET
+bin/
+obj/
+*.user
+*.suo
+.vs/
+TestResults/
+*.swp
+
+# 本機設定與資料（連線字串、金鑰）
+appsettings.Local.json
+**/data/
