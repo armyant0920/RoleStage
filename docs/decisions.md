@@ -32,9 +32,19 @@
 - **理由**：頭像、名字、@提及在 ChatNow 裡都自然。
 - **連帶**：
   - 每個角色機器人都會收到 Webhook，RoleStage 要去重。
-  - 建立機器人需要 ChatNow 管理員權限，所以由 ChatNow 自己建立，RoleStage 不持有 ChatNow 的管理員權杖（待擁有者確認，`DESIGN.md` 第 9 節）。
+  - 建立機器人需要 ChatNow 管理員權限，所以由 ChatNow 自己建立，RoleStage 不持有 ChatNow 的管理員權杖（擁有者已同意）。
 
 ## 2026-12-20 介面只做管理與監控
 
 - **決定**：RoleStage 只有設定精靈、登入、管理與監控頁，用 Razor Pages。
 - **理由**：擁有者說這個專案主要是處理請求後回傳，聊天畫面在用戶端。Razor Pages 不需要 npm，在連不到套件來源的環境也好建置。
+
+## 2026-12-20 主持人與主持頁
+
+- **決定**：在群組加入第一個 AI 角色的人是主持人；私密內容（交代、資料、內心獨白、自評、目標判定、送出紀錄）只在 RoleStage 的主持頁看與改，ChatNow 用短效簽章連結帶主持人進去。
+- **理由**：私密內容不經過 ChatNow，ChatNow 也不必做這些畫面；RoleStage 的介面仍然只限管理與主持。
+
+## 2026-12-20 開發順序
+
+- **決定**：RoleStage 先做到階段 1（引擎與通用 API 穩定），階段 2 再同時改 RoleStage 的轉接層與 ChatNow（ChatNow repo 另開分支），兩邊在同一個環境跑端對端測試。
+- **理由**：ChatNow 的「加入 AI 角色」依賴 RoleStage 的 API；介面還在變的時候同時改兩邊，每次調整都要改兩次。

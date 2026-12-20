@@ -10,7 +10,7 @@
 
 | 階段 | 內容 | 狀態 |
 |---|---|---|
-| 設計 | [docs/DESIGN.md](docs/DESIGN.md) | 草案，待確認 |
+| 設計 | [docs/DESIGN.md](docs/DESIGN.md) | 已確認 |
 | 0 | 專案骨架、初次設定精靈、AI 來源設定 | 未開始 |
 | 1 | 會議引擎與通用 API | 未開始 |
 | 2 | ChatNow 串接 | 未開始 |
