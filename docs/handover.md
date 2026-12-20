@@ -4,14 +4,16 @@
 
 ## 1. 一句話現況
 
-設計已確認。階段 0–1 **已建置、已有初始遷移、50 個測試全綠**，也實際啟動走過整個流程（見第 3 節）。**等擁有者驗收。**
-程式已合併進 `main`（2026-12-20，由 `dev/phase1` 接續修正）。
+階段 0–1 完成並合併進 `main`。擁有者第一次驗收後改了方向：**RoleStage 本身要比照成品做成完整的多角色模擬**，同時保留 API。
+這一輪把成品 v1.1.0-beta.38 的功能都做完了（DESIGN 第 12 節的對照表），139 個測試全綠，也用瀏覽器走過每個功能。
+程式在分支 `claude/zealous-hopper-mhn6qi`，**等擁有者驗收**；還沒合併進 `main`（擁有者決定）。
 
-## 2. 擁有者的要求（這一輪）
+## 2. 擁有者的要求
 
-- 先把 RoleStage 的 API 與管理介面做完，**自己測試通過後**，通知擁有者驗收，並附上使用方法。
+- 第一輪：先把 RoleStage 的 API 與管理介面做完、自己測試通過後通知驗收，附使用方法。（完成）
+- 第二輪（2026-12-20）：「乾脆比照原版成品內容全部完成，變成可以直接在上面多角色開會，只是提供 API 服務就好」。（完成，待驗收）
 - **驗收通過之前不要動 ChatNow。** ChatNow 的串接（DESIGN 第 4 節、階段 2）等驗收後再做。
-- 不要改動 `claudeartifactrepo`（成品版）的任何程式，也不要發布或修改 claude.ai 上的成品。
+- 不要改動 `claudeartifactrepo`（成品版）的任何程式，也不要發布或修改 claude.ai 上的成品。只讀它（對照資料用它的分支 `multi-role/examinee-mode` 的 `apps/multi-role-chat/index.html` 產生）。
 - 一律用繁體中文回覆。
 
 ## 3. 第一次建置與實測的結果（2026-12-20）
@@ -41,64 +43,65 @@
 ## 4. 程式地圖
 
 ```
-src/RoleStage.Data/                Entities.cs（全部實體）、RoleStageDb.cs（模型設定）
-src/RoleStage.Data.SqlServer/      UseRoleStageSqlServer、LocalDB 預設值、設計時工廠（遷移放這裡）
+src/RoleStage.Data/                Entities.cs（全部實體）、RoleStageDb.cs（模型設定、UTC 轉換）
+src/RoleStage.Data.SqlServer/      UseRoleStageSqlServer、LocalDB 預設值、設計時工廠、遷移（只能往後加）
 src/RoleStage.Server/
-  Program.cs                       DI、驗證（Cookie＋rsk_ 金鑰）、Razor Pages、Swagger（/openapi）
-  Infrastructure/                  DatabaseConfig（連線字串存 appsettings.Local.json、遷移）、SetupGate、Secrets（Data Protection）、ApiProblem
-  Auth/Auth.cs                     ApiKeyHandler、HostLinks（主持連結，10 分鐘）、CanHost 等
-  Ai/                              AiService（選來源、同時上限、逾時）、Backends（OpenAI 相容、Anthropic、Claude Code）
+  Program.cs                       DI、驗證（Cookie＋rsk_ 金鑰）、Razor Pages、Swagger（/openapi）、例外處理
+  Infrastructure/                  DatabaseConfig、SetupGate、Secrets（Data Protection）、ApiProblem
+  Auth/Auth.cs                     ApiKeyHandler、HostLinks（主持連結）、CanHost、GuestClaim（邀請連結）
+  Ai/                              AiService（選來源、同時上限、逾時、送圖上限）、Backends（OpenAI 相容、Anthropic、Claude Code；effort、附圖）
   Engine/                          ★ 從成品移植的核心
-    PromptBuilder.cs               buildPrompt、sceneLines、floorLines、ownRepeats、judgePrompt、recap 提示
-    StageEngine.cs                 runFloor、nudge、checkGoal、maybeRecap、限時；每場的執行期狀態
-    LeakCheck.cs、RoleReply.cs、TextUtil.cs、Snapshot.cs、StageStore.cs（訊息編號、長輪詢通知）
-  Stages/                          StageService（建立、真人發言、旁白、代打、收回、刪除）、RoleLibrary（角色包）
-  Api/                             StagesController（用戶端 API）、HostController（主持人 API）、Dtos
-  Pages/                           Setup、Login、Index（儀表板）、Roles、Stages、Providers、Clients、Logs、Host、HostEnter、Account
-  wwwroot/js/host.js               主持頁（純 JS，每 2 秒輪詢）
+    PromptBuilder.cs               buildPrompt、sceneLines（含旁觀）、floorLines、judgePrompt、recap、memPrompt、condensePrompt、
+                                   repPrompt、convPrompt、mergePrompt、collectAtt（挑附圖）
+    StageEngine.cs                 runFloor（含旁觀 wrapUp、正在輸入）、nudge、checkGoal、maybeRecap、限時、清掉沒用到的上傳圖
+    LeakCheck.cs（含附圖、耳語）、RoleReply.cs、TextUtil.cs、Snapshot.cs、StageStore.cs、ImageStore.cs
+  Stages/
+    StageService.cs                建立、場景設定（ApplySetupAsync）、真人發言、旁白、代打、收回、附圖、刪除
+    MeetingService.cs              散會記憶草稿、寫入與整理記憶、觀察報告
+    StageExport.cs                 匯出對話 Markdown、完整備份與匯入（和成品互通）、另存新場次
+    ConversationImport.cs          從對話紀錄建立角色與場次、角色包逐一處理
+    InviteService.cs               邀請連結（參與者、觀察員）、耳語
+    RoleLibrary.cs                 角色包、版本紀錄；StageTemplates.cs 範本與範例
+  Api/                             StagesController（用戶端）、HostController（主持人）、GuestController（邀請連結）、AdminController（管理頁用）、Dtos
+  Pages/                           Setup、Login、Index、Roles（含 Convert）、Stages（含 Setup 場景設定）、Providers、Clients、Logs、
+                                   Host、HostEnter、Join、Chat、Account
+  wwwroot/js/                      host.js、host-tools.js（主持頁對話框）、setup.js、convert.js、guest.js、images.js（純 JS）
 tests/RoleStage.Server.Tests/      見第 6 節
 tests/parity/make-fixtures.js      用成品自己的函式產生提示對照資料
 ```
 
 ## 5. 已實作的範圍
 
-- **設定精靈**（/setup）：
-  - 資料庫：留空就用 LocalDB；連線字串寫入執行目錄的 `appsettings.Local.json`，放在環境變數之前，所以環境變數可以覆蓋。設定完成後，只有本機可以改連線字串。
-  - 管理員帳號。
-  - AI 來源，可以跳過。
-- **AI 來源**：
-  - 三種：OpenAI 相容、Anthropic、Claude Code。Claude Code 以子行程執行，提示從標準輸入送入，參數是 `--tools ""` 加換掉的 system prompt，沿用成品本地版的參數。
-  - 每個來源可設快速、一般、深思三個等級的模型，加上同時呼叫上限和逾時，也有測試連線。
-  - 金鑰加密存放，畫面只顯示末四碼。
-- **會議引擎**：
-  - 照成品移植：提示組裝、輪流發言、點名、內心獨白、自評（判斷沒變就不記）、口頭禪提醒、目標判定（只通知、不散會）、前情提要、收回訊息、限時。
-  - 每次呼叫都寫進送出紀錄（PromptLog），附洩漏檢查結果。
-- **多位真人**：輪流發言與提示都改成支援多位真人。只有一位真人時，提示和成品逐字相同；多位時用新寫法（DESIGN 6）。
-- **用戶端 API**（`Authorization: Bearer rsk_…`）：
-  - 場次的建立、查詢、修改、刪除。
-  - 加入或移出角色、真人。
-  - 真人發言：`externalId` 去重，回 202。
-  - `GET messages?after=&wait=`：長輪詢。
-  - 收回訊息、取得主持連結。
-  - 用戶端只看得到自己的場次，拿不到私密內容與主持人專用的系統訊息。
-- **主持人 API**（`/api/stages/{id}/host/...`）：
-  - 用主持頁的 Cookie（POST 要帶 `X-RoleStage: 1` 擋跨站），或有主持權限的金鑰呼叫。
-  - 涵蓋：私下交代、靜音、場景、目標、資料可見範圍、真人身分、旁白、代打、以真人發言、點名、暫停、繼續、檢查目標、結束、重開，以及每一輪的送出紀錄。
-- **管理頁**：儀表板（24 小時用量、錯誤、洩漏警示）、角色庫（匯入匯出成品的角色包）、場次（建試聊、刪除）、AI 來源、用戶端金鑰（只顯示一次、可停用或重產、切換主持權限）、送出紀錄（完整提示與回覆）、帳號。
+第一輪（階段 0–1）：設定精靈、AI 來源、會議引擎、多位真人、用戶端 API、主持人 API、管理頁。細節見 git 歷史與 `README.md`。
 
-## 6. 測試（50 個，全綠）
+第二輪（比照成品，DESIGN 第 12 節）：
+
+- **場景設定頁**：範本、載入範例、旁觀、你的稱呼與身分、誰參與、資料與可見範圍（含附圖）、私下交代、節奏、精簡思考、內心獨白、限時、檢查目標、AI 來源、用量估算；修改時以系統訊息記下改了什麼；另存成新場次。
+- **散會**：記憶草稿（可修改）→ 寫入角色（寫入前存一版）→ 超過 700 字請 AI 整理。
+- **觀察報告**：指定誰寫、對象、重點；存起來、可下載。
+- **角色版本紀錄**：最多 10 版、可還原。
+- **匯出與匯入**：Markdown（勾選私密內容）、完整備份（成品格式，含附圖）、場次清單的搜尋／封存／批次。
+- **從對話紀錄建立角色**；角色包逐一處理（新建、整合、覆蓋、略過）。
+- **主持方旁觀**（wrapUp、沒人想說時請最久沒說話的人接話）、**精簡思考**（effort=low，來源不支援就拿掉）。
+- **附圖**：訊息與資料的附圖，照成品的 collectAtt 挑圖送給看得到的角色，來源不接受就不帶圖再送。
+- **邀請連結**：參與者與觀察員、耳語、撤銷。
+- **正在輸入時角色先等**、限時倒數。
+
+## 6. 測試（139 個，全綠）
 
 | 檔案 | 驗證什麼 |
 |---|---|
-| `ParityTests` | C# 組出的提示和成品**逐字相同**：4 個情境、11 份提示，含收回、口頭禪、連續一來一往、請大家回應、限時、30 分鐘間隔、資料可見範圍、目標判定 |
-| `IsolationTests` | 每個角色看不到別人的人格、記憶、交代、資料、內心獨白、自評；目標判定看不到私密內容；用戶端拿不到私密內容；用戶端之間互相看不到；收回的訊息只有看過的角色記得；刪除場次會一起刪掉 |
-| `FloorTests` | 依意願選人、全員沉默、續聊上限與「繼續」、等真人回答時不插話、點名、自評去重、目標只通知不散會、externalId 去重、AI 全部失敗時暫停、長輪詢、多位真人 |
-| `WebTests` | 沒登入就導到登入頁、API 要金鑰、每個管理頁都打得開、在主持頁試聊（含跨站標頭）、主持連結只開放那一場、角色包和成品互通、停用金鑰、problem+json |
-| `SetupTests` | 精靈全流程（錯的連線字串、建表、管理員、AI 來源）；完成後匿名的人進不去 |
-| `BackendTests` | 三種 AI 來源：用假的 HTTP 伺服器和假的 Claude Code 腳本（Windows 上略過腳本測試）、錯誤碼對應、逾時 |
+| `ParityTests` | C# 組出的提示和成品**逐字相同**：6 個情境、75 份（角色發言、點名、目標判定、散會記憶、整理記憶、觀察報告、分析對話、整合角色；含旁觀、附圖與挑圖順序、耳語） |
+| `IsolationTests` | 每個角色看不到別人的私密內容；目標判定看不到私密內容；用戶端拿不到私密內容；收回；刪除 |
+| `FloorTests`、`SpectateTests`、`TypingTests` | 輪流發言、點名、自評、目標、長輪詢、多位真人；旁觀的 wrapUp 與接話；精簡思考；正在輸入 |
+| `MeetingTests` | 記憶草稿只有自己的內容、寫入格式與版本、整理記憶、版本上限與還原、觀察報告的隔離與保存 |
+| `ExportTests`、`SetupPageTests`、`ConversationTests` | 匯出、備份往返、匯入成品格式、另存、場次清單；場景設定頁；從對話紀錄建立 |
+| `ImageTests`、`InviteTests` | 附圖的可見範圍與洩漏、不接受圖片的來源、備份；參與者與觀察員看得到什麼、耳語、撤銷 |
+| `WebTests`、`SetupTests`、`BackendTests` | 管理頁、主持連結、精靈；三種 AI 來源（含 effort、附圖的送法） |
 
-- `TestFactory` 對每個測試類別建一個新的資料庫，結束後刪除；AI 換成 `FakeAi`，並關掉發言停頓（`Engine:Pacing=false`）。
-- 對照資料重新產生的方式：`node tests/parity/make-fixtures.js <claudeartifactrepo>/apps/multi-role-chat/index.html tests/RoleStage.Server.Tests/Fixtures/parity.json`。目前的資料由成品 v1.1.0-beta.38 產生。
+- `TestFactory` 對每個測試類別建一個新的資料庫，結束後刪除；AI 換成 `FakeAi`，並關掉發言停頓。
+- 對照資料：`node tests/parity/make-fixtures.js <成品的 index.html> tests/RoleStage.Server.Tests/Fixtures/parity.json`（成品 v1.1.0-beta.38）。
+- 前端 JS 沒有自動測試；改完用 `node --check` 檢查語法，再用 Playwright 實際點過（這一輪每個功能都點過）。
 
 ## 7. 我知道可能有問題、要特別看的地方
 
@@ -114,12 +117,11 @@ tests/parity/make-fixtures.js      用成品自己的函式產生提示對照資
 
 ## 8. 刻意還沒做（不要當成漏掉）
 
-- 圖片：資料的附圖、訊息附圖、送圖片給模型。
-- 旁觀模式（`wrapUp`）、耳語、觀察報告、記憶草稿：DESIGN 第 10 節的階段 4。
-- `thinkLite`：欄位留著，介面沒有開放，因為各家來源沒有一致的作法。
-- 角色版本紀錄：DESIGN 第 7 節列了 RoleVersions，還沒做。
 - ChatNow 轉接層：階段 2，等擁有者驗收後才開始。
-- 送出紀錄的保留期限設定：DESIGN 第 7 節有寫，還沒做，目前紀錄永久保留，刪除場次時一起刪。
+- 成品裡因為 claude.ai 平台才需要的部分：連線診斷、主持心跳、平台身分確認、受試大廳與指派、受試複本、舊紀錄搬到私人空間（見 `decisions.md`「受試模式改成邀請連結」）。
+- 側欄「選擇顯示誰的內心獨白」（成品 beta.8）：主持頁只有全部顯示或全部隱藏。
+- 送出紀錄的保留期限設定：目前紀錄永久保留，刪除場次時一起刪。
+- Claude Code 不送圖（命令列沒有穩定的送圖方式）。
 
 ## 9. 和成品不同、刻意的決定
 
@@ -127,6 +129,7 @@ tests/parity/make-fixtures.js      用成品自己的函式產生提示對照資
 - **點名時的提示用「輪到你發言了，請回應。」** 這是成品受試模式的寫法。原因是在 ChatNow 裡，主持人從主持頁點名，其他人看不到這個動作。
 - **收回訊息時，「誰看過」以送出紀錄的時間判斷**：收回前被送過提示的角色就算看過。
 - 輪流發言的「設定是否改過」以 `Stage.UpdatedAt` 判斷，對應成品的 `r.rev`。
+- 收回的訊息的附圖不送給角色（成品會送）；受試模式改成邀請連結。都寫在 `decisions.md`。
 
 ## 10. 驗收時給擁有者的說明
 

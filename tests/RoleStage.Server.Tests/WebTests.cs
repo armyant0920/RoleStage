@@ -84,7 +84,7 @@ public class WebTests(TestFactory f) : IClassFixture<TestFactory>
         var b = Browser();
         await Html.LoginAsync(b);
         var role = await f.AddRoleAsync("頁面測試角色");
-        foreach (var p in new[] { "/", "/roles", "/roles/edit", "/roles/edit/" + role.Id, "/stages", "/stages/setup", "/providers", "/providers/edit", "/clients", "/logs", "/account", "/openapi/v1.json" })
+        foreach (var p in new[] { "/", "/roles", "/roles/edit", "/roles/edit/" + role.Id, "/stages", "/stages/setup", "/roles/convert", "/providers", "/providers/edit", "/clients", "/logs", "/account", "/openapi/v1.json" })
         {
             var r = await b.GetAsync(p);
             Assert.True(r.StatusCode == HttpStatusCode.OK, p + " → " + (int)r.StatusCode);

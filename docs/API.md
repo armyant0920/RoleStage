@@ -92,6 +92,9 @@ GET  /api/stages/{id}/messages?after=N&wait=25   取得角色的發言（長輪�
 | POST | `/api/stages/{id}/messages` | 真人說話。新訊息回 **202**；同一個 `externalId` 重複送出回 **200**，只記一次。 |
 | GET | `/api/stages/{id}/messages?after=&wait=&limit=` | 公開訊息，由舊到新。 |
 | POST | `/api/stages/{id}/messages/{externalId}/retract` | 收回一則真人訊息（以用戶端的訊息編號指定）。回 204。 |
+| POST | `/api/stages/{id}/images` | 上傳附圖：`{ "data": "data:image/jpeg;base64,…" }`，回 201 與 `{ "id": 12 }`。JPEG、PNG、WebP、GIF，3 MB 以內，建議先縮到 1280 像素以內。 |
+| GET | `/api/stages/{id}/images/{imageId}` | 取得公開訊息的附圖。資料的附圖是私密內容，拿不到。 |
+| POST | `/api/stages/{id}/typing` | 真人正在輸入：角色先等一下再開口（4.5 秒內有效，持續輸入時每兩秒送一次）。回 204。 |
 
 ```json
 POST /api/stages/5/messages
@@ -99,6 +102,8 @@ POST /api/stages/5/messages
 ```
 
 - 第一次出現的真人會自動加入這場。
+- 附圖：先 `POST images` 上傳，把拿到的編號放進 `imageIds`（最多 8 張）；有附圖時 `text` 可以是空的。
+  角色只有在 AI 來源標示「模型看得懂圖片」時才會收到圖。
 - `externalId` 是用戶端那邊的訊息編號：Webhook 重送時不會重複，收回時用它指定。
 
 `GET messages` 的回應：
@@ -115,6 +120,7 @@ POST /api/stages/5/messages
 ```
 
 - `kind`：`Human`、`Role`、`Narration`（旁白）。只給主持人看的系統訊息不會出現。
+- `imageIds`：附圖編號，用 `GET images/{imageId}` 取得。
 - `last`：下次呼叫帶 `after=last`。
 - 收回的訊息 `retracted` 為 `true`、`text` 是空字串（原文不再對外提供）。
 
@@ -147,6 +153,30 @@ POST /api/stages/5/host-link
 | POST | `/host/as-human` | 以真人發言（試聊用），內容和用戶端的 `POST messages` 相同。 |
 | POST | `/host/messages/{seq}/retract` | 收回一則訊息（以 `seq` 指定）。 |
 | POST | `/host/control` | `{ "action": "…" }`：`pause`、`resume`、`nudge`（點名，帶 `roleId`）、`checkGoal`、`end`、`reopen`。 |
+| POST | `/host/typing` | 主持人正在輸入。 |
+| POST | `/host/images` | 上傳附圖（訊息或資料用），回 `{ "id": … }`。 |
+| GET | `/host/images/{imageId}` | 這一場的附圖（含資料的附圖）。 |
+| POST | `/host/memories/drafts` | 散會：請角色以第一人稱寫記憶草稿（`roleIds` 不傳就是全部）。每個角色一次 AI 呼叫。 |
+| POST | `/host/memories` | 把記憶寫進角色：`{ "items": [{ "roleId": 1, "text": "…" }] }`。寫入前自動存一版；超過 700 字的會請 AI 整理。 |
+| GET | `/host/reports` | 這場已存的觀察報告（每場最多 30 份）。 |
+| POST | `/host/reports` | 請角色寫觀察報告：`{ "roleIds": [1,2], "subject": "all", "focus": "…" }`。`subject`：`all`、`host`（唯一的真人）、`human:{externalId}`、`role:{id}`。 |
+| GET | `/host/reports/markdown?ids=` | 觀察報告的 Markdown 檔。 |
+| DELETE | `/host/reports/{reportId}` | 刪除一份報告。 |
+| GET | `/host/export/markdown?sys=&thoughts=&briefs=&docs=&reports=&retracted=` | 匯出對話（Markdown）。預設只有公開內容與觀察報告；其他是只有主持人看得到的內容。 |
+| GET | `/host/export/backup` | 這一場的完整備份（`multi-role-chat` v1，和成品互通，含角色庫與附圖）。 |
+| POST | `/host/clone` | 另存成新場次：`{ "name": "…" }`，帶設定不帶對話。 |
+| GET | `/host/invites` | 這一場的邀請連結。 |
+| POST | `/host/invites` | 產生邀請連結：`{ "kind": "Participant" }` 或 `{ "kind": "Observer", "roleId": 1 }`，可帶 `name`。回 `{ "invite": …, "url": "…" }`，連結只在這時候拿得到。 |
+| DELETE | `/host/invites/{inviteId}` | 撤銷邀請，立刻失效。 |
+
+## 邀請連結
+
+主持人產生的連結（`/join?t=…`）讓別人不用帳號就能加入一場：
+
+- **參與者**：填稱呼後以真人身分發言，只看得到公開對話；可以附圖、收回自己的訊息。
+- **觀察員**：代表一個角色，看得到他的設定、私下交代、看得到的資料與內心獨白；可以耳語（只影響下一次發言，或寫進私下交代之後都記得）。
+
+他們用的是 `/chat/{id}` 頁面與 `/api/stages/{id}/guest`（登入 Cookie，不在 `/openapi` 列出），伺服器只回傳那個人可以看到的內容。
 
 ## 其他
 
