@@ -1,0 +1,245 @@
+namespace RoleStage.Data.Entities;
+
+/// <summary>管理員帳號。</summary>
+public class AdminUser
+{
+    public int Id { get; set; }
+    public string UserName { get; set; } = "";
+    /// <summary>大寫的帳號，用來不分大小寫比對。</summary>
+    public string NormalizedUserName { get; set; } = "";
+    public string PasswordHash { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public DateTime? LastLoginAt { get; set; }
+}
+
+public enum AiProviderKind
+{
+    /// <summary>OpenAI 相容的 chat/completions（Ollama、vLLM、內部模型等）。</summary>
+    OpenAiCompatible = 0,
+    /// <summary>Anthropic Messages API。</summary>
+    Anthropic = 1,
+    /// <summary>以子行程呼叫這台電腦上已登入的 Claude Code。</summary>
+    ClaudeCode = 2,
+}
+
+/// <summary>AI 來源。</summary>
+public class AiProvider
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public AiProviderKind Kind { get; set; }
+    /// <summary>API 位址（OpenAI 相容、Anthropic）或執行檔路徑（Claude Code）。</summary>
+    public string? Endpoint { get; set; }
+    /// <summary>以 Data Protection 加密的金鑰。</summary>
+    public string? ProtectedApiKey { get; set; }
+    public string? ApiKeyHint { get; set; }
+    public string? ModelQuick { get; set; }
+    public string ModelDefault { get; set; } = "";
+    public string? ModelComplex { get; set; }
+    public int MaxConcurrency { get; set; } = 3;
+    public bool SupportsImages { get; set; }
+    /// <summary>每次呼叫的逾時秒數。</summary>
+    public int TimeoutSeconds { get; set; } = 180;
+    public bool IsDefault { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+/// <summary>呼叫 RoleStage API 的系統（例如 ChatNow）。</summary>
+public class ApiClient
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    /// <summary>金鑰的 SHA-256（十六進位）。金鑰本身只在建立時顯示一次。</summary>
+    public string KeyHash { get; set; } = "";
+    public string KeyHint { get; set; } = "";
+    /// <summary>可以讀寫主持人的私密內容（私下交代、資料、內心獨白、自評、送出紀錄）。ChatNow 不需要。</summary>
+    public bool HostAccess { get; set; }
+    public bool IsDisabled { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime? LastUsedAt { get; set; }
+}
+
+/// <summary>角色庫中的角色。</summary>
+public class Role
+{
+    public int Id { get; set; }
+    /// <summary>角色包中的 id，匯入匯出時用來對應同一個角色。</summary>
+    public string Key { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string NormalizedName { get; set; } = "";
+    public string Color { get; set; } = "#1673c9";
+    /// <summary>quick、default 或 complex。</summary>
+    public string Tier { get; set; } = "default";
+    /// <summary>別名，以換行分隔。</summary>
+    public string Aliases { get; set; } = "";
+    public string Persona { get; set; } = "";
+    public string Skills { get; set; } = "";
+    public string Memory { get; set; } = "";
+    public string Style { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+
+    public IEnumerable<string> AliasList()
+        => Aliases.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+}
+
+public enum StageStatus { Open = 0, Ended = 1 }
+
+/// <summary>一場對話（成品中的「聊天室」）。</summary>
+public class Stage
+{
+    public int Id { get; set; }
+    /// <summary>建立的用戶端；管理頁建立的是 null。</summary>
+    public int? ClientId { get; set; }
+    /// <summary>用戶端那邊的編號（例如 ChatNow 的對話編號），同一個用戶端內唯一。</summary>
+    public string? ExternalRef { get; set; }
+    public string Name { get; set; } = "";
+    public string Topic { get; set; } = "";
+    public StageStatus Status { get; set; }
+    public int MaxTurns { get; set; } = 8;
+    public int QuietSeconds { get; set; } = 4;
+    public bool ThoughtsOn { get; set; } = true;
+    public bool ThinkLite { get; set; }
+    public string Goal { get; set; } = "";
+    public bool GoalAuto { get; set; }
+    /// <summary>上次目標判定的結果（JSON）。</summary>
+    public string? GoalState { get; set; }
+    public string? RecapText { get; set; }
+    /// <summary>前情提要涵蓋到第幾則公開訊息（不含）。</summary>
+    public int RecapUpto { get; set; }
+    public int LimitMinutes { get; set; }
+    public DateTime? StartedAt { get; set; }
+    public int? AiProviderId { get; set; }
+    /// <summary>主持人在用戶端的編號（例如 ChatNow 使用者編號）。</summary>
+    public string? HostExternalId { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+
+    public List<StageRole> Roles { get; set; } = [];
+    public List<StageHuman> Humans { get; set; } = [];
+    public List<StageDocument> Documents { get; set; } = [];
+}
+
+public class StageRole
+{
+    public int Id { get; set; }
+    public int StageId { get; set; }
+    public int RoleId { get; set; }
+    public Role Role { get; set; } = null!;
+    /// <summary>私下交代，只有這個角色看得到。</summary>
+    public string Brief { get; set; } = "";
+    public bool Muted { get; set; }
+    public int Position { get; set; }
+    public DateTime JoinedAt { get; set; }
+}
+
+public class StageHuman
+{
+    public int Id { get; set; }
+    public int StageId { get; set; }
+    /// <summary>用戶端那邊的使用者編號。</summary>
+    public string ExternalId { get; set; } = "";
+    public string Name { get; set; } = "";
+    /// <summary>他在這個場景中的身分（所有角色都看得到）。</summary>
+    public string Identity { get; set; } = "";
+    /// <summary>還在場（例如還是群組成員）。</summary>
+    public bool Present { get; set; } = true;
+    public DateTime CreatedAt { get; set; }
+}
+
+public class StageDocument
+{
+    public int Id { get; set; }
+    public int StageId { get; set; }
+    public string Title { get; set; } = "";
+    public string Text { get; set; } = "";
+    /// <summary>所有角色都看得到。false 時只有 <see cref="VisibleRoleIds"/> 的角色看得到。</summary>
+    public bool VisibleToAll { get; set; } = true;
+    /// <summary>看得到的角色編號，以逗號分隔。</summary>
+    public string VisibleRoleIds { get; set; } = "";
+    public int Position { get; set; }
+
+    public IEnumerable<int> VisibleRoleIdList()
+        => VisibleRoleIds.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => int.TryParse(x, out var v) ? v : 0).Where(x => x > 0);
+}
+
+public enum MessageKind
+{
+    Human = 0,
+    Role = 1,
+    /// <summary>旁白：公開，不屬於任何人。</summary>
+    Narration = 2,
+    /// <summary>系統訊息。HostOnly 時只有主持人看得到。</summary>
+    System = 3,
+}
+
+public class StageMessage
+{
+    public long Id { get; set; }
+    public int StageId { get; set; }
+    /// <summary>這場中的順序（從 1 開始）。</summary>
+    public int Seq { get; set; }
+    public MessageKind Kind { get; set; }
+    public int? HumanId { get; set; }
+    public int? RoleId { get; set; }
+    /// <summary>發言時的名稱。</summary>
+    public string SpeakerName { get; set; } = "";
+    public string Text { get; set; } = "";
+    public bool HostOnly { get; set; }
+    /// <summary>主持人代替角色發言（只有主持人知道）。</summary>
+    public bool Puppet { get; set; }
+    /// <summary>用戶端那邊的訊息編號，用來去重與收回。</summary>
+    public string? ExternalId { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime? RetractedAt { get; set; }
+    /// <summary>收回前已經被問過的角色編號（逗號分隔）：他們記得原文。</summary>
+    public string? RetractSeenBy { get; set; }
+    public Guid? RoundId { get; set; }
+}
+
+public class Thought
+{
+    public long Id { get; set; }
+    public int StageId { get; set; }
+    public int RoleId { get; set; }
+    public string Text { get; set; } = "";
+    public long? AfterMessageId { get; set; }
+    public Guid? RoundId { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+public class SelfCheck
+{
+    public long Id { get; set; }
+    public int StageId { get; set; }
+    public int RoleId { get; set; }
+    public int Progress { get; set; }
+    public string View { get; set; } = "";
+    public string Need { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+}
+
+public enum PromptPurpose { Role = 0, Judge = 1, Recap = 2, Test = 3 }
+
+/// <summary>送出紀錄：每次呼叫 AI 的完整提示與原始回覆。</summary>
+public class PromptLog
+{
+    public long Id { get; set; }
+    public int? StageId { get; set; }
+    public int? RoleId { get; set; }
+    public PromptPurpose Purpose { get; set; }
+    public Guid? RoundId { get; set; }
+    public string Prompt { get; set; } = "";
+    public string? Response { get; set; }
+    /// <summary>洩漏檢查找到的項目，以換行分隔；空字串表示沒有。</summary>
+    public string Leaks { get; set; } = "";
+    public string? Error { get; set; }
+    public int? ProviderId { get; set; }
+    public string? Model { get; set; }
+    public int? InputTokens { get; set; }
+    public int? OutputTokens { get; set; }
+    public int DurationMs { get; set; }
+    /// <summary>角色回覆的摘要：意願、是否發言。</summary>
+    public string? Summary { get; set; }
+    public DateTime CreatedAt { get; set; }
+}

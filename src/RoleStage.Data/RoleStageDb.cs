@@ -1,0 +1,117 @@
+using Microsoft.EntityFrameworkCore;
+using RoleStage.Data.Entities;
+
+namespace RoleStage.Data;
+
+public class RoleStageDb(DbContextOptions<RoleStageDb> options) : DbContext(options)
+{
+    public DbSet<AdminUser> AdminUsers => Set<AdminUser>();
+    public DbSet<AiProvider> AiProviders => Set<AiProvider>();
+    public DbSet<ApiClient> ApiClients => Set<ApiClient>();
+    public DbSet<Role> Roles => Set<Role>();
+    public DbSet<Stage> Stages => Set<Stage>();
+    public DbSet<StageRole> StageRoles => Set<StageRole>();
+    public DbSet<StageHuman> StageHumans => Set<StageHuman>();
+    public DbSet<StageDocument> StageDocuments => Set<StageDocument>();
+    public DbSet<StageMessage> StageMessages => Set<StageMessage>();
+    public DbSet<Thought> Thoughts => Set<Thought>();
+    public DbSet<SelfCheck> SelfChecks => Set<SelfCheck>();
+    public DbSet<PromptLog> PromptLogs => Set<PromptLog>();
+
+    protected override void OnModelCreating(ModelBuilder b)
+    {
+        b.Entity<AdminUser>(e =>
+        {
+            e.Property(x => x.UserName).HasMaxLength(64);
+            e.Property(x => x.NormalizedUserName).HasMaxLength(64);
+            e.HasIndex(x => x.NormalizedUserName).IsUnique();
+            e.Property(x => x.PasswordHash).HasMaxLength(200);
+        });
+        b.Entity<AiProvider>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(64);
+            e.Property(x => x.Endpoint).HasMaxLength(500);
+            e.Property(x => x.ProtectedApiKey).HasMaxLength(2000);
+            e.Property(x => x.ApiKeyHint).HasMaxLength(16);
+            e.Property(x => x.ModelQuick).HasMaxLength(200);
+            e.Property(x => x.ModelDefault).HasMaxLength(200);
+            e.Property(x => x.ModelComplex).HasMaxLength(200);
+        });
+        b.Entity<ApiClient>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(64);
+            e.Property(x => x.KeyHash).HasMaxLength(64);
+            e.HasIndex(x => x.KeyHash).IsUnique();
+            e.Property(x => x.KeyHint).HasMaxLength(16);
+        });
+        b.Entity<Role>(e =>
+        {
+            e.Property(x => x.Key).HasMaxLength(64);
+            e.HasIndex(x => x.Key).IsUnique();
+            e.Property(x => x.Name).HasMaxLength(40);
+            e.Property(x => x.NormalizedName).HasMaxLength(40);
+            e.HasIndex(x => x.NormalizedName);
+            e.Property(x => x.Color).HasMaxLength(16);
+            e.Property(x => x.Tier).HasMaxLength(16);
+            e.Property(x => x.Aliases).HasMaxLength(500);
+        });
+        b.Entity<Stage>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.ExternalRef).HasMaxLength(100);
+            e.Property(x => x.HostExternalId).HasMaxLength(100);
+            e.HasIndex(x => new { x.ClientId, x.ExternalRef }).IsUnique().HasFilter(null);
+            e.HasMany(x => x.Roles).WithOne().HasForeignKey(x => x.StageId).OnDelete(DeleteBehavior.Cascade);
+            e.HasMany(x => x.Humans).WithOne().HasForeignKey(x => x.StageId).OnDelete(DeleteBehavior.Cascade);
+            e.HasMany(x => x.Documents).WithOne().HasForeignKey(x => x.StageId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<ApiClient>().WithMany().HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<AiProvider>().WithMany().HasForeignKey(x => x.AiProviderId).OnDelete(DeleteBehavior.SetNull);
+        });
+        b.Entity<StageRole>(e =>
+        {
+            e.HasIndex(x => new { x.StageId, x.RoleId }).IsUnique();
+            e.HasOne(x => x.Role).WithMany().HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<StageHuman>(e =>
+        {
+            e.Property(x => x.ExternalId).HasMaxLength(100);
+            e.Property(x => x.Name).HasMaxLength(64);
+            e.Property(x => x.Identity).HasMaxLength(300);
+            e.HasIndex(x => new { x.StageId, x.ExternalId }).IsUnique();
+        });
+        b.Entity<StageDocument>(e =>
+        {
+            e.Property(x => x.Title).HasMaxLength(60);
+            e.Property(x => x.VisibleRoleIds).HasMaxLength(500);
+        });
+        b.Entity<StageMessage>(e =>
+        {
+            e.HasIndex(x => new { x.StageId, x.Seq }).IsUnique();
+            e.Property(x => x.SpeakerName).HasMaxLength(64);
+            e.Property(x => x.ExternalId).HasMaxLength(100);
+            e.HasIndex(x => new { x.StageId, x.ExternalId });
+            e.Property(x => x.RetractSeenBy).HasMaxLength(500);
+            e.HasOne<Stage>().WithMany().HasForeignKey(x => x.StageId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<Thought>(e =>
+        {
+            e.HasIndex(x => new { x.StageId, x.RoleId });
+            e.HasOne<Stage>().WithMany().HasForeignKey(x => x.StageId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<SelfCheck>(e =>
+        {
+            e.HasIndex(x => new { x.StageId, x.RoleId });
+            e.Property(x => x.View).HasMaxLength(300);
+            e.Property(x => x.Need).HasMaxLength(200);
+            e.HasOne<Stage>().WithMany().HasForeignKey(x => x.StageId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<PromptLog>(e =>
+        {
+            e.HasIndex(x => new { x.StageId, x.Id });
+            e.HasIndex(x => x.CreatedAt);
+            e.Property(x => x.Model).HasMaxLength(200);
+            e.Property(x => x.Summary).HasMaxLength(200);
+            e.HasOne<Stage>().WithMany().HasForeignKey(x => x.StageId).OnDelete(DeleteBehavior.Cascade);
+        });
+    }
+}

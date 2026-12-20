@@ -1,0 +1,45 @@
+@model RoleStage.Server.Pages.Providers.ProviderForm
+@using RoleStage.Server.Pages.Providers
+@{
+    var keyHint = ViewData["KeyHint"] as string;
+}
+<label for="pf-kind">類型</label>
+<select id="pf-kind" name="Form.Kind" onchange="rsKind(this.value)">
+    @foreach (var k in Enum.GetValues<AiProviderKind>())
+    {
+        <option value="@k" selected="@(Model.Kind == k)">@ProviderForm.KindName(k)</option>
+    }
+</select>
+<label for="pf-name">名稱</label>
+<input id="pf-name" type="text" name="Form.Name" value="@Model.Name" placeholder="例如：公司 Qwen、Ollama、Claude" />
+<div id="pf-endpoint-box">
+    <label for="pf-endpoint"><span id="pf-endpoint-label">API 位址</span></label>
+    <input id="pf-endpoint" type="text" name="Form.Endpoint" value="@Model.Endpoint" />
+    <div class="small muted" id="pf-endpoint-hint"></div>
+</div>
+<div id="pf-key-box">
+    <label for="pf-key">API 金鑰</label>
+    <input id="pf-key" type="password" name="Form.ApiKey" autocomplete="off" placeholder="@(keyHint != null ? "已設定（" + keyHint + "），留空表示不變更" : "沒有就留空")" />
+    @if (keyHint != null) { <label class="chk"><input type="checkbox" name="Form.ClearKey" value="true" />清除已設定的金鑰</label> }
+</div>
+<div class="row">
+    <div><label for="pf-m">模型（一般）</label><input id="pf-m" type="text" name="Form.ModelDefault" value="@Model.ModelDefault" /></div>
+    <div><label for="pf-mq">模型（快速，選填）</label><input id="pf-mq" type="text" name="Form.ModelQuick" value="@Model.ModelQuick" /></div>
+    <div><label for="pf-mc">模型（深思，選填）</label><input id="pf-mc" type="text" name="Form.ModelComplex" value="@Model.ModelComplex" /></div>
+</div>
+<div class="small muted">角色可以設定用「快速」「一般」或「深思」；沒填的等級用一般的模型。前情提要用快速，目標判定用一般。</div>
+<div class="row">
+    <div><label for="pf-cc">同時呼叫上限</label><input id="pf-cc" type="number" min="1" max="32" name="Form.MaxConcurrency" value="@Model.MaxConcurrency" /></div>
+    <div><label for="pf-to">逾時（秒）</label><input id="pf-to" type="number" min="10" max="1800" name="Form.TimeoutSeconds" value="@Model.TimeoutSeconds" /></div>
+</div>
+<label class="chk"><input type="checkbox" name="Form.IsDefault" value="true" checked="@Model.IsDefault" />設為預設的 AI 來源（場次沒有指定時用這個）</label>
+<script>
+function rsKind(k){
+  const e=document.getElementById('pf-endpoint'),l=document.getElementById('pf-endpoint-label'),h=document.getElementById('pf-endpoint-hint'),
+        kb=document.getElementById('pf-key-box'),m=document.getElementById('pf-m');
+  if(k==='OpenAiCompatible'){l.textContent='API 位址';e.placeholder='http://localhost:11434/v1';h.textContent='Ollama 是 http://主機:11434/v1；vLLM、LM Studio 等填到 /v1 為止。';kb.style.display='';m.placeholder='例如 qwen2.5:14b';}
+  else if(k==='Anthropic'){l.textContent='API 位址（選填）';e.placeholder='https://api.anthropic.com';h.textContent='一般不用填；經過公司代理時才填。';kb.style.display='';m.placeholder='例如 claude-sonnet-5-5';}
+  else{l.textContent='Claude Code 執行檔';e.placeholder='claude';h.textContent='留空就用 PATH 裡的 claude。這台電腦要先安裝 Claude Code 並登入。';kb.style.display='none';m.placeholder='留空用 Claude Code 的預設模型';}
+}
+rsKind(document.getElementById('pf-kind').value);
+</script>

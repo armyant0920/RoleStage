@@ -1,0 +1,15 @@
+@page "/login"
+@model LoginModel
+@{ ViewData["Title"] = "登入"; }
+<div class="wizard">
+    <div class="card">
+        <h1>登入 RoleStage</h1>
+        @if (Model.Error != null) { <div class="alert err">@Model.Error</div> }
+        <form method="post">
+            <label for="u">帳號</label><input id="u" type="text" name="UserName" value="@Model.UserName" autocomplete="username" autofocus />
+            <label for="p">密碼</label><input id="p" type="password" name="Password" autocomplete="current-password" />
+            <input type="hidden" name="ReturnUrl" value="@Model.ReturnUrl" />
+            <div class="actions"><button class="primary">登入</button></div>
+        </form>
+    </div>
+</div>

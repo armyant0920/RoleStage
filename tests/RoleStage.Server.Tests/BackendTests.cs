@@ -1,0 +1,179 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
+using RoleStage.Data.Entities;
+using RoleStage.Server.Ai;
+using RoleStage.Server.Infrastructure;
+
+namespace RoleStage.Server.Tests;
+
+/// <summary>三種 AI 來源，對假的伺服器與假的 Claude Code 測試。</summary>
+public class BackendTests : IDisposable
+{
+    private readonly HttpListener _http = new();
+    private readonly string _url;
+    public List<(string Path, Dictionary<string, string> Headers, string Body)> Requests { get; } = [];
+    public Func<string, (int Status, string Body)> Reply { get; set; } = _ => (200, "{}");
+    private readonly ServiceProvider _sp;
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "rs-cli-" + Guid.NewGuid().ToString("N")[..8]);
+
+    public BackendTests()
+    {
+        var l = new TcpListener(IPAddress.Loopback, 0);
+        l.Start();
+        var port = ((IPEndPoint)l.LocalEndpoint).Port;
+        l.Stop();
+        _url = $"http://127.0.0.1:{port}/";
+        _http.Prefixes.Add(_url);
+        _http.Start();
+        _ = Task.Run(Serve);
+        Directory.CreateDirectory(_dir);
+        var services = new ServiceCollection();
+        services.AddHttpClient("ai");
+        services.AddDataProtection().UseEphemeralDataProtectionProvider();
+        services.AddSingleton<Secrets>();
+        services.AddSingleton<IWebHostEnvironment>(new Env { ContentRootPath = _dir });
+        services.AddSingleton<IAiBackend, OpenAiCompatibleBackend>();
+        services.AddSingleton<IAiBackend, AnthropicBackend>();
+        services.AddSingleton<IAiBackend, ClaudeCodeBackend>();
+        services.AddSingleton<AiService>();
+        _sp = services.BuildServiceProvider();
+    }
+
+    private sealed class Env : IWebHostEnvironment
+    {
+        public string WebRootPath { get; set; } = "";
+        public IFileProvider WebRootFileProvider { get; set; } = new NullFileProvider();
+        public string ApplicationName { get; set; } = "test";
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+        public string ContentRootPath { get; set; } = "";
+        public string EnvironmentName { get; set; } = "Testing";
+    }
+
+    private async Task Serve()
+    {
+        while (_http.IsListening)
+        {
+            HttpListenerContext ctx;
+            try { ctx = await _http.GetContextAsync(); }
+            catch (Exception) { return; }
+            using var r = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
+            var body = await r.ReadToEndAsync();
+            var headers = ctx.Request.Headers.AllKeys.Where(k => k != null).ToDictionary(k => k!.ToLowerInvariant(), k => ctx.Request.Headers[k]!);
+            lock (Requests) Requests.Add((ctx.Request.Url!.AbsolutePath, headers, body));
+            var (status, resp) = Reply(ctx.Request.Url!.AbsolutePath);
+            ctx.Response.StatusCode = status;
+            var bytes = Encoding.UTF8.GetBytes(resp);
+            ctx.Response.ContentType = "application/json";
+            await ctx.Response.OutputStream.WriteAsync(bytes);
+            ctx.Response.Close();
+        }
+    }
+
+    public void Dispose()
+    {
+        _http.Stop();
+        _sp.Dispose();
+        try { Directory.Delete(_dir, true); } catch (IOException) { }
+        GC.SuppressFinalize(this);
+    }
+
+    private AiService Ai => _sp.GetRequiredService<AiService>();
+    private string Protect(string k) => _sp.GetRequiredService<Secrets>().Protect(k);
+
+    [Fact]
+    public async Task OpenAI相容_送出模型與金鑰_去掉思考段落()
+    {
+        Reply = _ => (200, """{"choices":[{"message":{"content":"<think>先想一想……</think>\n{\"urgency\":3}"}}],"usage":{"prompt_tokens":12,"completion_tokens":4}}""");
+        var p = new AiProvider { Id = 1, Kind = AiProviderKind.OpenAiCompatible, Endpoint = _url + "v1", ModelDefault = "qwen-big", ModelQuick = "qwen-small", ProtectedApiKey = Protect("sk-test"), MaxConcurrency = 2, TimeoutSeconds = 30 };
+        var r = await Ai.CompleteWithAsync(p, new AiRequest("你好", "quick"), default);
+        Assert.Equal("{\"urgency\":3}", r.Text);
+        Assert.Equal("qwen-small", r.Model);
+        Assert.Equal(12, r.InputTokens);
+        var req = Requests.Last();
+        Assert.Equal("/v1/chat/completions", req.Path);
+        Assert.Equal("Bearer sk-test", req.Headers["authorization"]);
+        var body = JsonNode.Parse(req.Body)!;
+        Assert.Equal("qwen-small", body["model"]!.GetValue<string>());
+        Assert.Equal("你好", body["messages"]![0]!["content"]!.GetValue<string>());
+        // 一般等級
+        await Ai.CompleteWithAsync(p, new AiRequest("x"), default);
+        Assert.Equal("qwen-big", JsonNode.Parse(Requests.Last().Body)!["model"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task OpenAI相容_錯誤碼對應()
+    {
+        var p = new AiProvider { Id = 2, Kind = AiProviderKind.OpenAiCompatible, Endpoint = _url + "v1", ModelDefault = "m", TimeoutSeconds = 30 };
+        Reply = _ => (429, "{\"error\":\"slow down\"}");
+        Assert.Equal("rate_limited", (await Assert.ThrowsAsync<AiException>(() => Ai.CompleteWithAsync(p, new AiRequest("x"), default))).Code);
+        Reply = _ => (404, "{\"error\":\"model not found\"}");
+        var e = await Assert.ThrowsAsync<AiException>(() => Ai.CompleteWithAsync(p, new AiRequest("x"), default));
+        Assert.Contains("模型", e.Message);
+        var down = new AiProvider { Id = 3, Kind = AiProviderKind.OpenAiCompatible, Endpoint = "http://127.0.0.1:9/v1", ModelDefault = "m", TimeoutSeconds = 10 };
+        Assert.Equal("unavailable", (await Assert.ThrowsAsync<AiException>(() => Ai.CompleteWithAsync(down, new AiRequest("x"), default))).Code);
+        var (ok, msg) = await Ai.TestAsync(down, default);
+        Assert.False(ok);
+        Assert.Contains("連不上", msg);
+    }
+
+    [Fact]
+    public async Task Anthropic_標頭與回覆()
+    {
+        Reply = _ => (200, """{"content":[{"type":"text","text":"OK"}],"usage":{"input_tokens":20,"output_tokens":1}}""");
+        var p = new AiProvider { Id = 4, Kind = AiProviderKind.Anthropic, Endpoint = _url.TrimEnd('/'), ModelDefault = "claude-x", ProtectedApiKey = Protect("ak-1"), TimeoutSeconds = 30 };
+        var (ok, msg) = await Ai.TestAsync(p, default);
+        Assert.True(ok, msg);
+        var req = Requests.Last();
+        Assert.Equal("/v1/messages", req.Path);
+        Assert.Equal("ak-1", req.Headers["x-api-key"]);
+        Assert.Equal("2023-06-01", req.Headers["anthropic-version"]);
+        Assert.Equal("claude-x", JsonNode.Parse(req.Body)!["model"]!.GetValue<string>());
+        var noKey = new AiProvider { Id = 5, Kind = AiProviderKind.Anthropic, ModelDefault = "m", TimeoutSeconds = 30 };
+        Assert.Contains("金鑰", (await Assert.ThrowsAsync<AiException>(() => Ai.CompleteWithAsync(noKey, new AiRequest("x"), default))).Message);
+    }
+
+    [Fact]
+    public async Task ClaudeCode_提示走標準輸入_關掉工具()
+    {
+        if (OperatingSystem.IsWindows()) return; // 假的 claude 是 shell 腳本
+        var script = Path.Combine(_dir, "fake-claude");
+        var log = Path.Combine(_dir, "args.txt");
+        await File.WriteAllTextAsync(script, "#!/bin/sh\nfor a in \"$@\"; do printf '[%s]' \"$a\"; done > '" + log + "'\npwd >> '" + log + "'\nIN=$(cat)\nprintf '{\"type\":\"result\",\"is_error\":false,\"result\":\"收到 %s 字\",\"usage\":{\"input_tokens\":7,\"output_tokens\":2}}' \"${#IN}\"\n");
+        File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var p = new AiProvider { Id = 6, Kind = AiProviderKind.ClaudeCode, Endpoint = script, ModelDefault = "sonnet", TimeoutSeconds = 30 };
+        var r = await Ai.CompleteWithAsync(p, new AiRequest("一二三四五"), default);
+        Assert.StartsWith("收到", r.Text);
+        Assert.Equal(7, r.InputTokens);
+        var args = await File.ReadAllTextAsync(log);
+        Assert.Contains("[-p][--output-format][json][--tools][][--system-prompt][" + ClaudeCodeBackend.SystemPrompt + "][--model][sonnet]", args);
+        Assert.Contains(Path.Combine(_dir, "data", "cli-sandbox"), args);
+
+        // 錯誤回報
+        await File.WriteAllTextAsync(script, "#!/bin/sh\ncat > /dev/null\necho '{\"is_error\":true,\"result\":\"Usage limit reached\"}'\n");
+        Assert.Equal("rate_limited", (await Assert.ThrowsAsync<AiException>(() => Ai.CompleteWithAsync(p, new AiRequest("x"), default))).Code);
+        // 找不到執行檔
+        var missing = new AiProvider { Id = 7, Kind = AiProviderKind.ClaudeCode, Endpoint = Path.Combine(_dir, "nope"), TimeoutSeconds = 30 };
+        Assert.Equal("unavailable", (await Assert.ThrowsAsync<AiException>(() => Ai.CompleteWithAsync(missing, new AiRequest("x"), default))).Code);
+    }
+
+    [Fact]
+    public async Task 逾時()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var script = Path.Combine(_dir, "slow-claude");
+        await File.WriteAllTextAsync(script, "#!/bin/sh\ncat > /dev/null\nsleep 30\n");
+        File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var p = new AiProvider { Id = 8, Kind = AiProviderKind.ClaudeCode, Endpoint = script, TimeoutSeconds = 10 };
+        var t0 = DateTime.UtcNow;
+        var e = await Assert.ThrowsAsync<AiException>(() => Ai.CompleteWithAsync(p, new AiRequest("x"), default));
+        Assert.Equal("timeout", e.Code);
+        Assert.True((DateTime.UtcNow - t0).TotalSeconds < 20);
+    }
+}

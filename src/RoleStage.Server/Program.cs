@@ -1,0 +1,134 @@
+using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Configuration.Json;
+using Microsoft.OpenApi;
+using RoleStage.Data;
+using RoleStage.Server.Ai;
+using RoleStage.Server.Auth;
+using RoleStage.Server.Engine;
+using RoleStage.Server.Infrastructure;
+using RoleStage.Server.Stages;
+
+var builder = WebApplication.CreateBuilder(args);
+// 精靈寫入的本機設定（資料庫連線字串），不進版本控制。放在 appsettings.*.json 之後、環境變數之前，
+// 所以環境變數與命令列參數仍可以覆蓋它。
+{
+    var sources = builder.Configuration.Sources;
+    var at = sources.ToList().FindLastIndex(x => x is JsonConfigurationSource j && j.Path?.StartsWith("appsettings", StringComparison.OrdinalIgnoreCase) == true);
+    sources.Insert(at + 1, new JsonConfigurationSource { Path = DatabaseConfig.LocalFileName, Optional = true, ReloadOnChange = false });
+}
+
+var dataDir = Path.Combine(builder.Environment.ContentRootPath, "data");
+builder.Services.AddDataProtection()
+    .SetApplicationName("RoleStage")
+    .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(dataDir, "keys")));
+
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<DatabaseConfig>();
+builder.Services.AddSingleton<SetupState>();
+builder.Services.AddDbContext<RoleStageDb>((sp, o) => sp.GetRequiredService<DatabaseConfig>().Configure(o));
+builder.Services.AddSingleton<Secrets>();
+builder.Services.AddSingleton<HostLinks>();
+builder.Services.AddHttpClient("ai");
+builder.Services.AddSingleton<IAiBackend, OpenAiCompatibleBackend>();
+builder.Services.AddSingleton<IAiBackend, AnthropicBackend>();
+builder.Services.AddSingleton<IAiBackend, ClaudeCodeBackend>();
+builder.Services.AddSingleton<AiService>();
+builder.Services.AddSingleton(builder.Configuration.GetSection("Engine").Get<EngineOptions>() ?? new EngineOptions());
+builder.Services.AddSingleton<StageStore>();
+builder.Services.AddSingleton<StageEngine>();
+builder.Services.AddHostedService<EngineHostedService>();
+builder.Services.AddScoped<StageService>();
+builder.Services.AddScoped<RoleLibrary>();
+
+builder.Services.AddAuthentication(AuthNames.Cookie)
+    .AddCookie(AuthNames.Cookie, o =>
+    {
+        o.LoginPath = "/login";
+        o.Cookie.Name = "rolestage";
+        o.Cookie.HttpOnly = true;
+        o.Cookie.SameSite = SameSiteMode.Lax;
+        o.ExpireTimeSpan = TimeSpan.FromHours(12);
+        o.SlidingExpiration = true;
+        o.Events.OnRedirectToLogin = ctx =>
+        {
+            if (ctx.Request.Path.StartsWithSegments("/api")) return ApiProblem.WriteAsync(ctx.HttpContext, 401, "unauthorized", "需要登入");
+            ctx.Response.Redirect(ctx.RedirectUri);
+            return Task.CompletedTask;
+        };
+        o.Events.OnRedirectToAccessDenied = ctx =>
+        {
+            if (ctx.Request.Path.StartsWithSegments("/api")) return ApiProblem.WriteAsync(ctx.HttpContext, 403, "forbidden", "沒有權限");
+            ctx.Response.Redirect("/login");
+            return Task.CompletedTask;
+        };
+    })
+    .AddScheme<AuthenticationSchemeOptions, ApiKeyHandler>(AuthNames.ApiKey, null);
+builder.Services.AddAuthorization(o =>
+{
+    o.AddPolicy(AuthNames.AdminPolicy, p => p.AddAuthenticationSchemes(AuthNames.Cookie).RequireRole(AuthNames.AdminRole));
+    o.AddPolicy(AuthNames.ClientPolicy, p => p.AddAuthenticationSchemes(AuthNames.ApiKey).RequireClaim(AuthNames.ClientIdClaim));
+});
+
+builder.Services.AddRazorPages(o =>
+{
+    o.Conventions.AuthorizeFolder("/", AuthNames.AdminPolicy);
+    o.Conventions.AllowAnonymousToPage("/Setup");
+    o.Conventions.AllowAnonymousToPage("/Login");
+    o.Conventions.AllowAnonymousToPage("/HostEnter");
+    o.Conventions.AllowAnonymousToPage("/Error");
+    // 主持頁：管理員或持主持連結的人，頁面自己檢查
+    o.Conventions.AllowAnonymousToPage("/Host");
+    o.Conventions.AllowAnonymousToPage("/Logs/Detail");
+});
+builder.Services.AddControllers().AddJsonOptions(o =>
+{
+    o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+    o.JsonSerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull;
+});
+builder.Services.Configure<Microsoft.AspNetCore.Mvc.ApiBehaviorOptions>(o =>
+{
+    o.InvalidModelStateResponseFactory = ctx =>
+    {
+        var errors = ctx.ModelState.Where(x => x.Value?.Errors.Count > 0)
+            .ToDictionary(x => x.Key, x => x.Value!.Errors.Select(e => e.ErrorMessage).ToArray());
+        var p = new Microsoft.AspNetCore.Mvc.ValidationProblemDetails(errors) { Status = 400, Title = "輸入資料不正確" };
+        p.Extensions["code"] = "validation_failed";
+        return new Microsoft.AspNetCore.Mvc.BadRequestObjectResult(p) { ContentTypes = { "application/problem+json" } };
+    };
+});
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen(o =>
+{
+    o.SwaggerDoc("v1", new OpenApiInfo { Title = "RoleStage API", Version = "v1", Description = "多角色對話伺服器。以 Authorization: Bearer rsk_… 呼叫。" });
+    var xml = Path.Combine(AppContext.BaseDirectory, "RoleStage.Server.xml");
+    if (File.Exists(xml)) o.IncludeXmlComments(xml);
+    o.AddSecurityDefinition("bearer", new OpenApiSecurityScheme { Type = SecuritySchemeType.Http, Scheme = "bearer", Description = "用戶端金鑰 rsk_…" });
+    o.AddSecurityRequirement(document => new OpenApiSecurityRequirement
+    {
+        [new OpenApiSecuritySchemeReference("bearer", document)] = [],
+    });
+});
+
+var app = builder.Build();
+
+if (!app.Environment.IsDevelopment()) app.UseExceptionHandler("/Error");
+app.UseStaticFiles();
+app.UseMiddleware<SetupGateMiddleware>();
+app.UseSwagger(o => o.RouteTemplate = "openapi/{documentName}.json");
+app.UseSwaggerUI(o =>
+{
+    o.RoutePrefix = "openapi";
+    o.SwaggerEndpoint("v1.json", "RoleStage API v1");
+});
+app.UseRouting();
+app.UseAuthentication();
+app.UseAuthorization();
+app.MapGet("/health", (DatabaseConfig db) => Results.Json(new { status = db.IsReady ? "ok" : db.IsConfigured ? "database_unavailable" : "setup_required" }));
+app.MapRazorPages();
+app.MapControllers();
+app.Run();
+
+public partial class Program;

@@ -1,0 +1,42 @@
+@page "/clients"
+@model RoleStage.Server.Pages.Clients.IndexModel
+@{ ViewData["Title"] = "用戶端"; }
+<h1>用戶端</h1>
+<p class="muted">呼叫 RoleStage API 的系統（例如 ChatNow）。每個用戶端一把金鑰，以 <code>Authorization: Bearer rsk_…</code> 呼叫；用戶端只看得到自己建立的場次。</p>
+@if (Model.NewKey != null)
+{
+    <div class="alert info">
+        <div><b>@Model.NewKeyFor</b> 的金鑰（只顯示這一次，請立即保存）：</div>
+        <div class="secret" style="margin-top:6px">@Model.NewKey</div>
+    </div>
+}
+<table>
+    <tr><th>名稱</th><th>金鑰</th><th>主持權限</th><th>狀態</th><th>最後使用（UTC）</th><th></th></tr>
+    @foreach (var c in Model.List)
+    {
+        <tr>
+            <td>@c.Name</td>
+            <td class="small">rsk_@c.KeyHint</td>
+            <td>@if (c.HostAccess) { <span class="pill busy">可讀寫私密內容</span> } else { <span class="pill">只有公開內容</span> }</td>
+            <td>@if (c.IsDisabled) { <span class="pill off">停用</span> } else { <span class="pill on">啟用</span> }</td>
+            <td class="small">@c.LastUsedAt?.ToString("yyyy-MM-dd HH:mm")</td>
+            <td>
+                <form method="post" style="display:flex;gap:4px;flex-wrap:wrap">
+                    <input type="hidden" name="Id" value="@c.Id" />
+                    <button class="sm" name="Do" value="toggle">@(c.IsDisabled ? "啟用" : "停用")</button>
+                    <button class="sm" name="Do" value="host">@(c.HostAccess ? "取消主持權限" : "給主持權限")</button>
+                    <button class="sm" name="Do" value="rekey" onclick="return confirm('產生新金鑰？舊的金鑰會立即失效。')">重新產生金鑰</button>
+                    <button class="sm danger" name="Do" value="delete" onclick="return confirm('刪除這個用戶端？它建立的場次會保留，但不再屬於任何用戶端。')">刪除</button>
+                </form>
+            </td>
+        </tr>
+    }
+    @if (Model.List.Count == 0) { <tr><td colspan="6" class="muted">還沒有用戶端。</td></tr> }
+</table>
+<h2>新增用戶端</h2>
+<form method="post" asp-page-handler="create" class="card" style="max-width:560px">
+    <label>名稱</label><input type="text" name="Name" placeholder="例如：ChatNow" />
+    <label class="chk"><input type="checkbox" name="HostAccess" value="true" />給主持權限（可以透過 API 讀寫私下交代、資料、內心獨白、自評）</label>
+    <div class="small muted">ChatNow 不需要主持權限：主持人用 RoleStage 的主持頁，私密內容不經過 ChatNow。</div>
+    <div class="actions"><button class="primary">建立並產生金鑰</button></div>
+</form>

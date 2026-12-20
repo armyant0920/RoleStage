@@ -1,0 +1,25 @@
+@page "/logs/detail/{id:long}"
+@model RoleStage.Server.Pages.Logs.DetailModel
+@{ ViewData["Title"] = "送出紀錄 #" + Model.Log.Id; var l = Model.Log; }
+<h1>送出紀錄 #@l.Id</h1>
+<div class="card">
+    <div class="row small">
+        <div><b>時間（UTC）</b><br />@l.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss")</div>
+        <div><b>種類</b><br />@RoleStage.Server.Pages.Logs.IndexModel.PurposeName(l.Purpose)@(Model.RoleName != null ? "：" + Model.RoleName : "")</div>
+        <div><b>場次</b><br />@if (l.StageId != null) { <a href="/host/@l.StageId">#@l.StageId</a> }</div>
+        <div><b>模型</b><br />@l.Model</div>
+        <div><b>秒數／tokens</b><br />@((l.DurationMs / 1000.0).ToString("0.0"))　@l.InputTokens／@l.OutputTokens</div>
+    </div>
+    <p style="margin-bottom:0"><b>結果：</b>@(l.Error ?? l.Summary)</p>
+    @if (l.Leaks != "") { <div class="alert err" style="margin:10px 0 0">洩漏檢查找到：@l.Leaks.Replace("\n", "、")</div> }
+    else if (l.Purpose == PromptPurpose.Role) { <p class="ok small" style="margin-bottom:0">洩漏檢查：沒有找到別的角色的私密內容。</p> }
+</div>
+<h2>送出的提示</h2>
+<pre>@l.Prompt</pre>
+<h2>原始回覆</h2>
+<pre>@(l.Response ?? "（沒有回覆）")</pre>
+@if (Model.Round.Count > 1)
+{
+    <h2>同一輪的其他角色</h2>
+    <ul>@foreach (var x in Model.Round) { if (x.Id != l.Id) { <li><a href="/logs/detail/@x.Id">#@x.Id</a> @x.Summary</li> } }</ul>
+}

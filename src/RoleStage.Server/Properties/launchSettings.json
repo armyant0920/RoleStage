@@ -1,0 +1,21 @@
+{
+  "profiles": {
+    "RoleStage": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "applicationUrl": "http://localhost:5280",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      }
+    },
+    "RoleStage-Docker": {
+      "commandName": "Project",
+      "launchBrowser": false,
+      "applicationUrl": "http://localhost:5280",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "ConnectionStrings__Default": "Server=localhost,14334;Database=RoleStageDev;User Id=sa;Password=RoleStage_Dev_Passw0rd!;TrustServerCertificate=True"
+      }
+    }
+  }
+}

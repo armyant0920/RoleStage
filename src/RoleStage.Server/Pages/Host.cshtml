@@ -1,0 +1,32 @@
+@page "/host/{id:int}"
+@model HostModel
+@{ ViewData["Title"] = Model.StageName; ViewData["Wide"] = true; }
+<div class="host" id="host" data-id="@Model.Id">
+    <div class="chat">
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+            <h1 style="margin:0" id="h-name">@Model.StageName</h1>
+            <span id="h-status" class="pill"></span>
+            <span class="status" id="h-activity"></span>
+            <div style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap">
+                <label class="chk small"><input type="checkbox" id="h-showth" checked />內心獨白</label>
+                <label class="chk small"><input type="checkbox" id="h-showsys" checked />系統訊息</label>
+                <button class="sm" id="h-pause">暫停</button>
+                <button class="sm" id="h-resume">繼續</button>
+                <button class="sm" id="h-goal">檢查目標</button>
+                <button class="sm" id="h-end">結束</button>
+            </div>
+        </div>
+        <div class="status" id="h-error"></div>
+        <div class="log" id="h-log"></div>
+        <div class="compose">
+            <select id="h-as"></select>
+            <textarea id="h-text" placeholder="輸入訊息，Enter 送出，Shift+Enter 換行"></textarea>
+            <button class="primary" id="h-send">送出</button>
+        </div>
+        <div class="small muted" style="margin-top:4px">「以真人發言」＝模擬用戶端（ChatNow）上的真人；旁白公開、不屬於任何人；代替角色發言時，其他人看不出是代打。</div>
+    </div>
+    <div class="side" id="h-side"><p class="muted">載入中…</p></div>
+</div>
+<div id="h-round" style="display:none;position:fixed;right:20px;bottom:20px;max-width:460px;z-index:10" class="card"></div>
+<script id="h-boot" type="application/json">@Html.Raw(Model.BootJson)</script>
+@section Scripts { <script src="~/js/host.js" asp-append-version="true"></script> }
