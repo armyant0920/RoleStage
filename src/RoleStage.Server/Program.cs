@@ -45,6 +45,7 @@ builder.Services.AddScoped<RoleLibrary>();
 builder.Services.AddSingleton<MeetingService>();
 builder.Services.AddScoped<StageExport>();
 builder.Services.AddScoped<ConversationImport>();
+builder.Services.AddScoped<TagService>();
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<PendingImports>();
 builder.Services.AddScoped<InviteService>();

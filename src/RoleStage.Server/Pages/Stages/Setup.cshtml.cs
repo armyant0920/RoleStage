@@ -35,7 +35,10 @@ public class SetupModel(RoleStageDb db, StageService stages) : PageModel
     private async Task<IActionResult> PageAsync(int? id, StageSetup? draft, string? tpl = null)
     {
         Id = id;
-        var roles = await db.Roles.AsNoTracking().OrderBy(r => r.Name).Select(r => new { r.Id, r.Name, r.Color, aliases = r.Aliases }).ToListAsync();
+        var tagList = await db.Tags.AsNoTracking().OrderBy(t => t.Name).Select(t => new { t.Id, t.Name, t.Color }).ToListAsync();
+        var tagName = tagList.ToDictionary(t => t.Id, t => t.Name);
+        var roles = (await db.Roles.AsNoTracking().Include(r => r.Tags).OrderBy(r => r.Name).ToListAsync())
+            .Select(r => new { r.Id, r.Name, r.Color, aliases = r.Aliases, tagIds = r.Tags.Select(t => t.TagId).ToArray(), tagNames = string.Join(" ", r.Tags.Select(t => tagName.GetValueOrDefault(t.TagId, ""))) }).ToList();
         var providers = await db.AiProviders.AsNoTracking().OrderBy(p => p.Name).Select(p => new { p.Id, p.Name, p.IsDefault }).ToListAsync();
         object? stage = null;
         if (id != null)
@@ -57,7 +60,7 @@ public class SetupModel(RoleStageDb db, StageService stages) : PageModel
         draft ??= new StageSetup { Name = "新的討論", RoleIds = roles.Select(r => r.Id).ToList() };
         BootJson = JsonSerializer.Serialize(new
         {
-            mode = id == null ? "new" : "edit", admin = User.IsAdmin(), stage, roles, providers, templates = StageTemplates.All, draft, tpl,
+            mode = id == null ? "new" : "edit", admin = User.IsAdmin(), stage, roles, tags = tagList, providers, templates = StageTemplates.All, draft, tpl,
         }, Json).Replace("<", "\\u003c");
         return Page();
     }

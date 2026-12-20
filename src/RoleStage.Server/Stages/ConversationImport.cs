@@ -24,6 +24,8 @@ public sealed class ConvRole
     public string? SrcId { get; set; }
     /// <summary>檔案裡原本的名字（匯入場景檔時，場次用這個名字引用角色；畫面上可以改名）。</summary>
     public string? SrcName { get; set; }
+    /// <summary>角色包或場景檔裡的標籤名稱（RoleStage 加的欄位）。新建、整合、覆蓋時貼上（只加不減），沿用時不動。</summary>
+    public List<string> Tags { get; set; } = [];
 }
 
 /// <summary>整合後的設定（可以先由 AI 產生，再讓使用者修改）。</summary>
@@ -75,7 +77,7 @@ public sealed record MergeResult(string Persona, string Skills, string Style, st
 /// 從對話紀錄建立角色與場次（成品的 convAnalyze、convNext、convCommit），以及逐一選擇處理方式的角色包匯入（openPkg）。
 /// 解析對話（parseTranscript）在瀏覽器做，和成品同一份程式；這裡負責呼叫 AI 與寫入。
 /// </summary>
-public sealed class ConversationImport(RoleStageDb db, RoleLibrary lib, StageService stages, AiService ai, TimeProvider time)
+public sealed class ConversationImport(RoleStageDb db, RoleLibrary lib, StageService stages, TagService tags, AiService ai, TimeProvider time)
 {
     private DateTime Now => time.GetUtcNow().UtcDateTime;
 
@@ -131,6 +133,11 @@ public sealed class ConversationImport(RoleStageDb db, RoleLibrary lib, StageSer
     public async Task<ConvCommitResult> CommitAsync(ConvCommitRequest req, CancellationToken ct)
     {
         var target = new Dictionary<int, Role>();
+        async Task AddTagsAsync(int roleId, IEnumerable<string> names)
+        {
+            var ids = await tags.EnsureByNamesAsync(names, null, ct);
+            if (ids.Count > 0) await tags.AddToRoleAsync(roleId, ids, ct);
+        }
         int nNew = 0, nUp = 0;
         static string Norm(string t) => new string((t ?? "").Where(c => !char.IsWhiteSpace(c)).ToArray()).ToLowerInvariant();
         static string Aliases(IEnumerable<string> xs, string name) => string.Join("\n", xs.Select(x => x.Trim()).Where(x => x.Length > 0 && Norm(x) != Norm(name)).DistinctBy(Norm).Take(20));
@@ -146,6 +153,7 @@ public sealed class ConversationImport(RoleStageDb db, RoleLibrary lib, StageSer
                 Tier = r.Tier, Persona = r.Persona.Trim(), Skills = r.Skills.Trim(), Style = r.Style.Trim(), Memory = r.Memory.Trim(), Aliases = Aliases(r.Labels, r.Name),
             };
             await lib.SaveAsync(role, ct);
+            await AddTagsAsync(role.Id, r.Tags);
             target[i] = role;
             nNew++;
         }
@@ -159,6 +167,7 @@ public sealed class ConversationImport(RoleStageDb db, RoleLibrary lib, StageSer
             (role.Persona, role.Skills, role.Style, role.Memory) = (r.Persona.Trim(), r.Skills.Trim(), r.Style.Trim(), r.Memory.Trim());
             role.Aliases = Aliases(role.AliasList().Concat(r.Labels), role.Name);
             await lib.SaveAsync(role, ct);
+            await AddTagsAsync(role.Id, r.Tags);
             target[i] = role;
             nUp++;
         }
@@ -178,6 +187,7 @@ public sealed class ConversationImport(RoleStageDb db, RoleLibrary lib, StageSer
             role.Aliases = Aliases(role.AliasList().Concat(m.NewAliases), role.Name);
             await lib.SaveAsync(role, ct);
             foreach (var i in m.Idxs) target[i] = role;
+            await AddTagsAsync(role.Id, m.Idxs.Where(i => i >= 0 && i < req.Roles.Count).SelectMany(i => req.Roles[i].Tags));
             nUp++;
         }
         int? stageId = null;

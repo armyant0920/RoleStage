@@ -2,7 +2,7 @@
 *{box-sizing:border-box}
 body{margin:0;font:15px/1.55 system-ui,-apple-system,"Segoe UI","Noto Sans TC","Microsoft JhengHei",sans-serif;color:var(--fg);background:var(--bg)}
 a{color:var(--acc);text-decoration:none}a:hover{text-decoration:underline}
-header.top{background:#16202c;color:#fff;display:flex;align-items:center;gap:18px;padding:0 20px;height:52px;flex-wrap:wrap}
+header.top{background:#16202c;color:#fff;display:flex;align-items:center;gap:6px 18px;padding:8px 20px;min-height:52px;flex-wrap:wrap}
 header.top .brand{font-weight:700;font-size:17px;color:#fff;letter-spacing:.3px}
 header.top nav{display:flex;gap:4px;flex-wrap:wrap}
 header.top nav a{color:#c9d3df;padding:6px 10px;border-radius:6px}
@@ -84,3 +84,15 @@ dialog.dlg .df{display:flex;gap:8px;justify-content:flex-end;padding:12px 18px;b
 .imgs button.x{position:absolute;top:2px;right:2px;padding:0 6px;font-size:12px;line-height:18px;border-radius:9px}
 .pend{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.pend:empty{display:none}
 #h-clock:empty,#g-clock:empty{display:none}
+/* 角色標籤：顏色名稱和 ChatNow 相同（色碼取 ChatNow 淺色主題） */
+:root{--tag-blue:#3b5bdb;--tag-green:#2f9e44;--tag-orange:#e8590c;--tag-purple:#7048e8;--tag-red:#e03131;--tag-teal:#0c8599;--tag-pink:#d6336c;--tag-yellow:#f08c00;--tag-gray:#868e96}
+.tag{display:inline-flex;align-items:center;gap:4px;padding:0 8px;border:1px solid var(--line);border-radius:999px;font-size:12px;line-height:20px;white-space:nowrap;background:#fff;color:var(--fg);margin:1px 3px 1px 0}
+.tag .tdot{width:8px;height:8px;border-radius:50%;background:var(--tag-gray);flex:none}
+.tagbar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0}
+.tagbar button.tag{font-size:13px;line-height:24px;padding:0 10px;cursor:pointer}
+.tagbar button.tag[aria-pressed=true]{border-color:var(--acc);background:#e8f1fb;color:var(--acc);font-weight:600}
+label.tagpick{display:inline-flex;align-items:center;gap:5px;font-weight:normal;margin:2px 10px 2px 0;cursor:pointer}
+.batch{position:sticky;bottom:0;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px;box-shadow:0 -2px 8px rgba(0,0,0,.04)}
+.batch select{width:auto}
+/* 窄螢幕：角色庫只留主要欄位，批次列不擋內容 */
+@media (max-width:700px){.hide-sm{display:none}.batch{position:static}.batch .hint{display:none}}

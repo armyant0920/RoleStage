@@ -9,6 +9,8 @@ public class RoleStageDb(DbContextOptions<RoleStageDb> options) : DbContext(opti
     public DbSet<AiProvider> AiProviders => Set<AiProvider>();
     public DbSet<ApiClient> ApiClients => Set<ApiClient>();
     public DbSet<Role> Roles => Set<Role>();
+    public DbSet<Tag> Tags => Set<Tag>();
+    public DbSet<RoleTag> RoleTags => Set<RoleTag>();
     public DbSet<Stage> Stages => Set<Stage>();
     public DbSet<RoleVersion> RoleVersions => Set<RoleVersion>();
     public DbSet<StageReport> StageReports => Set<StageReport>();
@@ -70,6 +72,20 @@ public class RoleStageDb(DbContextOptions<RoleStageDb> options) : DbContext(opti
             e.Property(x => x.Color).HasMaxLength(16);
             e.Property(x => x.Tier).HasMaxLength(16);
             e.Property(x => x.Aliases).HasMaxLength(500);
+            e.HasMany(x => x.Tags).WithOne().HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<Tag>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(Tag.MaxNameLength);
+            e.Property(x => x.NormalizedName).HasMaxLength(Tag.MaxNameLength);
+            e.HasIndex(x => x.NormalizedName).IsUnique();
+            e.Property(x => x.Color).HasMaxLength(16).IsUnicode(false);
+            e.HasMany(x => x.Roles).WithOne().HasForeignKey(x => x.TagId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<RoleTag>(e =>
+        {
+            e.HasKey(x => new { x.TagId, x.RoleId });
+            e.HasIndex(x => x.RoleId);
         });
         b.Entity<Stage>(e =>
         {

@@ -1,0 +1,42 @@
+@page "/roles/tags"
+@model RoleStage.Server.Pages.Roles.TagsModel
+@using RoleStage.Server.Stages
+@{ ViewData["Title"] = "角色標籤"; }
+<h1>角色標籤</h1>
+<p class="muted" style="margin-top:0">用標籤替角色分類，角色庫就能依標籤篩選。一個角色可以有多個標籤，也可以沒有。標籤只用在管理頁，不會出現在任何提示裡，角色自己看不到，也不會給用戶端。名稱最多 @RoleStage.Data.Entities.Tag.MaxNameLength 個字、不分大小寫不能重複，最多 @RoleStage.Data.Entities.Tag.MaxCount 個。</p>
+<form method="post" asp-page-handler="create" class="card">
+    <div class="row" style="align-items:flex-end">
+        <div style="flex:2"><label for="tg-name">新增標籤</label><input type="text" id="tg-name" name="name" maxlength="@RoleStage.Data.Entities.Tag.MaxNameLength" placeholder="例如：客戶、主管、虛構練習" required /></div>
+        <div><label for="tg-color">顏色</label><select id="tg-color" name="color"><option value="">自動</option>@foreach (var c in TagsModel.Colors) { <option value="@c">@TagService.ColorLabel(c)</option> }</select></div>
+        <div style="flex:0 0 auto"><button class="primary">新增</button></div>
+    </div>
+</form>
+<table>
+    <tr><th>標籤</th><th style="width:34%">名稱</th><th>顏色</th><th>角色數</th><th></th></tr>
+    @foreach (var t in Model.Tags)
+    {
+        <tr>
+            <td><a href="/roles?tags=@t.Id" title="在角色庫列出有這個標籤的角色"><span class="tag"><span class="tdot" style="background:var(--tag-@t.Color)"></span>@t.Name</span></a></td>
+            <td colspan="2">
+                <form method="post" asp-page-handler="update" asp-route-id="@t.Id" class="row" style="align-items:center;gap:6px;margin:0">
+                    <div style="flex:2"><input type="text" name="name" value="@t.Name" maxlength="@RoleStage.Data.Entities.Tag.MaxNameLength" required aria-label="名稱" /></div>
+                    <div><select name="color" aria-label="顏色">@foreach (var c in TagsModel.Colors) { <option value="@c" selected="@(c == t.Color)">@TagService.ColorLabel(c)</option> }</select></div>
+                    <div style="flex:0 0 auto"><button class="sm">儲存</button></div>
+                </form>
+            </td>
+            <td><a href="/roles?tags=@t.Id">@t.Count 個</a></td>
+            <td>
+                <form method="post" asp-page-handler="delete" asp-route-id="@t.Id" style="margin:0">
+                    <button class="sm danger" data-confirm="刪除標籤「@t.Name」？&#10;@(t.Count > 0 ? t.Count + " 個角色會拿掉這個標籤，" : "")角色本身不受影響。">刪除</button>
+                </form>
+            </td>
+        </tr>
+    }
+    @if (Model.Tags.Count == 0) { <tr><td colspan="5" class="muted">還沒有標籤。</td></tr> }
+</table>
+<div class="actions"><a class="btn" href="/roles">回角色庫</a></div>
+@section Scripts {
+<script>
+document.querySelectorAll('[data-confirm]').forEach(b => b.addEventListener('click', e => { if (!confirm(b.dataset.confirm)) e.preventDefault(); }));
+</script>
+}

@@ -152,6 +152,8 @@ public sealed class StageEngine(
             using var scope = scopes.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<RoleStageDb>();
             if (!await db.Stages.AnyAsync(x => x.Id == s.Id && x.Status == StageStatus.Open, Stopping)) return;
+            // 等回覆的時候被移出場次或從角色庫刪除了：不再發言
+            if (!await db.StageRoles.AnyAsync(x => x.StageId == s.Id && x.RoleId == role.Id, Stopping)) return;
             await store.AddMessageAsync(db, new StageMessage
             {
                 StageId = s.Id, Kind = MessageKind.Role, RoleId = role.Id, SpeakerName = role.Name, Text = res.Messages[i], RoundId = round,
@@ -165,7 +167,9 @@ public sealed class StageEngine(
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<RoleStageDb>();
         var lastMsg = s.Messages.LastOrDefault()?.Id;
-        foreach (var x in res)
+        // 等回覆的時候被移出場次或從角色庫刪除的角色：不記內心獨白與自評
+        var present = (await db.StageRoles.Where(x => x.StageId == s.Id).Select(x => x.RoleId).ToListAsync(Stopping)).ToHashSet();
+        foreach (var x in res.Where(r => present.Contains(r.RoleId)))
         {
             if (x.SelfCheck != null)
             {

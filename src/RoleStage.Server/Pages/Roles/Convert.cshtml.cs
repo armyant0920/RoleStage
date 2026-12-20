@@ -26,7 +26,7 @@ public class ConvertModel(RoleStageDb db, PendingImports store) : PageModel
             var json = store.Get(scene);
             if (json == null) { await BootAsync(null, false, err: Expired); return; }
             var j = StageExport.ParseBackup(json);
-            var keep = new[] { "id", "name", "aliases", "tier", "color", "persona", "skills", "style", "memory" };
+            var keep = new[] { "id", "name", "aliases", "tier", "color", "persona", "skills", "style", "memory", "tags" };
             var roles = new System.Text.Json.Nodes.JsonArray((j["roles"] as System.Text.Json.Nodes.JsonArray ?? []).OfType<System.Text.Json.Nodes.JsonObject>()
                 .Select(x => (System.Text.Json.Nodes.JsonNode?)new System.Text.Json.Nodes.JsonObject(keep.Where(x.ContainsKey).Select(k => KeyValuePair.Create(k, x[k]?.DeepClone())))).ToArray());
             var rooms = (j["rooms"] as System.Text.Json.Nodes.JsonArray ?? []).OfType<System.Text.Json.Nodes.JsonObject>().Select(x => x["name"]?.ToString() ?? "").ToList();
@@ -53,8 +53,9 @@ public class ConvertModel(RoleStageDb db, PendingImports store) : PageModel
 
     private async Task BootAsync(string? text, bool autostart, string? err = null, object? sceneBoot = null)
     {
-        var roles = (await db.Roles.AsNoTracking().OrderBy(r => r.Name).ToListAsync())
-            .Select(r => new { r.Id, r.Key, r.Name, r.Color, r.Persona, r.Skills, r.Style, r.Memory, aliases = r.AliasList().ToArray() });
+        var tagNames = await db.Tags.AsNoTracking().ToDictionaryAsync(t => t.Id, t => t.Name);
+        var roles = (await db.Roles.AsNoTracking().Include(r => r.Tags).OrderBy(r => r.Name).ToListAsync())
+            .Select(r => new { r.Id, r.Key, r.Name, r.Color, r.Persona, r.Skills, r.Style, r.Memory, aliases = r.AliasList().ToArray(), tags = r.Tags.Select(t => tagNames.GetValueOrDefault(t.TagId, "")).Where(n => n.Length > 0).Order().ToArray() });
         BootJson = JsonSerializer.Serialize(new { roles, colors = RoleLibrary.Colors, text = text ?? "", autostart, err, scene = sceneBoot }, new JsonSerializerOptions(JsonSerializerDefaults.Web)).Replace("<", "\\u003c");
     }
 }

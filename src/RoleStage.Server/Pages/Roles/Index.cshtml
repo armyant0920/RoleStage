@@ -4,27 +4,67 @@
 <h1>角色庫</h1>
 @if (Model.Error != null) { <div class="alert err">@Model.Error</div> }
 @if (!string.IsNullOrEmpty(Request.Query["msg"])) { <div class="alert ok">@Request.Query["msg"]</div> }
-<div class="actions" style="margin-top:0;margin-bottom:12px"><a class="btn primary" href="/roles/edit">新增角色</a><a class="btn" href="/roles/convert">匯入對話</a></div>
-<form method="post" asp-page-handler="export" data-nobusy>
+<div class="actions" style="margin-top:0;margin-bottom:12px"><a class="btn primary" href="/roles/edit">新增角色</a><a class="btn" href="/roles/convert">匯入對話</a><a class="btn" href="/roles/tags">管理標籤</a></div>
+<div class="card" style="padding:10px 14px">
+    <div class="row" style="align-items:center">
+        <div style="flex:2"><input type="search" id="rl-q" placeholder="搜尋：名字、別名、標籤或人格裡的字" aria-label="搜尋角色" /></div>
+        <div class="small muted" id="rl-count" style="flex:1"></div>
+    </div>
+    @if (Model.Tags.Count > 0)
+    {
+        <div class="tagbar" role="group" aria-label="依標籤篩選">
+            <button type="button" class="tag" data-tagf="" aria-pressed="true">全部</button>
+            @foreach (var t in Model.Tags)
+            {
+                <button type="button" class="tag" data-tagf="@t.Id" aria-pressed="false"><span class="tdot" style="background:var(--tag-@t.Color)"></span>@t.Name <span class="muted">@t.Count</span></button>
+            }
+            <button type="button" class="tag" data-tagf="none" aria-pressed="false">沒有標籤</button>
+            <span class="small muted">選多個時，符合任一個就會列出</span>
+        </div>
+    }
+    else
+    {
+        <div class="small muted" style="margin-top:6px">角色多了可以<a href="/roles/tags">用標籤分類</a>，例如「客戶」「主管」「虛構練習」，之後就能依標籤篩選。</div>
+    }
+</div>
+<form method="post" id="rl-form">
+<input type="hidden" name="back" id="rl-back" value="/roles" />
 <table>
-    <tr><th style="width:30px"><input type="checkbox" onclick="document.querySelectorAll('[name=Ids]').forEach(x=>x.checked=this.checked)" /></th><th>名字</th><th>別名</th><th>等級</th><th>人格與背景</th><th>更新</th></tr>
+    <tr><th style="width:30px"><input type="checkbox" id="rl-all" title="全選目前列出的角色" /></th><th>名字</th><th>標籤</th><th class="hide-sm">別名</th><th class="hide-sm">等級</th><th class="hide-sm">人格與背景</th><th>場次</th><th class="hide-sm">更新</th></tr>
     @foreach (var r in Model.Roles)
     {
-        <tr>
-            <td><input type="checkbox" name="Ids" value="@r.Id" /></td>
+        var c = Model.CountOf(r.Id);
+        var rt = Model.Tags.Where(t => r.Tags.Any(x => x.TagId == t.Id)).ToList();
+        <tr data-role="@r.Id" data-name="@r.Name" data-tags="@string.Join(",", rt.Select(t => t.Id))" data-stages="@Model.StageList(r.Id)"
+            data-search="@((r.Name + " " + string.Join(" ", r.AliasList()) + " " + string.Join(" ", rt.Select(t => t.Name)) + " " + r.Persona).ToLowerInvariant())">
+            <td><input type="checkbox" name="ids" value="@r.Id" /></td>
             <td><span class="dot" style="background:@r.Color"></span><a href="/roles/edit/@r.Id">@r.Name</a></td>
-            <td class="small">@string.Join("、", r.AliasList())</td>
-            <td class="small">@(r.Tier switch { "quick" => "快速", "complex" => "深思", _ => "一般" })</td>
-            <td class="small muted">@(r.Persona.Length > 60 ? r.Persona[..60] + "…" : r.Persona)</td>
-            <td class="small"><span data-utc="@r.UpdatedAt.ToString("o")">@r.UpdatedAt.ToString("yyyy-MM-dd HH:mm") UTC</span></td>
+            <td>@foreach (var t in rt) { <span class="tag"><span class="tdot" style="background:var(--tag-@t.Color)"></span>@t.Name</span> }</td>
+            <td class="small hide-sm">@string.Join("、", r.AliasList())</td>
+            <td class="small hide-sm">@(r.Tier switch { "quick" => "快速", "complex" => "深思", _ => "一般" })</td>
+            <td class="small muted hide-sm">@(r.Persona.Length > 60 ? r.Persona[..60] + "…" : r.Persona)</td>
+            <td class="small">@(c.All == 0 ? "" : c.All + (c.Open > 0 ? "（進行中 " + c.Open + "）" : ""))</td>
+            <td class="small hide-sm"><span data-utc="@r.UpdatedAt.ToString("o")">@r.UpdatedAt.ToString("yyyy-MM-dd HH:mm") UTC</span></td>
         </tr>
     }
-    @if (Model.Roles.Count == 0) { <tr><td colspan="6" class="muted">還沒有角色。可以新增，或匯入成品「多角色模擬」匯出的角色包。</td></tr> }
+    @if (Model.Roles.Count == 0) { <tr><td colspan="8" class="muted">還沒有角色。可以新增，或在下方「匯入對話」貼上對話紀錄或角色包。</td></tr> }
+    else { <tr id="rl-empty" hidden><td colspan="8" class="muted">沒有符合的角色。</td></tr> }
 </table>
-<div class="actions">
-    <label class="chk"><input type="checkbox" name="IncludeMemory" value="true" />包含記憶</label>
-    <button>匯出勾選的角色</button>
-    <span class="small muted">沒有勾選就匯出全部。格式是 multi-role-chat-roles v1，成品也能匯入。</span>
+<div class="batch">
+    <b id="rl-sel">沒有勾選</b>
+    <span class="small muted">｜</span>
+    <label class="chk" style="margin:0"><input type="checkbox" name="includeMemory" value="true" />含記憶</label>
+    <button asp-page-handler="export" data-nobusy class="sm" id="rl-export">匯出</button>
+    @if (Model.Tags.Count > 0)
+    {
+        <span class="small muted">｜</span>
+        <select name="mode" aria-label="加上或拿掉"><option value="add">加上</option><option value="remove">拿掉</option></select>
+        <select name="tagId" aria-label="標籤"><option value="0">選擇標籤…</option>@foreach (var t in Model.Tags) { <option value="@t.Id">@t.Name</option> }</select>
+        <button asp-page-handler="tag" class="sm" data-needsel>套用標籤</button>
+    }
+    <span class="small muted">｜</span>
+    <button asp-page-handler="delete" class="sm danger" data-needsel id="rl-del">刪除</button>
+    <span class="small muted hint" style="margin-left:auto">沒有勾選時，匯出目前列出的角色（格式 multi-role-chat-roles v1，成品也能匯入）</span>
 </div>
 </form>
 
@@ -40,3 +80,5 @@
     <div class="actions"><button class="primary">分析對話</button><a class="btn" href="/roles/pack-guide">請其他 AI 寫角色包（引導）</a></div>
 </form>
 
+
+@section Scripts { <script src="~/js/roles.js" asp-append-version="true"></script> }

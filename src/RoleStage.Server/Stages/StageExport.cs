@@ -37,7 +37,7 @@ public sealed record BackupImportResult(int Roles, int Stages, List<int> StageId
 /// <item>另存成新場次（成品的「另存成新聊天室」）。</item>
 /// </list>
 /// </summary>
-public sealed class StageExport(RoleStageDb db, RoleLibrary lib, TimeProvider time)
+public sealed class StageExport(RoleStageDb db, RoleLibrary lib, TagService tags, TimeProvider time)
 {
     public const string BackupFormat = "multi-role-chat";
 
@@ -176,7 +176,8 @@ public sealed class StageExport(RoleStageDb db, RoleLibrary lib, TimeProvider ti
     /// </summary>
     public async Task<string> BackupAsync(IReadOnlyCollection<int> stageIds, CancellationToken ct)
     {
-        var roles = await db.Roles.AsNoTracking().OrderBy(r => r.Id).ToListAsync(ct);
+        var roles = await db.Roles.AsNoTracking().Include(r => r.Tags).OrderBy(r => r.Id).ToListAsync(ct);
+        var tagNames = await db.Tags.AsNoTracking().ToDictionaryAsync(t => t.Id, t => t.Name, ct);
         var versions = (await db.RoleVersions.AsNoTracking().OrderBy(v => v.Id).ToListAsync(ct)).GroupBy(v => v.RoleId).ToDictionary(g => g.Key, g => g.ToList());
         var keyOf = roles.ToDictionary(r => r.Id, r => r.Key);
         string Key(int? id) => id != null && keyOf.TryGetValue(id.Value, out var k) ? k : "deleted-" + id;
@@ -185,6 +186,8 @@ public sealed class StageExport(RoleStageDb db, RoleLibrary lib, TimeProvider ti
             ["id"] = r.Key, ["name"] = r.Name, ["color"] = r.Color, ["tier"] = r.Tier,
             ["aliases"] = new JsonArray(r.AliasList().Select(a => (JsonNode)a).ToArray()),
             ["persona"] = r.Persona, ["skills"] = r.Skills, ["memory"] = r.Memory, ["style"] = r.Style,
+            // RoleStage 加的欄位：成品不認得會略過
+            ["tags"] = new JsonArray(r.Tags.Select(t => tagNames.GetValueOrDefault(t.TagId, "")).Where(n => n.Length > 0).Order().Select(n => (JsonNode)n).ToArray()),
             ["history"] = new JsonArray((versions.GetValueOrDefault(r.Id) ?? []).Select(v => (JsonNode)new JsonObject
             {
                 ["t"] = Ms(v.CreatedAt), ["reason"] = v.Reason, ["persona"] = v.Persona, ["skills"] = v.Skills, ["style"] = v.Style, ["memory"] = v.Memory,
@@ -367,6 +370,9 @@ public sealed class StageExport(RoleStageDb db, RoleLibrary lib, TimeProvider ti
             r.Aliases = string.Join("\n", Ids(x["aliases"]).Take(20));
             (r.Persona, r.Skills, r.Style, r.Memory) = (S(x["persona"]), S(x["skills"]), S(x["style"]), S(x["memory"]));
             await lib.SaveAsync(r, ct);
+            // 標籤（RoleStage 加的欄位）：沒有的標籤就建立；更新既有角色時只加不減
+            var tagIds = await tags.EnsureByNamesAsync(Ids(x["tags"]), skipped, ct);
+            if (tagIds.Count > 0) await tags.AddToRoleAsync(r.Id, tagIds, ct);
             (isNew ? createdRoles : updated).Add(r.Name);
             if (isNew && x["history"] is JsonArray hist)
             {

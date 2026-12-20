@@ -8,7 +8,7 @@ using RoleStage.Server.Engine;
 namespace RoleStage.Server.Stages;
 
 /// <summary>角色庫與角色包（multi-role-chat-roles v1，和成品共用的交換格式）。</summary>
-public sealed class RoleLibrary(RoleStageDb db, TimeProvider time)
+public sealed class RoleLibrary(RoleStageDb db, TimeProvider time, StageStore store)
 {
     public const string PackFormat = "multi-role-chat-roles";
     public static readonly string[] Colors = ["#ff2e7e", "#1673c9", "#d97f00", "#11906c", "#7c4ddb", "#d94a2b", "#0a8fa3", "#5c6b1f"];
@@ -65,8 +65,58 @@ public sealed class RoleLibrary(RoleStageDb db, TimeProvider time)
 
     /// <summary>匯入角色包。同一個 id 的角色更新；名字相同但 id 不同的視為不同角色（照成品）。</summary>
 
-    public static string Export(IEnumerable<Role> roles, bool includeMemory, DateTime now)
+    /// <summary>每個角色參加的場次（編號與是否進行中）。刪除前的確認用。</summary>
+    public async Task<Dictionary<int, List<(int StageId, bool Open)>>> StagesOfRolesAsync(CancellationToken ct)
+        => (await (from sr in db.StageRoles.AsNoTracking()
+                   join st in db.Stages.AsNoTracking() on sr.StageId equals st.Id
+                   select new { sr.RoleId, sr.StageId, Open = st.Status == StageStatus.Open }).ToListAsync(ct))
+            .GroupBy(x => x.RoleId)
+            .ToDictionary(g => g.Key, g => g.Select(x => (x.StageId, x.Open)).ToList());
+
+    /// <summary>每個角色在幾個場次裡（進行中的另外算）。</summary>
+    public async Task<Dictionary<int, (int All, int Open)>> StageCountsAsync(CancellationToken ct)
+        => (await StagesOfRolesAsync(ct)).ToDictionary(x => x.Key, x => (x.Value.Count, x.Value.Count(y => y.Open)));
+
+    /// <summary>
+    /// 刪除角色（成品的「刪除角色」：已發過的訊息保留）。刪除就是真的刪：角色的設定、記憶、版本紀錄、標籤，
+    /// 以及在各場次的私下交代、內心獨白、自評、耳語、送出紀錄一起刪掉；以這個角色身分旁觀的邀請撤銷；
+    /// 資料的可見名單拿掉這個角色。主持人寫的觀察報告保留（報告上留著當時的名字）。
+    /// 回傳刪掉的角色名字與受影響的場次。
+    /// </summary>
+    public async Task<(List<string> Names, List<int> StageIds)> DeleteAsync(IReadOnlyCollection<int> ids, CancellationToken ct)
     {
+        var roles = await db.Roles.Where(r => ids.Contains(r.Id)).ToListAsync(ct);
+        if (roles.Count == 0) return ([], []);
+        var rid = roles.Select(r => r.Id).ToList();
+        var pairs = await db.StageRoles.Where(x => rid.Contains(x.RoleId)).Select(x => new { x.StageId, x.RoleId }).ToListAsync(ct);
+        var stageIds = pairs.Select(x => x.StageId).Distinct().ToList();
+        await db.Thoughts.Where(x => rid.Contains(x.RoleId)).ExecuteDeleteAsync(ct);
+        await db.SelfChecks.Where(x => rid.Contains(x.RoleId)).ExecuteDeleteAsync(ct);
+        await db.StageWhispers.Where(x => rid.Contains(x.RoleId)).ExecuteDeleteAsync(ct);
+        await db.PromptLogs.Where(x => x.RoleId != null && rid.Contains(x.RoleId.Value)).ExecuteDeleteAsync(ct);
+        await db.StageInvites.Where(x => x.RoleId != null && rid.Contains(x.RoleId.Value)).ExecuteDeleteAsync(ct);
+        foreach (var d in await db.StageDocuments.Where(x => x.VisibleRoleIds != "").ToListAsync(ct))
+        {
+            var keep = d.VisibleRoleIdList().Where(x => !rid.Contains(x)).ToList();
+            if (keep.Count != d.VisibleRoleIdList().Count()) d.VisibleRoleIds = string.Join(",", keep);
+        }
+        // 場次裡的參與（含私下交代）、版本紀錄、標籤由資料庫連帶刪除
+        db.Roles.RemoveRange(roles);
+        var now = time.GetUtcNow().UtcDateTime;
+        foreach (var sid in stageIds)
+        {
+            await db.Stages.Where(x => x.Id == sid).ExecuteUpdateAsync(x => x.SetProperty(y => y.UpdatedAt, now), ct);
+        }
+        await db.SaveChangesAsync(ct);
+        // 主持人看得到為什麼角色不見了
+        foreach (var p in pairs)
+            await store.AddMessageAsync(db, new StageMessage { StageId = p.StageId, Kind = MessageKind.System, HostOnly = true, SpeakerName = "系統", Text = roles.First(r => r.Id == p.RoleId).Name + " 已從角色庫刪除，離開了對話" }, ct);
+        return (roles.Select(r => r.Name).ToList(), stageIds);
+    }
+
+    public static string Export(IEnumerable<Role> roles, bool includeMemory, DateTime now, Func<Role, IEnumerable<string>>? tagsOf = null)
+    {
+        tagsOf ??= _ => [];
         var o = new JsonObject
         {
             ["format"] = PackFormat,
@@ -77,6 +127,8 @@ public sealed class RoleLibrary(RoleStageDb db, TimeProvider time)
                 ["id"] = r.Key, ["name"] = r.Name, ["color"] = r.Color, ["tier"] = r.Tier,
                 ["aliases"] = new JsonArray(r.AliasList().Select(a => (JsonNode)a).ToArray()),
                 ["persona"] = r.Persona, ["skills"] = r.Skills, ["style"] = r.Style, ["memory"] = includeMemory ? r.Memory : "",
+                // RoleStage 加的欄位：成品不認得會略過
+                ["tags"] = new JsonArray(tagsOf(r).Select(t => (JsonNode)t).ToArray()),
             }).ToArray()),
         };
         return o.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });

@@ -7,12 +7,24 @@ using RoleStage.Server.Stages;
 
 namespace RoleStage.Server.Pages.Roles;
 
-public class EditModel(RoleStageDb db, RoleLibrary lib) : PageModel
+public class EditModel(RoleStageDb db, RoleLibrary lib, TagService tags) : PageModel
 {
     [BindProperty] public Role Role { get; set; } = new();
     [BindProperty] public string? AliasText { get; set; }
+    /// <summary>勾選的標籤。</summary>
+    [BindProperty] public List<int> TagIds { get; set; } = [];
+    /// <summary>順便新增的標籤（逗號或頓號分隔）。</summary>
+    [BindProperty] public string? NewTags { get; set; }
     public string? Error;
     public List<RoleVersion> Versions = [];
+    public List<TagInfo> AllTags = [];
+    public (int All, int Open) Stages;
+
+    private async Task LoadExtrasAsync(int roleId)
+    {
+        AllTags = await tags.ListAsync(HttpContext.RequestAborted);
+        if (roleId != 0) Stages = (await lib.StageCountsAsync(HttpContext.RequestAborted)).GetValueOrDefault(roleId);
+    }
 
     public async Task<IActionResult> OnGetAsync(int? id)
     {
@@ -22,11 +34,13 @@ public class EditModel(RoleStageDb db, RoleLibrary lib) : PageModel
             if (r == null) return NotFound();
             Role = r;
             Versions = await db.RoleVersions.Where(v => v.RoleId == r.Id).OrderByDescending(v => v.Id).ToListAsync();
+            TagIds = await db.RoleTags.Where(x => x.RoleId == r.Id).Select(x => x.TagId).ToListAsync();
         }
         else
         {
             Role.Color = RoleLibrary.Colors[await db.Roles.CountAsync() % RoleLibrary.Colors.Length];
         }
+        await LoadExtrasAsync(Role.Id);
         return Page();
     }
 
@@ -44,14 +58,21 @@ public class EditModel(RoleStageDb db, RoleLibrary lib) : PageModel
         r.Memory = Role.Memory ?? "";
         r.Style = Role.Style ?? "";
         r.Aliases = string.Join("\n", (AliasText ?? "").Split([',', '，', '、', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        var ct = HttpContext.RequestAborted;
         try
         {
-            await lib.SaveAsync(r, HttpContext.RequestAborted);
+            // 先處理新標籤（名稱重複或超過上限時，角色也不儲存，讓使用者改正）
+            var skipped = new List<string>();
+            var extra = await tags.EnsureByNamesAsync((NewTags ?? "").Split([',', '，', '、', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), skipped, ct);
+            if (skipped.Count > 0) throw new StageException(400, "tag_invalid", string.Join("；", skipped));
+            await lib.SaveAsync(r, ct);
+            await tags.SetRoleTagsAsync(r.Id, TagIds.Concat(extra), ct);
         }
         catch (StageException e)
         {
             Error = e.Message;
             Role = r;
+            await LoadExtrasAsync(r.Id);
             return Page();
         }
         TempData["Flash"] = "已儲存 " + r.Name;
@@ -75,15 +96,12 @@ public class EditModel(RoleStageDb db, RoleLibrary lib) : PageModel
         return Redirect("/roles/edit/" + r.Id);
     }
 
+    /// <summary>刪除角色：已發過的訊息保留，私密內容一起刪掉（RoleLibrary.DeleteAsync）。</summary>
     public async Task<IActionResult> OnPostDeleteAsync(int? id)
     {
-        var r = await db.Roles.FirstOrDefaultAsync(x => x.Id == id);
-        if (r != null)
-        {
-            db.Roles.Remove(r);
-            await db.SaveChangesAsync();
-            TempData["Flash"] = "已刪除 " + r.Name;
-        }
+        if (id == null) return Redirect("/roles");
+        var (names, stageIds) = await lib.DeleteAsync([id.Value], HttpContext.RequestAborted);
+        if (names.Count > 0) TempData["Flash"] = "已刪除 " + names[0] + (stageIds.Count > 0 ? "，已從 " + stageIds.Count + " 個場次中移除，已發過的訊息保留" : "") + "。";
         return Redirect("/roles");
     }
 }

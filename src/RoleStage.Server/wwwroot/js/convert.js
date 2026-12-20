@@ -138,7 +138,7 @@
     return o.map(([v, t]) => '<option value="' + v + '"' + (k === v ? ' selected' : '') + '>' + t + '</option>').join('');
   }
   // 依篩選字（名字或別名）列出角色；相符的排最前面
-  const roleHit = (x, q) => !q || [x.name, ...(x.aliases || [])].some(l => norm(l).includes(q));
+  const roleHit = (x, q) => !q || [x.name, ...(x.aliases || []), ...(x.tags || [])].some(l => norm(l).includes(q));
   function roleList(r) {
     const q = norm(r.q || ''), cur = pickOf(r.action);
     const hits = boot.roles.filter(x => roleHit(x, q));
@@ -148,7 +148,7 @@
   function rolePicker(r, i) {
     const cur = pickOf(r.action), list = roleList(r), q = (r.q || '').trim(), n = boot.roles.filter(x => roleHit(x, norm(q))).length;
     return '<div><label>角色 <span class="small muted">' + (!q ? '共 ' + n + ' 個' : n ? '符合「' + esc(q) + '」的 ' + n + ' 個' : '沒有符合「' + esc(q) + '」的角色') + '</span></label>' +
-      '<input type="search" data-cvq="' + i + '" placeholder="篩選：輸入名字或別名" value="' + esc(r.q || '') + '" style="margin-bottom:6px" />' +
+      '<input type="search" data-cvq="' + i + '" placeholder="篩選：輸入名字、別名或標籤" value="' + esc(r.q || '') + '" style="margin-bottom:6px" />' +
       '<select data-cvrole="' + i + '">' + list.map(x => '<option value="' + x.id + '"' + (String(x.id) === cur ? ' selected' : '') + '>' + esc(x.name) + ((x.aliases || []).length ? '（' + esc(x.aliases.join('、')) + '）' : '') + (String(x.id) === String(r.match) ? '・相符' : '') + '</option>').join('') + '</select></div>';
   }
   // 換處理方式或角色後的 action；換到需要角色的處理方式時，先用原本選的、相符的，或清單第一個
@@ -185,7 +185,8 @@
       const name = x.name.trim().slice(0, 20), labels = uniq([name, ...(Array.isArray(x.aliases) ? x.aliases : []).filter(a => typeof a === 'string' && a.trim()).map(a => a.trim().slice(0, 40))]).slice(0, 20);
       const byKey = typeof x.id === 'string' && boot.roles.find(r => r.key === x.id);
       const m = byKey || autoMatch(name, labels);
-      return { action: m ? String(m.id) : 'new', match: m ? String(m.id) : null, srcId: str(x.id, 40), srcName: x.name.trim(), name, labels, tier: TIERS[x.tier] ? x.tier : 'default', color: color(x.color), persona: str(x.persona, 3000), skills: str(x.skills, 3000), style: str(x.style, 2000), memory: str(x.memory, 4000) };
+      const tags = uniq((Array.isArray(x.tags) ? x.tags : []).filter(t => typeof t === 'string' && t.trim()).map(t => t.trim().slice(0, 20))).slice(0, 20);
+      return { action: m ? String(m.id) : 'new', match: m ? String(m.id) : null, srcId: str(x.id, 40), srcName: x.name.trim(), name, labels, tags, tier: TIERS[x.tier] ? x.tier : 'default', color: color(x.color), persona: str(x.persona, 3000), skills: str(x.skills, 3000), style: str(x.style, 2000), memory: str(x.memory, 4000) };
     });
     if (!roles.length) { C.err = '檔案裡沒有角色'; draw(); return; }
     C = { step: 'review', src: 'pkg', scene: scene || null, text: '', raw: '', makeRoom: false, merges: null, result: { roomName: '', topic: '', roles } };
@@ -221,7 +222,8 @@
           const dup = r.action === 'new' && boot.roles.some(x => [x.name, ...(x.aliases || [])].map(norm).includes(norm(r.name)));
           return '<div class="rolecard" style="border-left:5px solid ' + color(up ? tgt.color : ow ? ow.color : r.color) + '">' + (r.self ? '<p class="small" style="margin:0 0 8px;font-weight:600">匯出者：沒有署名、後面跟著「已讀」的訊息都算這個人的。' + (r.match && getRole(r.match) ? '名稱和角色庫裡的「' + esc(getRole(r.match).name) + '」相符，預設整合' : '預設當作主持人') + '，也可以改成其他處理方式。</p>' : '') +
             '<div class="row"><div><label>處理方式</label><select data-cvkind="' + i + '">' + kindOptions(r) + '</select></div>' + (needsRole(kindOf(r.action)) ? rolePicker(r, i) : '') + '</div>' +
-            '<p class="small muted" style="margin:6px 0 0">' + (pk ? '檔案裡的名稱與別名：「' + esc(r.labels.join('」「')) + '」' : '紀錄中寫作「' + esc(r.labels.join('」「')) + '」・' + counts[i] + ' 則發言') + (r.match && getRole(r.match) ? '・和角色庫的「' + esc(getRole(r.match).name) + '」相符' : '') + '</p>' +
+            '<p class="small muted" style="margin:6px 0 0">' + (pk ? '檔案裡的名稱與別名：「' + esc(r.labels.join('」「')) + '」' : '紀錄中寫作「' + esc(r.labels.join('」「')) + '」・' + counts[i] + ' 則發言') + (r.match && getRole(r.match) ? '・和角色庫的「' + esc(getRole(r.match).name) + '」相符' : '') +
+              ((r.tags || []).length ? '・標籤：' + esc(r.tags.join('、')) + (String(r.action).startsWith('use:') || r.action === 'skip' || r.action === 'host' ? '（不會貼上）' : '（會貼上，沒有的標籤會新建）') : '') + '</p>' +
             (use ? '<p class="small" style="margin:6px 0 0">場次裡的「' + esc(r.srcName || r.name) + '」由角色庫的「' + esc(use.name) + '」擔任，沿用原本的設定，檔案裡的設定不採用。</p>' :
               r.action === 'host' ? '<p class="small muted" style="margin:6px 0 0">發言會以主持人身分放進面板。</p>' : r.action === 'skip' ? '<p class="small muted" style="margin:6px 0 0">不建立角色；發言會以這個名字放進面板（不算在場的人）。</p>' :
               (up ? '<p class="small" style="margin:6px 0 0">' + (pk ? '下一步會把以下匯入的設定，整合進「' + esc(tgt.name) + '」原本的設定。' : '下一步會把以下推斷，連同這次的 ' + counts[i] + ' 則發言，整合進「' + esc(tgt.name) + '」原本的設定。') + '</p>' : ow ? '<p class="small" style="margin:6px 0 0">儲存時會用以下內容覆蓋「' + esc(ow.name) + '」的人格、技能、發言習慣與記憶，名稱和代表色不變（覆蓋前會存一版）。</p>' :
@@ -309,7 +311,7 @@
     try {
       const r = await call('conversation/commit', {
         pk: c.src === 'pkg', roomName: R.roomName, topic: R.topic, makeRoom: !!c.makeRoom && c.src !== 'pkg', scene: c.scene ? c.scene.token : null,
-        roles: R.roles.map(x => ({ action: String(x.action), name: x.name, labels: x.labels, tier: x.tier, color: x.color, persona: x.persona, skills: x.skills, style: x.style, memory: x.memory, srcId: x.srcId || null, srcName: x.srcName || null })),
+        roles: R.roles.map(x => ({ action: String(x.action), name: x.name, labels: x.labels, tier: x.tier, color: x.color, persona: x.persona, skills: x.skills, style: x.style, memory: x.memory, srcId: x.srcId || null, srcName: x.srcName || null, tags: x.tags || [] })),
         merges: (c.step === 'merge' ? c.merges : []).map(m => ({ roleId: m.roleId, idxs: m.idxs, persona: m.out.persona, skills: m.out.skills, style: m.out.style, memory: m.out.memory, newAliases: m.newAliases })),
         messages: parsed.msgs.map(m => ({ idx: m.sp.host ? null : m.sp.idx, host: !!m.sp.host, name: m.sp.name || '', text: m.text })),
       });

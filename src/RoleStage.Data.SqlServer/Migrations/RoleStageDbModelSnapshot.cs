@@ -302,6 +302,21 @@ namespace RoleStage.Data.SqlServer.Migrations
                     b.ToTable("Roles");
                 });
 
+            modelBuilder.Entity("RoleStage.Data.Entities.RoleTag", b =>
+                {
+                    b.Property<int>("TagId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("RoleId")
+                        .HasColumnType("int");
+
+                    b.HasKey("TagId", "RoleId");
+
+                    b.HasIndex("RoleId");
+
+                    b.ToTable("RoleTags");
+                });
+
             modelBuilder.Entity("RoleStage.Data.Entities.RoleVersion", b =>
                 {
                     b.Property<long>("Id")
@@ -827,6 +842,41 @@ namespace RoleStage.Data.SqlServer.Migrations
                     b.ToTable("StageWhispers");
                 });
 
+            modelBuilder.Entity("RoleStage.Data.Entities.Tag", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Color")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NormalizedName")
+                        .IsUnique();
+
+                    b.ToTable("Tags");
+                });
+
             modelBuilder.Entity("RoleStage.Data.Entities.Thought", b =>
                 {
                     b.Property<long>("Id")
@@ -867,6 +917,21 @@ namespace RoleStage.Data.SqlServer.Migrations
                         .WithMany()
                         .HasForeignKey("StageId")
                         .OnDelete(DeleteBehavior.Cascade);
+                });
+
+            modelBuilder.Entity("RoleStage.Data.Entities.RoleTag", b =>
+                {
+                    b.HasOne("RoleStage.Data.Entities.Role", null)
+                        .WithMany("Tags")
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("RoleStage.Data.Entities.Tag", null)
+                        .WithMany("Roles")
+                        .HasForeignKey("TagId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("RoleStage.Data.Entities.RoleVersion", b =>
@@ -988,12 +1053,22 @@ namespace RoleStage.Data.SqlServer.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("RoleStage.Data.Entities.Role", b =>
+                {
+                    b.Navigation("Tags");
+                });
+
             modelBuilder.Entity("RoleStage.Data.Entities.Stage", b =>
                 {
                     b.Navigation("Documents");
 
                     b.Navigation("Humans");
 
+                    b.Navigation("Roles");
+                });
+
+            modelBuilder.Entity("RoleStage.Data.Entities.Tag", b =>
+                {
                     b.Navigation("Roles");
                 });
 #pragma warning restore 612, 618

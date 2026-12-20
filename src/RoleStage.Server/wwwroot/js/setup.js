@@ -16,12 +16,25 @@
   const imgSrc = id => localImg.get(id) || (boot.mode === 'new' ? '/api/admin/images/' + id : '/api/stages/' + boot.stage.id + '/host/images/' + id);
   d.docs.forEach(x => { x.imgs = x.imgs || []; });
 
+  // 參與者依標籤篩選時選的標籤
+  const pkTags = new Set(), pkQ = {};
+  // 套用文字與標籤篩選（篩掉的人還是保持勾選，只是暫時不顯示）
+  function pkApply(name) {
+    const f = document.querySelector('[data-pkfilter="' + name + '"]'), q = f ? f.value.trim().toLowerCase() : '';
+    document.querySelectorAll('input[name="' + name + '"]').forEach(x => {
+      const l = x.closest('label'), tags = (l.dataset.pktags || '').split(',').filter(Boolean).map(Number);
+      const okTag = name !== 'part' || pkTags.size === 0 || tags.some(t => pkTags.has(t));
+      l.hidden = !((!q || l.dataset.pkname.includes(q)) && okTag);
+    });
+  }
   // 勾選清單：全選、全清除，超過 6 人可以篩選（成品的 picker）
   function picker(name, items, checked, empty) {
     if (!items.length) return '<p class="small muted">' + esc(empty || '沒有可選的項目') + '</p>';
     return '<div class="small" style="margin:2px 0 4px"><span data-pkcount="' + name + '"></span>　<a href="#" data-pkall="' + name + '">全選</a>　<a href="#" data-pknone="' + name + '">全清除</a>' +
-      (items.length > 6 ? '　<input type="text" data-pkfilter="' + name + '" placeholder="篩選" style="width:140px;padding:2px 6px" />' : '') + '</div>' +
-      '<div class="pick">' + items.map(x => '<label class="chk" data-pkname="' + esc((x.name + ' ' + (x.aliases || '')).toLowerCase()) + '"><input type="checkbox" name="' + name + '" value="' + x.id + '"' + (checked(x.id) ? ' checked' : '') + ' />' +
+      (items.length > 6 ? '　<input type="text" data-pkfilter="' + name + '" placeholder="篩選：名字、別名或標籤" style="width:200px;padding:2px 6px" />' : '') + '</div>' +
+      // 參與者可以依標籤篩選（比照角色庫：選多個時符合任一個）
+      (name === 'part' && (boot.tags || []).length ? '<div class="tagbar" style="margin:0 0 4px">' + boot.tags.map(t => '<button type="button" class="tag" data-pktag="' + t.id + '" aria-pressed="' + pkTags.has(t.id) + '"><span class="tdot" style="background:var(--tag-' + esc(t.color) + ')"></span>' + esc(t.name) + '</button>').join('') + '</div>' : '') +
+      '<div class="pick">' + items.map(x => '<label class="chk" data-pktags="' + esc((x.tagIds || []).join(',')) + '" data-pkname="' + esc((x.name + ' ' + (x.aliases || '') + ' ' + (x.tagNames || '')).toLowerCase()) + '"><input type="checkbox" name="' + name + '" value="' + x.id + '"' + (checked(x.id) ? ' checked' : '') + ' />' +
         '<span class="dot" style="background:' + esc(x.color) + '"></span>' + esc(x.name) + '</label>').join('') + '</div>';
   }
   function pkCount() {
@@ -87,6 +100,9 @@
       '<label for="rm-prov">AI 來源</label><select id="rm-prov" style="max-width:320px"><option value="">預設</option>' +
       boot.providers.map(p => '<option value="' + p.id + '"' + (d.providerId === p.id ? ' selected' : '') + '>' + esc(p.name) + (p.isDefault ? '（預設）' : '') + '</option>').join('') + '</select>');
     box.innerHTML = h.join('');
+    // 重畫後保留篩選條件
+    document.querySelectorAll('[data-pkfilter]').forEach(f => { f.value = pkQ[f.dataset.pkfilter] || ''; pkApply(f.dataset.pkfilter); });
+    pkApply('part');
     pkCount();
     cost();
   }
@@ -143,7 +159,12 @@
   box.addEventListener('click', e => {
     const a = e.target.closest('a,button');
     if (!a) return;
-    if (a.dataset.pkall || a.dataset.pknone) {
+    if (a.dataset.pktag) {
+      const id = +a.dataset.pktag;
+      if (pkTags.has(id)) pkTags.delete(id); else pkTags.add(id);
+      a.setAttribute('aria-pressed', String(pkTags.has(id)));
+      pkApply('part');
+    } else if (a.dataset.pkall || a.dataset.pknone) {
       e.preventDefault();
       const n = a.dataset.pkall || a.dataset.pknone;
       document.querySelectorAll('label:not([hidden]) > input[name="' + n + '"]').forEach(x => { x.checked = !!a.dataset.pkall; });
@@ -177,8 +198,8 @@
   box.addEventListener('input', e => {
     const t = e.target;
     if (t.dataset.pkfilter) {
-      const q = t.value.trim().toLowerCase();
-      document.querySelectorAll('input[name="' + t.dataset.pkfilter + '"]').forEach(x => { x.closest('label').hidden = !!q && !x.closest('label').dataset.pkname.includes(q); });
+      pkQ[t.dataset.pkfilter] = t.value;
+      pkApply(t.dataset.pkfilter);
     } else if (t.id === 'brief-filter') {
       const q = t.value.trim().toLowerCase();
       document.querySelectorAll('[data-briefname]').forEach(x => { x.hidden = !!q && !x.dataset.briefname.includes(q); });

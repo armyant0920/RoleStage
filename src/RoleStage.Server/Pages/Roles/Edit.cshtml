@@ -15,6 +15,18 @@
                 <option value="complex" selected="@(Model.Role.Tier == "complex")">深思</option>
             </select></div>
     </div>
+    <label>標籤 <span class="small muted">可以不選，也可以選多個；只用來分類與篩選，角色自己看不到</span></label>
+    <div>
+        @foreach (var t in Model.AllTags)
+        {
+            <label class="tagpick"><input type="checkbox" name="TagIds" value="@t.Id" checked="@Model.TagIds.Contains(t.Id)" /><span class="tag"><span class="tdot" style="background:var(--tag-@t.Color)"></span>@t.Name</span></label>
+        }
+        @if (Model.AllTags.Count == 0) { <span class="small muted">還沒有標籤。</span> }
+    </div>
+    <div class="row" style="align-items:flex-end">
+        <div><input type="text" name="NewTags" value="@Model.NewTags" placeholder="新增標籤：輸入名稱，多個用逗號分隔" maxlength="200" aria-label="新增標籤" /></div>
+        <div class="small muted" style="flex:2;padding-bottom:8px">儲存時建立並貼上；已經有的同名標籤（不分大小寫）會直接貼上。<a href="/roles/tags">管理標籤</a></div>
+    </div>
     <label>人格與背景</label><textarea name="Role.Persona" rows="4" placeholder="個性、立場、經歷">@Model.Role.Persona</textarea>
     <label>知識與技能</label><textarea name="Role.Skills" rows="3">@Model.Role.Skills</textarea>
     <label>記憶</label><textarea name="Role.Memory" rows="3" placeholder="過去對話留下的重點">@Model.Role.Memory</textarea>
@@ -23,7 +35,13 @@
     <div class="actions">
         <button class="primary">儲存</button>
         <a class="btn" href="/roles">返回</a>
-        @if (Model.Role.Id != 0) { <button class="danger" asp-page-handler="delete" onclick="return confirm('刪除這個角色？這個角色會從所有場次中移除。')">刪除</button> }
+        @if (Model.Role.Id != 0)
+        {
+            var warn = "刪除「" + Model.Role.Name + "」？\n\n" + (Model.Stages.All > 0 ? "他會從參加過的 " + Model.Stages.All + " 個場次中移除" + (Model.Stages.Open > 0 ? "（其中 " + Model.Stages.Open + " 場進行中）" : "") + "，已發過的訊息保留。\n" : "")
+                + "角色的設定、記憶、版本紀錄，以及在各場次的私下交代、內心獨白、自評與送出紀錄會一起刪除，無法復原。";
+            <button class="danger" asp-page-handler="delete" style="margin-left:auto" data-confirm="@warn">刪除角色</button>
+            <span class="small muted">@(Model.Stages.All > 0 ? "參加過 " + Model.Stages.All + " 個場次" : "沒有參加任何場次")</span>
+        }
     </div>
 </form>
 @if (Model.Versions.Count > 0)
@@ -50,4 +68,10 @@
             </div>
         }
     </details>
+}
+
+@section Scripts {
+<script>
+document.querySelectorAll('[data-confirm]').forEach(b => b.addEventListener('click', e => { if (!confirm(b.dataset.confirm)) e.preventDefault(); }));
+</script>
 }

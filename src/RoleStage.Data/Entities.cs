@@ -82,6 +82,39 @@ public class Role
 
     public IEnumerable<string> AliasList()
         => Aliases.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    /// <summary>貼在這個角色身上的標籤。</summary>
+    public List<RoleTag> Tags { get; set; } = [];
+}
+
+/// <summary>
+/// 角色的標籤，用來分類與篩選角色庫（比照 ChatNow 的標籤：名稱不分大小寫不重複、顏色用名稱、一個角色可以有多個）。
+/// 只是管理用的分類，不會出現在任何提示裡，也不給用戶端。
+/// </summary>
+public class Tag
+{
+    public const int MaxNameLength = 20;
+    /// <summary>最多可以建立的標籤數。</summary>
+    public const int MaxCount = 50;
+    /// <summary>可選的顏色（和 ChatNow 相同）；實際色碼由畫面決定。</summary>
+    public static readonly IReadOnlyList<string> Colors = ["blue", "green", "orange", "purple", "red", "teal", "pink", "yellow", "gray"];
+
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    /// <summary>不分大小寫比對名稱是否重複時使用。</summary>
+    public string NormalizedName { get; set; } = "";
+    public string Color { get; set; } = "gray";
+    public DateTime CreatedAt { get; set; }
+    public List<RoleTag> Roles { get; set; } = [];
+
+    public static string Normalize(string name) => name.Trim().ToUpperInvariant();
+}
+
+/// <summary>貼在某個角色身上的標籤。</summary>
+public class RoleTag
+{
+    public int TagId { get; set; }
+    public int RoleId { get; set; }
 }
 
 public enum StageStatus { Open = 0, Ended = 1 }

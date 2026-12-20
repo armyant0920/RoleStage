@@ -48,7 +48,7 @@ GET  /api/stages/{id}/messages?after=N&wait=25   取得角色的發言（長輪�
 
 | 方法 | 路徑 | 說明 |
 |---|---|---|
-| GET | `/api/roles` | 角色庫裡的角色：`id`、`key`、`name`、`aliases`、`color`。**拿不到**人格、記憶、技能、發言習慣。 |
+| GET | `/api/roles` | 角色庫裡的角色：`id`、`key`、`name`、`aliases`、`color`。**拿不到**人格、記憶、技能、發言習慣，也拿不到管理頁的標籤。 |
 
 ### 場次
 
