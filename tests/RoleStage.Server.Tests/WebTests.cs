@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using RoleStage.Data;
+using RoleStage.Data.Entities;
 using RoleStage.Server.Stages;
 
 namespace RoleStage.Server.Tests;
@@ -154,22 +155,15 @@ public class WebTests(TestFactory f) : IClassFixture<TestFactory>
     }
 
     [Fact]
-    public async Task 角色包和成品互通()
+    public async Task 角色包匯出和成品同格式()
     {
-        // 成品匯出的格式（虛構內容）
-        const string pack = """
-        {"format":"multi-role-chat-roles","version":1,"exported":"2026/12/20 上午9:00:00","roles":[
-         {"id":"mr8x1","name":"測試甲","color":"#ff2e7e","tier":"complex","aliases":["甲哥"],"persona":"人格甲","skills":"技能甲","style":"習慣甲","memory":"記憶甲"},
-         {"id":"mr8x2","name":"測試乙","color":"#1673c9","tier":"default","aliases":[],"persona":"人格乙","skills":"","style":"","memory":""}]}
-        """;
-        using (var scope = f.Services.CreateScope())
+        // 匯入角色包改在「匯入對話」逐一決定（ConversationTests、RolePackImportTests）；這裡驗證匯出的格式（虛構內容）
+        await f.DbAsync(async db =>
         {
-            var lib = scope.ServiceProvider.GetRequiredService<RoleLibrary>();
-            var r = await lib.ImportAsync(pack, includeMemory: true, default);
-            Assert.Equal(2, r.Added);
-            var again = await lib.ImportAsync(pack.Replace("人格甲", "人格甲（改）"), includeMemory: false, default);
-            Assert.Equal(2, again.Updated);
-        }
+            db.Roles.Add(new Role { Key = "mr8x1", Name = "測試甲", NormalizedName = "測試甲", Color = "#ff2e7e", Tier = "complex", Aliases = "甲哥", Persona = "人格甲（改）", Skills = "技能甲", Style = "習慣甲", Memory = "記憶甲" });
+            db.Roles.Add(new Role { Key = "mr8x2", Name = "測試乙", NormalizedName = "測試乙", Color = "#1673c9", Persona = "人格乙" });
+            return await db.SaveChangesAsync();
+        });
         var roles = await f.DbAsync(db => db.Roles.Where(x => x.Key.StartsWith("mr8x")).OrderBy(x => x.Key).ToListAsync());
         Assert.Equal("人格甲（改）", roles[0].Persona);
         Assert.Equal("記憶甲", roles[0].Memory);

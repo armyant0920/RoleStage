@@ -7,7 +7,7 @@ using RoleStage.Server.Stages;
 
 namespace RoleStage.Server.Pages.Stages;
 
-public class IndexModel(RoleStageDb db, StageService stages, StageExport export, RoleLibrary lib) : PageModel
+public class IndexModel(RoleStageDb db, StageService stages, StageExport export, RoleLibrary lib, PendingImports pending) : PageModel
 {
     public sealed record Row(int Id, string Name, string? ExternalRef, string? ClientName, StageStatus Status, bool Archived, string Roles, int Messages, DateTime? LastAt);
 
@@ -107,7 +107,7 @@ public class IndexModel(RoleStageDb db, StageService stages, StageExport export,
     private string Back() => "/stages" + (Show != null || Q != null ? "?show=" + Uri.EscapeDataString(Show ?? "") + "&q=" + Uri.EscapeDataString(Q ?? "") : "");
 
     /// <summary>匯入完整備份（成品或 RoleStage 匯出的 multi-role-chat）或角色包（multi-role-chat-roles）。</summary>
-    public async Task<IActionResult> OnPostImportAsync(IFormFile? file, string? text, bool updateSameName)
+    public async Task<IActionResult> OnPostImportAsync(IFormFile? file, string? text)
     {
         var ct = HttpContext.RequestAborted;
         string json;
@@ -121,18 +121,16 @@ public class IndexModel(RoleStageDb db, StageService stages, StageExport export,
         try
         {
             json = StageExport.CleanJson(json);
+            // 角色包：和成品一樣先逐一決定新建、整合、覆蓋或略過
             if (json.Contains("\"multi-role-chat-roles\"", StringComparison.Ordinal) && !json.Contains("\"rooms\"", StringComparison.Ordinal))
-            {
-                var x = await lib.ImportAsync(json, true, ct);
-                TempData["Flash"] = "這是角色包（只有角色，沒有場景）。" + x.Summary();
-            }
-            else
-            {
-                var x = await export.ImportBackupAsync(json, ct, updateSameName);
-                TempData["Flash"] = x.Summary();
-                // 只匯入一場時直接打開
-                if (x.StageIds.Count == 1 && x.Missing.Count == 0) return Redirect("/host/" + x.StageIds[0]);
-            }
+                return Redirect("/roles/convert?pending=" + pending.Put(json));
+            // 場景檔或完整備份：有角色和角色庫的名字相符時，先逐一決定怎麼處理，再匯入場次
+            if (await export.RolesToReviewAsync(StageExport.ParseBackup(json), ct) != null)
+                return Redirect("/roles/convert?scene=" + pending.Put(json));
+            var x = await export.ImportBackupAsync(json, ct);
+            TempData["Flash"] = x.Summary();
+            // 只匯入一場時直接打開
+            if (x.StageIds.Count == 1 && x.Missing.Count == 0) return Redirect("/host/" + x.StageIds[0]);
         }
         catch (StageException e)
         {

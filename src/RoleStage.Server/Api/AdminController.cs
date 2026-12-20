@@ -16,7 +16,8 @@ namespace RoleStage.Server.Api;
 [Route("api/admin")]
 [Authorize(Policy = AuthNames.AdminPolicy)]
 [ApiExplorerSettings(IgnoreApi = true)]
-public sealed class AdminController(ConversationImport conv, StageService stages, RoleStage.Data.RoleStageDb db) : ControllerBase, IActionFilter
+public sealed class AdminController(ConversationImport conv, StageService stages, StageExport export, PendingImports pending,
+    Microsoft.AspNetCore.Mvc.ViewFeatures.ITempDataDictionaryFactory tempData, RoleStage.Data.RoleStageDb db) : ControllerBase, IActionFilter
 {
     [NonAction]
     public void OnActionExecuting(ActionExecutingContext ctx)
@@ -64,7 +65,35 @@ public sealed class AdminController(ConversationImport conv, StageService stages
         return img == null ? ApiProblem.NotFound("image_not_found", "找不到這張圖") : File(img.Data, img.MediaType);
     }
 
-    /// <summary>寫入角色，需要時開一場。</summary>
+    /// <summary>
+    /// 寫入角色，需要時開一場。匯入場景檔或完整備份時（帶 Scene 權杖），角色照使用者的選擇處理完，接著匯入場次，
+    /// 場次裡引用這些角色的地方指向使用者選的角色；結果放在下一頁的提示。
+    /// </summary>
     [HttpPost("conversation/commit")]
-    public Task<ConvCommitResult> Commit(ConvCommitRequest req, CancellationToken ct) => conv.CommitAsync(req, ct);
+    public async Task<ConvCommitResult> Commit(ConvCommitRequest req, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(req.Scene)) return await conv.CommitAsync(req, ct);
+        var json = pending.Get(req.Scene) ?? throw new StageException(410, "import_expired", "匯入的內容已經過期（超過一小時或伺服器重新啟動過），請重新匯入");
+        StageExport.ParseBackup(json);
+        req.Pk = true;
+        req.MakeRoom = false;
+        var res = await conv.CommitAsync(req, ct);
+        var map = new Dictionary<string, int>();
+        foreach (var (i, role) in res.Targets)
+        {
+            var r = req.Roles[i];
+            foreach (var k in new[] { r.SrcName, r.SrcId, r.Name })
+                if (!string.IsNullOrWhiteSpace(k)) map.TryAdd(k.Trim().ToLowerInvariant(), role.Id);
+        }
+        var x = await export.ImportBackupAsync(json, ct, map);
+        pending.Remove(req.Scene);
+        var parts = new List<string>();
+        if (res.Created > 0) parts.Add("新建 " + res.Created + " 個");
+        if (res.Updated > 0) parts.Add("整合或覆蓋 " + res.Updated + " 個（更新前已存一版）");
+        if (res.Reused > 0) parts.Add("沿用角色庫的 " + res.Reused + " 個");
+        var temp = tempData.GetTempData(HttpContext);
+        temp["Flash"] = (parts.Count > 0 ? "角色：" + string.Join("、", parts) + "。" : "") + x.Summary();
+        temp.Save();
+        return new ConvCommitResult(res.Created, res.Updated, x.StageIds.Count == 1 ? x.StageIds[0] : null) { Reused = res.Reused };
+    }
 }

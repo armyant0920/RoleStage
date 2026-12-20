@@ -287,11 +287,8 @@ public sealed class StageExport(RoleStageDb db, RoleLibrary lib, TimeProvider ti
         return a >= 0 && b > a ? t[a..(b + 1)] : t;
     }
 
-    /// <summary>
-    /// 匯入完整備份或其他 AI 照「匯入引導」寫的場景檔。
-    /// updateSameName：檔案裡沒有 id、但和角色庫同名的角色，用檔案的設定更新（預設沿用角色庫的設定）。
-    /// </summary>
-    public async Task<BackupImportResult> ImportBackupAsync(string json, CancellationToken ct, bool updateSameName = false)
+    /// <summary>解析完整備份或場景檔（容忍 AI 輸出的說明文字、圍欄、多餘逗號與註解）。</summary>
+    public static JsonObject ParseBackup(string json)
     {
         JsonObject? j;
         try { j = JsonNode.Parse(CleanJson(json), documentOptions: new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip }) as JsonObject; }
@@ -301,6 +298,40 @@ public sealed class StageExport(RoleStageDb db, RoleLibrary lib, TimeProvider ti
         }
         if (j == null || (j["format"] is JsonNode fm && fm.ToString() != BackupFormat) || (j["format"] == null && j["rooms"] is not JsonArray))
             throw new StageException(400, "invalid_backup", "檔案格式不符：需要「多角色模擬」或 RoleStage 匯出的完整備份，或照匯入引導寫的場景檔（format 為 multi-role-chat）");
+        return j;
+    }
+
+    private static string Low(string t) => t.Trim().ToLowerInvariant();
+    private static IEnumerable<string> FileLabels(JsonObject x)
+        => new[] { x["name"] }.Concat(x["aliases"] as JsonArray ?? []).Select(n => n is JsonValue v && v.TryGetValue<string>(out var s) ? Low(s) : "").Where(s => s.Length > 0);
+    private static bool SameRole(JsonObject x, Role r)
+    {
+        var mine = new[] { r.Name }.Concat(r.AliasList()).Select(Low).ToHashSet();
+        return FileLabels(x).Any(mine.Contains);
+    }
+
+    /// <summary>
+    /// 檔案裡有沒有 id 對不到、但名稱或別名和角色庫相符的角色：有的話要先讓使用者逐一決定
+    /// 整合、覆蓋、沿用或另外新建（成品的 openPkg），回傳檔案裡全部的角色；沒有就回傳 null，直接匯入。
+    /// </summary>
+    public async Task<List<JsonObject>?> RolesToReviewAsync(JsonObject j, CancellationToken ct)
+    {
+        var roles = (j["roles"] as JsonArray ?? []).OfType<JsonObject>().Where(x => x["name"] is JsonValue v && v.TryGetValue<string>(out var n) && n.Trim().Length > 0).ToList();
+        if (roles.Count == 0) return null;
+        var lib0 = await db.Roles.AsNoTracking().ToListAsync(ct);
+        var keys = lib0.Select(r => r.Key).ToHashSet();
+        var hit = roles.Any(x => !(x["id"] is JsonValue v && v.TryGetValue<string>(out var id) && keys.Contains(id.Trim())) && lib0.Any(r => SameRole(x, r)));
+        return hit ? roles : null;
+    }
+
+    /// <summary>
+    /// 匯入完整備份或其他 AI 照「匯入引導」寫的場景檔。
+    /// roleMap：使用者在逐一選擇的畫面已經處理好的角色（檔案裡的名稱或 id，小寫 → 角色編號），這些角色不再建立或更新，
+    /// 場次裡引用它們的地方都指向對應的角色。沒有 roleMap 時，id 對不到、名稱只對到一個角色庫角色的，沿用角色庫的設定。
+    /// </summary>
+    public async Task<BackupImportResult> ImportBackupAsync(string json, CancellationToken ct, IReadOnlyDictionary<string, int>? roleMap = null)
+    {
+        var j = ParseBackup(json);
         var jRoles = j["roles"] as JsonArray ?? [];
         static string S(JsonNode? n, int max = 8000) => n is JsonValue v && v.TryGetValue<string>(out var s) ? (s.Length > max ? s[..max] : s) : "";
         static List<string> Ids(JsonNode? n) => n is JsonArray a ? a.Select(x => S(x)).Where(x => x.Length > 0).ToList() : [];
@@ -314,23 +345,18 @@ public sealed class StageExport(RoleStageDb db, RoleLibrary lib, TimeProvider ti
         var skipped = new List<string>();
         var count = await db.Roles.CountAsync(ct);
         var lib0 = await db.Roles.AsNoTracking().ToListAsync(ct);
-        static string Low(string t) => t.Trim().ToLowerInvariant();
+        int? Mapped(string k) => roleMap != null && k.Trim().Length > 0 && roleMap.TryGetValue(Low(k), out var id) ? id : null;
         foreach (var xn in jRoles)
         {
             if (xn is not JsonObject x || S(x["name"]).Trim().Length == 0) { skipped.Add("roles 裡有一個角色沒有名字"); continue; }
             var name = S(x["name"]).Trim();
             var key = S(x["id"]).Trim();
+            if (Mapped(name) != null || Mapped(key) != null) { nRoles++; continue; }
             var r = key.Length > 0 ? await db.Roles.FirstOrDefaultAsync(y => y.Key == key, ct) : null;
             if (r == null)
             {
-                var names = new[] { name }.Concat(Ids(x["aliases"])).Select(Low).ToHashSet();
-                var same = lib0.Where(y => names.Contains(Low(y.Name)) || y.AliasList().Any(a => Low(a) == Low(name))).ToList();
-                if (same.Count == 1)
-                {
-                    var hit = await db.Roles.FirstAsync(y => y.Id == same[0].Id, ct);
-                    if (!updateSameName) { reused.Add(hit.Name); continue; }
-                    r = hit;
-                }
+                var same = lib0.Where(y => SameRole(x, y)).ToList();
+                if (same.Count == 1) { reused.Add(same[0].Name); continue; }
             }
             var isNew = r == null;
             if (r == null) r = new Role { Key = key.Length > 0 ? TextUtil.Clip(key, 64) : RoleLibrary.NewKey(), Color = RoleLibrary.Colors[count++ % RoleLibrary.Colors.Length] };
@@ -366,6 +392,7 @@ public sealed class StageExport(RoleStageDb db, RoleLibrary lib, TimeProvider ti
         // 聊天室的參與者：id 或名稱都可以；對不到的回報
         int? RoleRef(string k)
         {
+            if (Mapped(k) is { } mid) return mid;
             var r = all.FirstOrDefault(y => y.Key == k);
             if (r != null) return r.Id;
             var id = ByName(k);
@@ -373,7 +400,7 @@ public sealed class StageExport(RoleStageDb db, RoleLibrary lib, TimeProvider ti
             return id;
         }
         // 歷史紀錄裡的發言者：對不到的保留原樣（舊備份可能有已刪除的角色），不回報
-        int? Speaker(string k) => all.FirstOrDefault(y => y.Key == k)?.Id ?? ByName(k);
+        int? Speaker(string k) => Mapped(k) ?? all.FirstOrDefault(y => y.Key == k)?.Id ?? ByName(k);
 
         var imageData = j["images"] as JsonObject ?? [];
         var stageIds = new List<int>();

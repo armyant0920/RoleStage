@@ -22,11 +22,31 @@ public class ScenarioImportTests(TestFactory f) : IClassFixture<TestFactory>
         }
     }
 
-    private async Task<HttpResponseMessage> ImportAsync(HttpClient b, string text, bool update = false)
+    private static async Task<HttpResponseMessage> ImportAsync(HttpClient b, string text)
+        => await Html.PostFormAsync(b, "/stages", "/stages?handler=import", new Dictionary<string, string> { ["text"] = text });
+
+    /// <summary>逐一決定畫面（/roles/convert）的開機資料。</summary>
+    internal static async Task<System.Text.Json.Nodes.JsonNode> BootAsync(HttpClient b, string url)
     {
-        var form = new Dictionary<string, string> { ["text"] = text };
-        if (update) form["updateSameName"] = "true";
-        return await Html.PostFormAsync(b, "/stages", "/stages?handler=import", form);
+        var html = await b.GetStringAsync(url);
+        return System.Text.Json.Nodes.JsonNode.Parse(Regex.Match(html, "<script id=\"cv-boot\" type=\"application/json\">(.*?)</script>", RegexOptions.Singleline).Groups[1].Value)!;
+    }
+
+    /// <summary>照逐一決定畫面送出：actions 是檔案裡每個角色（照順序）的處理方式。</summary>
+    private static async Task<HttpResponseMessage> CommitAsync(HttpClient b, string token, System.Text.Json.Nodes.JsonArray fileRoles, params (string Action, string? Name)[] actions)
+    {
+        var roles = fileRoles.Select((x, i) => new
+        {
+            action = actions[i].Action, name = actions[i].Name ?? x!["name"]!.GetValue<string>(), srcName = x!["name"]!.GetValue<string>(),
+            labels = new[] { x["name"]!.GetValue<string>() }, tier = "default", color = "",
+            persona = x["persona"]?.GetValue<string>() ?? "", skills = x["skills"]?.GetValue<string>() ?? "", style = x["style"]?.GetValue<string>() ?? "", memory = x["memory"]?.GetValue<string>() ?? "", srcId = (string?)null,
+        }).ToArray();
+        var req = new HttpRequestMessage(HttpMethod.Post, "/api/admin/conversation/commit")
+        {
+            Content = System.Net.Http.Json.JsonContent.Create(new { pk = true, roomName = "", topic = "", makeRoom = false, scene = token, roles, merges = Array.Empty<object>(), messages = Array.Empty<object>() }),
+        };
+        req.Headers.Add("X-RoleStage", "1");
+        return await b.SendAsync(req);
     }
 
     private async Task CleanAsync()
@@ -84,23 +104,66 @@ public class ScenarioImportTests(TestFactory f) : IClassFixture<TestFactory>
     }
 
     [Fact]
-    public async Task 角色庫已有同名角色_預設沿用_勾選才更新()
+    public async Task 角色庫已有同名角色_先逐一決定_沿用覆蓋或另外新建()
     {
         await CleanAsync();
-        var old = await f.AddRoleAsync("林組長", persona: "角色庫原本的人格");
+        var old = await f.AddRoleAsync("林組長", persona: "角色庫原本的人格", aliases: ["組長"]);
         var b = Browser();
         await Html.LoginAsync(b);
-        var r = await ImportAsync(b, Example);
-        var id = int.Parse(r.Headers.Location!.OriginalString.Split('/').Last());
-        Assert.Contains("沿用角色庫的：林組長", await b.GetStringAsync("/host/" + id));
-        Assert.Equal(1, await f.DbAsync(db => db.Roles.CountAsync(x => x.Name == "林組長")));
-        Assert.Equal("角色庫原本的人格", await f.DbAsync(db => db.Roles.Where(x => x.Id == old.Id).Select(x => x.Persona).SingleAsync()));
-        Assert.Contains(old.Id, await f.DbAsync(db => db.StageRoles.Where(x => x.StageId == id).Select(x => x.RoleId).ToListAsync()));
 
-        await ImportAsync(b, Example, update: true);
+        // 有相符的角色：先到逐一決定的畫面，還沒有建立任何東西
+        var r = await ImportAsync(b, Example);
+        Assert.Equal(HttpStatusCode.Redirect, r.StatusCode);
+        var url = r.Headers.Location!.OriginalString;
+        Assert.StartsWith("/roles/convert?scene=", url);
+        Assert.Equal(0, await f.DbAsync(db => db.Stages.CountAsync(x => x.Name == "週五急單協調")));
+        Assert.Equal(0, await f.DbAsync(db => db.Roles.CountAsync(x => x.Name == "Amy")));
+        var boot = await BootAsync(b, url);
+        var fileRoles = boot["scene"]!["roles"]!.AsArray();
+        Assert.Equal(["林組長", "Amy"], fileRoles.Select(x => x!["name"]!.GetValue<string>()));
+        Assert.Equal(["週五急單協調"], boot["scene"]!["rooms"]!.AsArray().Select(x => x!.GetValue<string>()));
+        Assert.Null(fileRoles[0]!["thoughts"]);
+
+        // 沿用角色庫的林組長，Amy 新建
+        var token = url.Split('=')[1];
+        var c = await CommitAsync(b, token, fileRoles, ("use:" + old.Id, null), ("new", null));
+        Assert.Equal(HttpStatusCode.OK, c.StatusCode);
+        var id = (await c.Json())["stageId"]!.GetValue<int>();
+        var host = await b.GetStringAsync("/host/" + id);
+        Assert.Contains("角色：新建 1 個、沿用角色庫的 1 個。已匯入 1 場", host);
+        Assert.Equal("角色庫原本的人格", await f.DbAsync(db => db.Roles.Where(x => x.Id == old.Id).Select(x => x.Persona).SingleAsync()));
         Assert.Equal(1, await f.DbAsync(db => db.Roles.CountAsync(x => x.Name == "林組長")));
+        var amy = await f.DbAsync(db => db.Roles.SingleAsync(x => x.Name == "Amy"));
+        var s = await f.DbAsync(db => db.Stages.Include(x => x.Roles).Include(x => x.Documents).SingleAsync(x => x.Id == id));
+        Assert.Equal([old.Id, amy.Id], s.Roles.OrderBy(x => x.Position).Select(x => x.RoleId));
+        Assert.StartsWith("如果要接", s.Roles.Single(x => x.RoleId == old.Id).Brief);
+        Assert.Equal([old.Id], s.Documents.Single().VisibleRoleIdList());
+        Assert.Equal(old.Id, await f.DbAsync(db => db.StageMessages.Where(m => m.StageId == id).OrderBy(m => m.Seq).Select(m => m.RoleId).LastAsync()));
+        // 權杖用過就失效
+        Assert.Equal(HttpStatusCode.Gone, (await CommitAsync(b, token, fileRoles, ("use:" + old.Id, null), ("use:" + amy.Id, null))).StatusCode);
+
+        // 再匯入一次：兩個都相符。林組長覆蓋（存一版），Amy 另外新建成別的名字，場次裡的 Amy 指向新的角色
+        url = (await ImportAsync(b, Example)).Headers.Location!.OriginalString;
+        fileRoles = (await BootAsync(b, url))["scene"]!["roles"]!.AsArray();
+        c = await CommitAsync(b, url.Split('=')[1], fileRoles, ("ow:" + old.Id, null), ("new", "Amy（新）"));
+        id = (await c.Json())["stageId"]!.GetValue<int>();
         Assert.StartsWith("倉儲物流組長", await f.DbAsync(db => db.Roles.Where(x => x.Id == old.Id).Select(x => x.Persona).SingleAsync()));
         Assert.Equal("角色庫原本的人格", await f.DbAsync(db => db.RoleVersions.Where(x => x.RoleId == old.Id).Select(x => x.Persona).SingleAsync()));
+        var amy2 = await f.DbAsync(db => db.Roles.SingleAsync(x => x.Name == "Amy（新）"));
+        Assert.Equal([old.Id, amy2.Id], await f.DbAsync(db => db.StageRoles.Where(x => x.StageId == id).OrderBy(x => x.Position).Select(x => x.RoleId).ToListAsync()));
+        Assert.Contains(amy2.Id, await f.DbAsync(db => db.StageMessages.Where(m => m.StageId == id && m.RoleId != null).Select(m => m.RoleId!.Value).ToListAsync()));
+        await f.DbAsync(async db => { await db.Roles.Where(x => x.Name == "Amy（新）").ExecuteDeleteAsync(); return 0; });
+    }
+
+    [Fact]
+    public async Task 過期的匯入_提示重新匯入()
+    {
+        var b = Browser();
+        await Html.LoginAsync(b);
+        var boot = await BootAsync(b, "/roles/convert?scene=nope");
+        Assert.Contains("已經過期", boot["err"]!.GetValue<string>());
+        Assert.Null(boot["scene"]);
+        Assert.Equal(HttpStatusCode.Gone, (await CommitAsync(b, "nope", [])).StatusCode);
     }
 
     [Fact]

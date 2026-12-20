@@ -9,7 +9,8 @@ namespace RoleStage.Server.Stages;
 /// <summary>分析結果裡的一位發言者（或角色包裡的一個角色），以及使用者選的處理方式。</summary>
 public sealed class ConvRole
 {
-    /// <summary>new（新建）、host（當作主持人）、skip（不建立）、角色編號（整合進既有角色）、ow:角色編號（覆蓋既有角色）。</summary>
+    /// <summary>new（新建）、host（當作主持人）、skip（不建立）、角色編號（整合進既有角色）、ow:角色編號（覆蓋既有角色）、
+    /// use:角色編號（匯入場景檔時沿用既有角色，不改設定）。</summary>
     public string Action { get; set; } = "new";
     public string Name { get; set; } = "";
     public List<string> Labels { get; set; } = [];
@@ -21,6 +22,8 @@ public sealed class ConvRole
     public string Memory { get; set; } = "";
     /// <summary>角色包裡的 id（新建時沿用，角色庫已有則不用）。</summary>
     public string? SrcId { get; set; }
+    /// <summary>檔案裡原本的名字（匯入場景檔時，場次用這個名字引用角色；畫面上可以改名）。</summary>
+    public string? SrcName { get; set; }
 }
 
 /// <summary>整合後的設定（可以先由 AI 產生，再讓使用者修改）。</summary>
@@ -55,9 +58,16 @@ public sealed class ConvCommitRequest
     /// <summary>同時開一場，把原對話放進公開面板。</summary>
     public bool MakeRoom { get; set; }
     public List<ConvMessage> Messages { get; set; } = [];
+    /// <summary>匯入場景檔或完整備份時的權杖（PendingImports）：角色處理完後接著匯入場次。</summary>
+    public string? Scene { get; set; }
 }
 
-public sealed record ConvCommitResult(int Created, int Updated, int? StageId);
+public sealed record ConvCommitResult(int Created, int Updated, int? StageId)
+{
+    /// <summary>每個角色（Roles 裡的位置）最後對應到的角色；不給用戶端。</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public Dictionary<int, Role> Targets { get; init; } = [];
+    public int Reused { get; init; }
+}
 
 public sealed record MergeResult(string Persona, string Skills, string Style, string Memory, string Changes, string? Error, long LogId);
 
@@ -152,6 +162,13 @@ public sealed class ConversationImport(RoleStageDb db, RoleLibrary lib, StageSer
             target[i] = role;
             nUp++;
         }
+        var reused = 0;
+        for (var i = 0; i < req.Roles.Count; i++)
+        {
+            var r = req.Roles[i];
+            if (!r.Action.StartsWith("use:", StringComparison.Ordinal) || !int.TryParse(r.Action[4..], out var rid)) continue;
+            if (await db.Roles.FirstOrDefaultAsync(x => x.Id == rid, ct) is { } role) { target[i] = role; reused++; }
+        }
         foreach (var m in req.Merges)
         {
             var role = await db.Roles.FirstOrDefaultAsync(x => x.Id == m.RoleId, ct);
@@ -202,6 +219,6 @@ public sealed class ConversationImport(RoleStageDb db, RoleLibrary lib, StageSer
             await db.SaveChangesAsync(ct);
             stageId = s.Id;
         }
-        return new ConvCommitResult(nNew, nUp, stageId);
+        return new ConvCommitResult(nNew, nUp, stageId) { Targets = target, Reused = reused };
     }
 }

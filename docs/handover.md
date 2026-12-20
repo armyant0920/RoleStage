@@ -99,7 +99,7 @@ tests/parity/make-fixtures.js      用成品自己的函式產生提示對照資
 | `MeetingTests` | 記憶草稿只有自己的內容、寫入格式與版本、整理記憶、版本上限與還原、觀察報告的隔離與保存 |
 | `ExportTests`、`SetupPageTests`、`ConversationTests` | 匯出、備份往返、匯入成品格式、另存、場次清單；場景設定頁；從對話紀錄建立 |
 | `ImageTests`、`InviteTests` | 附圖的可見範圍與洩漏、不接受圖片的來源、備份；參與者與觀察員看得到什麼、耳語、撤銷 |
-| `ScenarioImportTests`、`RolePackImportTests` | 引導裡的範例（加上 AI 的說明文字）能匯入；同名角色不重複建立；引導頁只附角色名稱 |
+| `ScenarioImportTests`、`RolePackImportTests` | 引導裡的範例（加上 AI 的說明文字）能匯入；相符的角色先逐一決定（沿用、覆蓋、另外新建），場次指向選的角色；引導頁只附角色名稱 |
 | `WebTests`、`SetupTests`、`BackendTests` | 管理頁、主持連結、精靈；三種 AI 來源（含 effort、附圖的送法） |
 
 - `TestFactory` 對每個測試類別建一個新的資料庫，結束後刪除；AI 換成 `FakeAi`，並關掉發言停頓。
@@ -133,7 +133,7 @@ tests/parity/make-fixtures.js      用成品自己的函式產生提示對照資
 - **收回訊息時，「誰看過」以送出紀錄的時間判斷**：收回前被送過提示的角色就算看過。
 - 輪流發言的「設定是否改過」以 `Stage.UpdatedAt` 判斷，對應成品的 `r.rev`。
 - 收回的訊息的附圖不送給角色（成品會送）；受試模式改成邀請連結。都寫在 `decisions.md`。
-- 匯入沒有 id 的角色時照名稱或別名對到角色庫（成品一律新建）：場景檔預設沿用角色庫的設定，「直接匯入角色包」則更新它。見 `decisions.md`。
+- 匯入場景檔或完整備份時，名稱或別名和角色庫相符的角色先逐一決定整合、覆蓋、沿用或另外新建（成品一律新建）；角色包一律先逐一決定。見 `decisions.md`。
 
 ## 10. 驗收時給擁有者的說明
 

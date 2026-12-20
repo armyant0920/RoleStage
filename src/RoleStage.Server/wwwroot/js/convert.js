@@ -13,7 +13,7 @@
   const color = c => /^#[0-9a-f]{6}$/i.test(c || '') ? c : '#7a8a90';
   const CV_FIELDS = [['persona', '人格與背景'], ['skills', '知識與技能'], ['style', '發言習慣'], ['memory', '記憶']];
   const norm = t => String(t || '').replace(/\s+/g, '').toLowerCase();
-  let C = { step: 'input', text: boot.text || '' };
+  let C = { step: 'input', text: boot.text || '', err: boot.err || '' };
 
   // 讀文字檔：先當 UTF-8，不是的話改用 Big5（台灣 Windows 記事本的舊預設）
   async function readText(f) {
@@ -118,14 +118,16 @@
     return { msgs: msgs.map(m => ({ sp: m.sp, text: m.text.replace(/\n{2,}/g, '\n').trim() })).filter(m => m.text), skipped };
   }
   const convSpeakers = R => R.roles.map((r, i) => ({ labels: r.labels, idx: i, name: r.name, self: !!r.self, host: r.action === 'host' }));
-  const isUpdate = a => a !== 'new' && a !== 'skip' && a !== 'host' && !String(a).startsWith('ow:') && !!getRole(a);
+  const isUpdate = a => a !== 'new' && a !== 'skip' && a !== 'host' && !String(a).startsWith('ow:') && !String(a).startsWith('use:') && !!getRole(a);
   function updateGroups(R) { const g = new Map(); R.roles.forEach((r, i) => { if (isUpdate(r.action)) { if (!g.has(r.action)) g.set(r.action, []); g.get(r.action).push(i); } }); return g; }
   function actOptions(r) {
     const pk = C.src === 'pkg';
     return (r.self ? '<option value="host"' + (r.action === 'host' ? ' selected' : '') + '>當作主持人（我自己），不建角色</option>' : '') + '<option value="new"' + (r.action === 'new' ? ' selected' : '') + '>新建角色</option>' +
       boot.roles.map(x => '<option value="' + x.id + '"' + (String(r.action) === String(x.id) ? ' selected' : '') + '>' + (pk ? '整合進既有角色：' : '更新既有角色：') + esc(x.name) + (String(r.match) === String(x.id) ? '（相符）' : '') + '</option>').join('') +
       (pk ? boot.roles.map(x => '<option value="ow:' + x.id + '"' + (r.action === 'ow:' + x.id ? ' selected' : '') + '>覆蓋既有角色：' + esc(x.name) + '</option>').join('') : '') +
-      '<option value="skip"' + (r.action === 'skip' ? ' selected' : '') + '>不建立</option>';
+      // 匯入場景檔：場次裡會用到這個角色，所以不能略過，改成可以沿用既有角色、不改設定
+      (C.scene ? boot.roles.map(x => '<option value="use:' + x.id + '"' + (r.action === 'use:' + x.id ? ' selected' : '') + '>沿用既有角色：' + esc(x.name) + '（不改設定）</option>').join('') :
+        '<option value="skip"' + (r.action === 'skip' ? ' selected' : '') + '>不建立</option>');
   }
 
   // 貼上的是 JSON 檔（角色包或完整備份）時回傳 { j }；看得出是角色包但 JSON 壞掉時回傳 { err }；其他（一般對話）回傳 null。
@@ -147,16 +149,16 @@
   }
 
   // 成品的 openPkg：角色包逐一選擇處理方式
-  function openPkg(j) {
+  function openPkg(j, scene) {
     const str = (v, n) => typeof v === 'string' ? v.slice(0, n) : '';
     const roles = (Array.isArray(j.roles) ? j.roles : []).filter(x => x && typeof x.name === 'string' && x.name.trim()).slice(0, 40).map(x => {
       const name = x.name.trim().slice(0, 20), labels = uniq([name, ...(Array.isArray(x.aliases) ? x.aliases : []).filter(a => typeof a === 'string' && a.trim()).map(a => a.trim().slice(0, 40))]).slice(0, 20);
       const byKey = typeof x.id === 'string' && boot.roles.find(r => r.key === x.id);
       const m = byKey || autoMatch(name, labels);
-      return { action: m ? String(m.id) : 'new', match: m ? String(m.id) : null, srcId: str(x.id, 40), name, labels, tier: TIERS[x.tier] ? x.tier : 'default', color: color(x.color), persona: str(x.persona, 3000), skills: str(x.skills, 3000), style: str(x.style, 2000), memory: str(x.memory, 4000) };
+      return { action: m ? String(m.id) : 'new', match: m ? String(m.id) : null, srcId: str(x.id, 40), srcName: x.name.trim(), name, labels, tier: TIERS[x.tier] ? x.tier : 'default', color: color(x.color), persona: str(x.persona, 3000), skills: str(x.skills, 3000), style: str(x.style, 2000), memory: str(x.memory, 4000) };
     });
     if (!roles.length) { C.err = '檔案裡沒有角色'; draw(); return; }
-    C = { step: 'review', src: 'pkg', text: '', raw: '', makeRoom: false, merges: null, result: { roomName: '', topic: '', roles } };
+    C = { step: 'review', src: 'pkg', scene: scene || null, text: '', raw: '', makeRoom: false, merges: null, result: { roomName: '', topic: '', roles } };
     draw();
   }
 
@@ -178,21 +180,26 @@
       const R = c.result, pk = c.src === 'pkg', parsed = pk ? { msgs: [], skipped: 0 } : parseTranscript(c.text, convSpeakers(R));
       const counts = R.roles.map((r, i) => parsed.msgs.filter(m => m.sp.idx === i).length), hostN = parsed.msgs.filter(m => m.sp.host).length;
       const nUp = updateGroups(R).size;
-      body.innerHTML = (pk ? '<p style="margin-top:0">從檔案讀到 ' + R.roles.length + ' 個角色。名稱、別名或 ID 對得到角色庫裡的角色時，預設整合；也可以改成覆蓋、新建或略過。</p>' :
+      body.innerHTML = (c.scene ? '<p style="margin-top:0">要匯入的場景檔（' + esc(c.scene.rooms.map(n => '「' + n + '」').join('') || '沒有場景') + '）裡有 ' + R.roles.length + ' 個角色，其中有些和角色庫裡的角色名稱或別名相符，可能是同一個人。請逐一決定：整合（請 AI 把新舊設定合在一起）、覆蓋、沿用角色庫原本的設定，或另外新建。決定後接著建立場次。</p>' :
+        pk ? '<p style="margin-top:0">從檔案讀到 ' + R.roles.length + ' 個角色。名稱、別名或 ID 對得到角色庫裡的角色時，預設整合；也可以改成覆蓋、新建或略過。</p>' :
         '<div class="rolecard" style="margin-bottom:14px"><label class="chk"><input type="checkbox" id="cv-room"' + (c.makeRoom !== false ? ' checked' : '') + ' />同時開一場，把原對話放進公開面板，讓角色接著聊</label>' +
         '<p class="small muted" style="margin:2px 0 10px">辨識出 ' + parsed.msgs.length + ' 則訊息' + (hostN ? '，其中 ' + hostN + ' 則歸給主持人' : '，沒有訊息歸給主持人') + (parsed.skipped ? '；開頭 ' + parsed.skipped + ' 行對不到發言者，已略過' : '') + '。</p>' +
         '<label for="cv-name">場次名稱</label><input type="text" id="cv-name" maxlength="40" value="' + esc(R.roomName) + '" /><label for="cv-topic">主題與背景 <span class="small muted">所有參與者都看得到</span></label><textarea id="cv-topic">' + esc(R.topic) + '</textarea></div>') +
         '<h2>' + (pk ? '匯入的角色' : '辨識出的發言者') + '（' + R.roles.length + '）</h2>' + (R.roles.length ? R.roles.map((r, i) => {
           const up = isUpdate(r.action), tgt = up ? getRole(r.action) : null, ow = String(r.action).startsWith('ow:') ? getRole(r.action.slice(3)) : null, pre = up ? (pk ? '匯入的' : '這段對話推斷的') : '';
+          const use = String(r.action).startsWith('use:') ? getRole(r.action.slice(4)) : null;
+          const dup = r.action === 'new' && boot.roles.some(x => [x.name, ...(x.aliases || [])].map(norm).includes(norm(r.name)));
           return '<div class="rolecard" style="border-left:5px solid ' + color(up ? tgt.color : ow ? ow.color : r.color) + '">' + (r.self ? '<p class="small" style="margin:0 0 8px;font-weight:600">匯出者：沒有署名、後面跟著「已讀」的訊息都算這個人的。' + (r.match && getRole(r.match) ? '名稱和角色庫裡的「' + esc(getRole(r.match).name) + '」相符，預設整合' : '預設當作主持人') + '，也可以改成其他處理方式。</p>' : '') +
             '<div class="row"><div><label>處理方式</label><select data-cvact="' + i + '">' + actOptions(r) + '</select></div><p class="small muted" style="margin:30px 0 0">' + (pk ? '名稱與別名：「' + esc(r.labels.join('」「')) + '」' : '紀錄中寫作「' + esc(r.labels.join('」「')) + '」・' + counts[i] + ' 則發言') + '</p></div>' +
-            (r.action === 'host' ? '<p class="small muted" style="margin:6px 0 0">發言會以主持人身分放進面板。</p>' : r.action === 'skip' ? '<p class="small muted" style="margin:6px 0 0">不建立角色；發言會以這個名字放進面板（不算在場的人）。</p>' :
+            (use ? '<p class="small" style="margin:6px 0 0">場次裡的「' + esc(r.srcName || r.name) + '」由角色庫的「' + esc(use.name) + '」擔任，沿用原本的設定，檔案裡的設定不採用。</p>' :
+              r.action === 'host' ? '<p class="small muted" style="margin:6px 0 0">發言會以主持人身分放進面板。</p>' : r.action === 'skip' ? '<p class="small muted" style="margin:6px 0 0">不建立角色；發言會以這個名字放進面板（不算在場的人）。</p>' :
               (up ? '<p class="small" style="margin:6px 0 0">' + (pk ? '下一步會把以下匯入的設定，整合進「' + esc(tgt.name) + '」原本的設定。' : '下一步會把以下推斷，連同這次的 ' + counts[i] + ' 則發言，整合進「' + esc(tgt.name) + '」原本的設定。') + '</p>' : ow ? '<p class="small" style="margin:6px 0 0">儲存時會用以下內容覆蓋「' + esc(ow.name) + '」的人格、技能、發言習慣與記憶，名稱和代表色不變（覆蓋前會存一版）。</p>' :
+                (dup ? '<p class="small bad" style="margin:6px 0 0">角色庫已經有叫「' + esc(r.name) + '」的角色，另外新建會有兩個同名的角色，建議改個名字。</p>' : '') +
                 '<div class="row"><div><label>名稱</label><input type="text" data-cv="' + i + '" data-k="name" maxlength="20" value="' + esc(r.name) + '" /></div><div><label>模型等級</label><select data-cv="' + i + '" data-k="tier">' + Object.entries(TIERS).map(([k, v]) => '<option value="' + k + '"' + (r.tier === k ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></div></div>') +
               CV_FIELDS.map(([k, label]) => '<label>' + pre + label + '</label><textarea data-cv="' + i + '" data-k="' + k + '">' + esc(r[k]) + '</textarea>').join('')) + '</div>';
         }).join('') : '<p class="bad">沒有辨識出角色，回上一步換一段對話試試。</p>') +
         (pk ? '' : '<details style="margin-top:8px"><summary class="small">AI 的原始分析結果</summary><pre>' + esc(c.raw || '') + '</pre></details>');
-      foot.innerHTML = '<button id="cv-back">回上一步</button><button class="primary" id="cv-make"' + (R.roles.length ? '' : ' disabled') + '>' + (nUp ? '下一步：整合 ' + nUp + ' 個既有角色' : pk ? '匯入' : '建立角色') + '</button>';
+      foot.innerHTML = (c.scene ? '<a class="btn" href="/stages#import">取消匯入</a>' : '<button id="cv-back">回上一步</button>') + '<button class="primary" id="cv-make"' + (R.roles.length ? '' : ' disabled') + '>' + (nUp ? '下一步：整合 ' + nUp + ' 個既有角色' : c.scene ? '匯入場次' : pk ? '匯入' : '建立角色') + '</button>';
     } else if (c.step === 'merge') {
       body.innerHTML = '<p style="margin-top:0">以下是整合後的設定，可以直接修改。展開「原本的設定」可以對照。按「儲存」才會寫入角色庫（寫入前會存一版）。</p>' + c.merges.map((m, k) => {
         const role = getRole(m.roleId); if (!role) return '';
@@ -201,7 +208,8 @@
           (m.newAliases.length ? '<p class="small muted" style="margin:0 0 10px">會加入別名：' + esc(m.newAliases.join('、')) + '</p>' : '') +
           CV_FIELDS.map(([f, label]) => '<label>' + label + '</label><textarea data-mg="' + k + '" data-k="' + f + '" style="min-height:' + (f === 'memory' ? 110 : 84) + 'px">' + esc(m.out[f]) + '</textarea>').join('') +
           '<details><summary class="small">原本的設定</summary><pre>' + esc(CV_FIELDS.map(([f, label]) => label + '：' + (m.before[f] || '（空）')).join('\n\n')) + '</pre></details></div>';
-      }).join('') + (c.result.roles.some(r => r.action === 'new') ? '<p class="small muted">另外會新建 ' + c.result.roles.filter(r => r.action === 'new').length + ' 個角色。</p>' : '');
+      }).join('') + (c.result.roles.some(r => r.action === 'new') ? '<p class="small muted">另外會新建 ' + c.result.roles.filter(r => r.action === 'new').length + ' 個角色。</p>' : '') +
+        (c.scene ? '<p class="small muted">儲存後接著建立場次。</p>' : '');
       foot.innerHTML = '<button id="cv-back2">回上一步</button><button class="primary" id="cv-save">儲存</button>';
     }
   }
@@ -237,7 +245,8 @@
   async function next() {
     read();
     const c = C, R = c.result, groups = updateGroups(R), pk = c.src === 'pkg';
-    if (!R.roles.some(r => (r.action === 'new' && r.name) || String(r.action).startsWith('ow:')) && !groups.size) { alert('沒有要建立或更新的角色'); return; }
+    if (R.roles.some(r => r.action === 'new' && !r.name)) { alert('新建的角色需要名字'); return; }
+    if (!c.scene && !R.roles.some(r => (r.action === 'new' && r.name) || String(r.action).startsWith('ow:')) && !groups.size) { alert('沒有要建立或更新的角色'); return; }
     if (!groups.size) return commit();
     c.step = 'merging'; draw();
     const parsed = pk ? { msgs: [] } : parseTranscript(c.text, convSpeakers(R));
@@ -265,13 +274,14 @@
     if (btn) { btn.disabled = true; btn.textContent = '儲存中…'; }
     try {
       const r = await call('conversation/commit', {
-        pk: c.src === 'pkg', roomName: R.roomName, topic: R.topic, makeRoom: !!c.makeRoom && c.src !== 'pkg',
-        roles: R.roles.map(x => ({ action: String(x.action), name: x.name, labels: x.labels, tier: x.tier, color: x.color, persona: x.persona, skills: x.skills, style: x.style, memory: x.memory, srcId: x.srcId || null })),
+        pk: c.src === 'pkg', roomName: R.roomName, topic: R.topic, makeRoom: !!c.makeRoom && c.src !== 'pkg', scene: c.scene ? c.scene.token : null,
+        roles: R.roles.map(x => ({ action: String(x.action), name: x.name, labels: x.labels, tier: x.tier, color: x.color, persona: x.persona, skills: x.skills, style: x.style, memory: x.memory, srcId: x.srcId || null, srcName: x.srcName || null })),
         merges: (c.step === 'merge' ? c.merges : []).map(m => ({ roleId: m.roleId, idxs: m.idxs, persona: m.out.persona, skills: m.out.skills, style: m.out.style, memory: m.out.memory, newAliases: m.newAliases })),
         messages: parsed.msgs.map(m => ({ idx: m.sp.host ? null : m.sp.idx, host: !!m.sp.host, name: m.sp.name || '', text: m.text })),
       });
       const msg = [r.created ? '新建 ' + r.created + ' 個角色' : '', r.updated ? '更新 ' + r.updated + ' 個角色' : '', r.stageId ? '開了一場' : ''].filter(Boolean).join('、') || '沒有變更';
-      location.href = r.stageId ? '/host/' + r.stageId : '/roles?msg=' + encodeURIComponent(msg);
+      // 匯入場景檔：結果由伺服器放在下一頁的提示
+      location.href = r.stageId ? '/host/' + r.stageId : c.scene ? '/stages' : '/roles?msg=' + encodeURIComponent(msg);
     } catch (e) {
       alert('儲存失敗：' + e.message);
       if (btn) { btn.disabled = false; btn.textContent = '儲存'; }
@@ -298,6 +308,8 @@
   });
   document.addEventListener('input', e => { if (e.target.id === 'cv-text') $('#cv-len').textContent = e.target.value.length + ' 字'; });
   draw();
+  // 「場次」頁匯入的場景檔，有角色和角色庫相符：先逐一決定
+  if (boot.scene) { const h = document.querySelector('h1'); if (h) h.textContent = '匯入場景：先決定角色怎麼處理'; openPkg({ roles: boot.scene.roles }, boot.scene); }
   // 從角色庫頁貼上或選檔送來的：直接開始
-  if (boot.autostart) analyze();
+  else if (boot.autostart) analyze();
 })();

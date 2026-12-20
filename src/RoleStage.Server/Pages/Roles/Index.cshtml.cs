@@ -8,34 +8,12 @@ using RoleStage.Server.Stages;
 
 namespace RoleStage.Server.Pages.Roles;
 
-public class IndexModel(RoleStageDb db, RoleLibrary lib, TimeProvider time) : PageModel
+public class IndexModel(RoleStageDb db, TimeProvider time) : PageModel
 {
     public List<Role> Roles = [];
-    public string? ImportMessage, Error;
+    public string? Error;
 
     public async Task OnGetAsync() => Roles = await db.Roles.AsNoTracking().OrderBy(r => r.Name).ToListAsync();
-
-    public async Task<IActionResult> OnPostImportAsync(IFormFile? file, string? json, bool includeMemory)
-    {
-        var text = json;
-        if (file != null && file.Length > 0)
-        {
-            if (file.Length > 5_000_000) { Error = "檔案太大"; await OnGetAsync(); return Page(); }
-            text = await Infrastructure.TextFiles.ReadAsync(file, HttpContext.RequestAborted);
-        }
-        if (string.IsNullOrWhiteSpace(text)) { Error = "請選擇檔案或貼上 JSON"; await OnGetAsync(); return Page(); }
-        try
-        {
-            var res = await lib.ImportAsync(text, includeMemory, HttpContext.RequestAborted);
-            ImportMessage = res.Summary();
-        }
-        catch (StageException e)
-        {
-            Error = e.Message;
-        }
-        await OnGetAsync();
-        return Page();
-    }
 
     public async Task<IActionResult> OnPostExportAsync(int[] ids, bool includeMemory)
     {

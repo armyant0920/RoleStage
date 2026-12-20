@@ -61,12 +61,12 @@ document.getElementById('all').addEventListener('change', e => document.querySel
 
 <h2 id="import">匯入</h2>
 <form method="post" asp-page-handler="import" enctype="multipart/form-data" class="card">
-    <p style="margin-top:0">可以匯入：「多角色模擬」成品或 RoleStage 匯出的完整備份、角色包，或<b>請其他 AI 照<a href="/stages/import-guide">匯入引導</a>寫的場景檔</b>。檔案裡的新角色會同時建進角色庫，場景一律建成新的場次。</p>
+    <p style="margin-top:0">可以匯入：「多角色模擬」成品或 RoleStage 匯出的完整備份、角色包，或<b>請其他 AI 照<a href="/stages/import-guide">匯入引導</a>寫的場景檔</b>。檔案裡的角色會同時建進角色庫，場景一律建成新的場次。</p>
     <label for="imp-text">貼上 JSON（其他 AI 的回覆可以整段貼上，前後的說明文字與 ```json 會自動去掉）</label>
     <textarea id="imp-text" name="text" rows="8" placeholder='{"format":"multi-role-chat","version":1,"roles":[…],"rooms":[…]}'></textarea>
     <label for="imp-file">或選擇檔案（.json）</label>
     <input type="file" id="imp-file" name="file" accept=".json,.txt,application/json" />
-    <label class="chk"><input type="checkbox" name="updateSameName" value="true" />檔案裡的角色和角色庫同名時，用檔案的設定更新（更新前會存一版）；不勾就沿用角色庫原本的設定</label>
+    <div class="small muted">檔案裡的角色和角色庫的名字或別名相符時，會先列出來讓你逐一決定：整合進既有角色、覆蓋、沿用角色庫原本的設定，或另外新建。角色包也會先讓你逐一決定。</div>
     <div class="actions"><button class="primary">匯入</button></div>
 </form>
 
