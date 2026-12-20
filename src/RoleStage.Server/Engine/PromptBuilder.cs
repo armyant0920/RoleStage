@@ -265,7 +265,7 @@ public static class PromptBuilder
             "【發言現況】（程式整理的事實，給你判斷用，不是規定）",
             "這場到目前為止各人開口幾次（一次連發好幾則算一次）：" + (order.Count > 0 ? string.Join("、", order.Select(k => k + " " + cnt[k] + " 次")) : "還沒有人發言"),
         };
-        var hands = s.Hands.Where(id => id != role.Id).Select(s.Role).Where(r => r != null).Select(r => r!.Name).ToList();
+        var hands = s.Hands.Where(id => id != role.Id).Select(id => s.Role(id)).Where(r => r != null).Select(r => r!.Name).ToList();
         if (hands.Count > 0) o.Add("上一輪也想開口、但沒輪到的人：" + string.Join("、", hands));
         var quiet = s.Roles.Where(x => x.Id != role.Id && !pub.Any(m => m.Kind == Data.Entities.MessageKind.Role && m.RoleId == x.Id)).Select(x => x.Name).ToList();
         if (quiet.Count > 0) o.Add("這場還沒開口過的人：" + string.Join("、", quiet));

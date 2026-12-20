@@ -118,7 +118,7 @@ public class IsolationTests(TestFactory f) : IClassFixture<TestFactory>
         f.Ai.Respond = p => FakeAi.Reply(["好的"], urgency: 5, thought: AThought);
         await plain.PostJson($"/api/stages/{sid}/messages", new { human = new { externalId = "u9", name = "阿明" }, text = "嗨" });
         await f.IdleAsync(sid);
-        var all = (await plain.GetAsync($"/api/stages/{sid}")).Content.ReadAsStringAsync().Result
+        var all = await (await plain.GetAsync($"/api/stages/{sid}")).Content.ReadAsStringAsync()
                   + await (await plain.GetAsync($"/api/stages/{sid}/messages")).Content.ReadAsStringAsync()
                   + await (await plain.GetAsync("/api/roles")).Content.ReadAsStringAsync();
         foreach (var secret in new[] { APersona, AStyle, AMemory, AThought })

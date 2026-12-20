@@ -55,7 +55,7 @@ public sealed class RolesController(RoleStageDb db) : ControllerBase
 [ApiController]
 [Route("api/stages")]
 [Authorize(Policy = AuthNames.ClientPolicy)]
-public sealed class StagesController(RoleStageDb db, StageService stages, StageEngine engine, StageStore store, HostLinks links) : ControllerBase
+public sealed class StagesController(RoleStageDb db, StageService stages, StageEngine engine, StageStore store, HostLinks links, TimeProvider time) : ControllerBase
 {
     private int ClientId => User.ClientId()!.Value;
 
@@ -67,6 +67,17 @@ public sealed class StagesController(RoleStageDb db, StageService stages, StageE
         catch (StageException e) { return Problem(e); }
     }
 
+    /// <summary>和 Run 相同，但用指定的狀態碼回傳（例如 201、202）。</summary>
+    private async Task<ActionResult<T>> RunWith<T>(Func<Task<(int Status, T Value)>> f)
+    {
+        try
+        {
+            var (status, value) = await f();
+            return new ObjectResult(value) { StatusCode = status };
+        }
+        catch (StageException e) { return Problem(e); }
+    }
+
     private async Task<IActionResult> RunNo(Func<Task> f)
     {
         try { await f(); return NoContent(); }
@@ -75,7 +86,7 @@ public sealed class StagesController(RoleStageDb db, StageService stages, StageE
 
     /// <summary>建立一場對話。</summary>
     [HttpPost]
-    public Task<ActionResult<StageDto>> Create(CreateStageRequest req, CancellationToken ct) => Run(async () =>
+    public Task<ActionResult<StageDto>> Create(CreateStageRequest req, CancellationToken ct) => RunWith(async () =>
     {
         var s = await stages.CreateAsync(ClientId, req.Name ?? "", req.Topic, req.ExternalRef, req.RoleIds, ct);
         s.HostExternalId = req.HostExternalId;
@@ -88,8 +99,7 @@ public sealed class StagesController(RoleStageDb db, StageService stages, StageE
             if (h.Present == false) { x.Present = false; await stages.SaveAsync(s, ct); }
         }
         s = await stages.GetAsync(s.Id, ClientId, ct);
-        Response.StatusCode = 201;
-        return StageMapper.ToDto(s, engine);
+        return (201, StageMapper.ToDto(s, engine));
     });
 
     /// <summary>這個用戶端的場次；可用 externalRef 查詢。</summary>
@@ -151,12 +161,11 @@ public sealed class StagesController(RoleStageDb db, StageService stages, StageE
 
     /// <summary>真人說了一句話。角色會在背景決定要不要回應；回應用 GET messages 取得。</summary>
     [HttpPost("{id:int}/messages")]
-    public Task<ActionResult<MessageDto>> Post(int id, PostMessageRequest req, CancellationToken ct) => Run(async () =>
+    public Task<ActionResult<MessageDto>> Post(int id, PostMessageRequest req, CancellationToken ct) => RunWith(async () =>
     {
         var s = await stages.GetAsync(id, ClientId, ct);
         var (m, created) = await stages.PostHumanAsync(s, new HumanInput(req.Human.ExternalId, req.Human.Name ?? "", req.Human.Identity), req.Text, req.ExternalId, ct);
-        Response.StatusCode = created ? 202 : 200;
-        return StageMapper.Public(m, s.Humans.ToDictionary(h => h.Id));
+        return (created ? 202 : 200, StageMapper.Public(m, s.Humans.ToDictionary(h => h.Id)));
     });
 
     /// <summary>收回一則真人訊息（以用戶端的訊息編號指定）。</summary>
@@ -182,10 +191,16 @@ public sealed class StagesController(RoleStageDb db, StageService stages, StageE
         limit = Math.Clamp(limit, 1, 500);
         async Task<List<StageMessage>> Load() => await db.StageMessages.AsNoTracking()
             .Where(m => m.StageId == id && m.Seq > after && !m.HostOnly).OrderBy(m => m.Seq).Take(limit).ToListAsync(ct);
+        // 長輪詢：等到有新的公開訊息或逾時。只給主持人看的訊息、狀態改變也會喚醒，喚醒後沒有新訊息就繼續等。
+        var deadline = time.GetUtcNow() + TimeSpan.FromSeconds(Math.Clamp(wait, 0, 30));
+        var changed = store.Changed(id);
         var items = await Load();
-        if (items.Count == 0 && wait > 0)
+        while (items.Count == 0 && !ct.IsCancellationRequested)
         {
-            await store.WaitAsync(id, TimeSpan.FromSeconds(Math.Min(30, wait)), ct);
+            var left = deadline - time.GetUtcNow();
+            if (left <= TimeSpan.Zero) break;
+            await Task.WhenAny(changed, Task.Delay(left, time, ct));
+            changed = store.Changed(id);
             items = await Load();
         }
         var humans = await db.StageHumans.AsNoTracking().Where(h => h.StageId == id).ToDictionaryAsync(h => h.Id, ct);

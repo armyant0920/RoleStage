@@ -47,6 +47,12 @@ public class SetupModel(DatabaseConfig dbConfig, SetupState state, IServiceProvi
         Step = await CurrentStepAsync();
         // 設定完成後只有管理員能進來設定 AI 來源
         if (Step == "ai" && !User.IsAdmin()) return Redirect("/login");
+        // 已經有 AI 來源就是設定完成了，之後到「AI 來源」頁管理
+        if (Step == "ai")
+        {
+            using var scope = sp.CreateScope();
+            if (await scope.ServiceProvider.GetRequiredService<RoleStageDb>().AiProviders.AnyAsync()) return Redirect("/");
+        }
         return Page();
     }
 

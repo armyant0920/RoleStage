@@ -72,6 +72,9 @@ builder.Services.AddAuthorization(o =>
     o.AddPolicy(AuthNames.ClientPolicy, p => p.AddAuthenticationSchemes(AuthNames.ApiKey).RequireClaim(AuthNames.ClientIdClaim));
 });
 
+// 頁面裡的中文原樣輸出，不編成 &#x...; 字元參照
+builder.Services.Configure<Microsoft.Extensions.WebEncoders.WebEncoderOptions>(o =>
+    o.TextEncoderSettings = new System.Text.Encodings.Web.TextEncoderSettings(System.Text.Unicode.UnicodeRanges.All));
 builder.Services.AddRazorPages(o =>
 {
     o.Conventions.AuthorizeFolder("/", AuthNames.AdminPolicy);

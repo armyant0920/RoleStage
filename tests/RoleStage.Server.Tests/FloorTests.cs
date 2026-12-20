@@ -164,7 +164,7 @@ public class FloorTests(TestFactory f) : IClassFixture<TestFactory>
         Assert.Equal(HttpStatusCode.Accepted, r1.StatusCode);
         Assert.Equal(HttpStatusCode.OK, r2.StatusCode);
         await f.IdleAsync(id);
-        Assert.Single((await Msgs(id)).Where(m => m.Kind == MessageKind.Human));
+        Assert.Single(await Msgs(id), m => m.Kind == MessageKind.Human);
     }
 
     [Fact]

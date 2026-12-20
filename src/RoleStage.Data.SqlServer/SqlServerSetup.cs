@@ -26,6 +26,8 @@ public sealed class DesignTimeFactory : IDesignTimeDbContextFactory<RoleStageDb>
     public RoleStageDb CreateDbContext(string[] args)
     {
         var cs = Environment.GetEnvironmentVariable("ROLESTAGE_DESIGN_DB") ?? SqlServerSetup.LocalDbConnectionString;
-        return new RoleStageDb(new DbContextOptionsBuilder<RoleStageDb>().UseRoleStageSqlServer(cs).Options);
+        var builder = new DbContextOptionsBuilder<RoleStageDb>();
+        builder.UseRoleStageSqlServer(cs);
+        return new RoleStageDb(builder.Options);
     }
 }

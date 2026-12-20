@@ -375,7 +375,7 @@ public sealed class StageEngine(
                     var wait = Math.Max(8000, s.QuietSeconds * 2000);
                     while ((Now - t0).TotalMilliseconds < wait && !st.Paused)
                     {
-                        await store.WaitAsync(stageId, TimeSpan.FromMilliseconds(Math.Min(1000, wait)), Stopping);
+                        await Task.WhenAny(store.Changed(stageId), Task.Delay(TimeSpan.FromMilliseconds(Math.Min(1000, wait)), time, Stopping));
                         var s3 = await SnapAsync(stageId);
                         if (s3 == null || s3.Status != StageStatus.Open || PubCount(s3) != n0) break;
                     }

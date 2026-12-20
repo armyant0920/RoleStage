@@ -22,9 +22,10 @@ public sealed class HostController(RoleStageDb db, StageService stages, StageEng
 {
     private Stage _s = null!;
 
+    [NonAction]
     public async Task OnActionExecutionAsync(ActionExecutingContext ctx, ActionExecutionDelegate next)
     {
-        var id = (int)ctx.ActionArguments["id"]!;
+        var id = int.Parse((string)ctx.RouteData.Values["id"]!, System.Globalization.CultureInfo.InvariantCulture);
         var u = User;
         int? clientId = null;
         if (u.Identity?.AuthenticationType == AuthNames.ApiKey)
@@ -52,9 +53,9 @@ public sealed class HostController(RoleStageDb db, StageService stages, StageEng
             return;
         }
         var done = await next();
-        if (done.Exception is StageException e && !done.ExceptionHandled)
+        if (done.Exception is StageException se && !done.ExceptionHandled)
         {
-            done.Result = ApiProblem.Create(e.Status, e.Code, e.Message);
+            done.Result = ApiProblem.Create(se.Status, se.Code, se.Message);
             done.ExceptionHandled = true;
         }
     }

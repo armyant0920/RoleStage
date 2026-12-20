@@ -39,10 +39,9 @@ public sealed class StageStore(TimeProvider time)
         if (_signals.TryRemove(stageId, out var tcs)) tcs.TrySetResult();
     }
 
-    /// <summary>等到這場有變化或逾時。</summary>
-    public Task WaitAsync(int stageId, TimeSpan timeout, CancellationToken ct)
-    {
-        var tcs = _signals.GetOrAdd(stageId, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
-        return Task.WhenAny(tcs.Task, Task.Delay(timeout, time, ct));
-    }
+    /// <summary>
+    /// 這場下一次有變化時完成的工作。要在讀取資料「之前」取得，才不會漏掉讀取與等待之間發生的變化。
+    /// </summary>
+    public Task Changed(int stageId)
+        => _signals.GetOrAdd(stageId, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
 }

@@ -67,7 +67,7 @@ public class ParityTests
     public void 提示和成品一致(string scenario, string which)
     {
         var sc = Fixture["scenarios"]!.AsArray().First(x => x!["key"]!.GetValue<string>() == scenario)!;
-        var expected = sc["expected"]![which]!.GetValue<string>();
+        var expected = KnownDifferences(sc["expected"]![which]!.GetValue<string>());
         var s = ToSnapshot(sc);
         string actual;
         if (which == "judge")
@@ -90,6 +90,13 @@ public class ParityTests
             Assert.Fail($"第 {i + 1} 行不同：\n成品：{(i < e.Length ? e[i] : "（結束）")}\nC#  ：{(i < a.Length ? a[i] : "（結束）")}");
         }
     }
+
+    /// <summary>
+    /// 刻意和成品不同的地方（見 docs/decisions.md「點名的提示」）：
+    /// 點名時一律用成品受試模式的「輪到你發言了，請回應。」，不寫出是誰點名。
+    /// </summary>
+    private static string KnownDifferences(string expected)
+        => System.Text.RegularExpressions.Regex.Replace(expected, "(?m)^\\S+點名要你發言，請回應。$", "輪到你發言了，請回應。");
 
     [Fact]
     public void 對照資料是成品產生的()

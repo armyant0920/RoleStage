@@ -60,7 +60,7 @@ public class RoleStageDb(DbContextOptions<RoleStageDb> options) : DbContext(opti
             e.Property(x => x.Name).HasMaxLength(100);
             e.Property(x => x.ExternalRef).HasMaxLength(100);
             e.Property(x => x.HostExternalId).HasMaxLength(100);
-            e.HasIndex(x => new { x.ClientId, x.ExternalRef }).IsUnique().HasFilter(null);
+            e.HasIndex(x => new { x.ClientId, x.ExternalRef }).IsUnique(); // SQL Server 會自動加上 IS NOT NULL 篩選：沒有 ExternalRef 的場次不受限制
             e.HasMany(x => x.Roles).WithOne().HasForeignKey(x => x.StageId).OnDelete(DeleteBehavior.Cascade);
             e.HasMany(x => x.Humans).WithOne().HasForeignKey(x => x.StageId).OnDelete(DeleteBehavior.Cascade);
             e.HasMany(x => x.Documents).WithOne().HasForeignKey(x => x.StageId).OnDelete(DeleteBehavior.Cascade);
