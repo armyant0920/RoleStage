@@ -26,7 +26,7 @@ function grab(n) {
 const names = ['buildPrompt', 'privLines', 'seenRetracted', 'sceneLines', 'docsBlock', 'transcript', 'lineOf', 'ownThoughts', 'floorLines',
   'ownRepeats', 'turnsBy', 'streakOf', 'lastSelf', 'visDocs', 'clipDoc', 'imgTag', 'imgRef', 'timeLeft', 'humanLabels', 'hostLabel', 'ownerLabel',
   'ownerPresent', 'isHumanMsg', 'lastHumanMsg', 'toAllMsg', 'spokeSince', 'EACH_RE', 'judgePrompt', 'isHostRef',
-  'memPrompt', 'condensePrompt', 'repPrompt'];
+  'memPrompt', 'condensePrompt', 'repPrompt', 'convPrompt', 'clip', 'mergePrompt'];
 const code = names.map(grab).join('\n');
 
 function run(sc) {
@@ -157,6 +157,24 @@ const scenarios = [
   },
 ];
 
-const result = { generatedFrom: 'claudeartifactrepo apps/multi-role-chat v' + version, scenarios: scenarios.map(sc => ({ ...sc, expected: run(sc) })) };
+// 從對話紀錄建立角色：分析對話與整合角色的提示（虛構內容）
+function extras() {
+  const ctx = { S: { roles: [] }, today: () => '2026/12/20' };
+  vm.createContext(ctx);
+  vm.runInContext(code, ctx);
+  const short = '小林：三週後上線沒問題\n美玲：那是日期還是願望？我要能跟上面交代的日子\n小林：好啦我再確認';
+  const long = Array.from({ length: 1200 }, (_, i) => '阿哲：第 ' + i + ' 句，我覺得這個排程太趕了。').join('\n');
+  const role = { name: '美玲', persona: '專案經理，保守', skills: '排程', style: '先問數字', memory: '【2026/12/1 週會】阿哲又在拖。' };
+  const srcs = [{ persona: '重視交代', skills: '', style: '代表性原話：「那是日期還是願望？」', memory: '小林的日期不可信。' }];
+  return {
+    conv: [short, long].map(text => ({ text, expected: ctx.convPrompt(text) })),
+    merge: [false, true].map(pk => ({
+      name: role.name, role, srcs, lines: pk ? [] : ['那是日期還是願望？我要能跟上面交代的日子'], roomName: '上線討論', pk,
+      expected: ctx.mergePrompt(role, srcs, pk ? [] : ['那是日期還是願望？我要能跟上面交代的日子'], { roomName: '上線討論' }, pk),
+    })),
+  };
+}
+
+const result = { generatedFrom: 'claudeartifactrepo apps/multi-role-chat v' + version, scenarios: scenarios.map(sc => ({ ...sc, expected: run(sc) })), extras: extras() };
 fs.writeFileSync(out, JSON.stringify(result, null, 1));
 console.log('寫入 ' + out + '：' + scenarios.length + ' 個情境，成品版本 ' + version);

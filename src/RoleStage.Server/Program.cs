@@ -44,6 +44,7 @@ builder.Services.AddScoped<StageService>();
 builder.Services.AddScoped<RoleLibrary>();
 builder.Services.AddSingleton<MeetingService>();
 builder.Services.AddScoped<StageExport>();
+builder.Services.AddScoped<ConversationImport>();
 
 builder.Services.AddAuthentication(AuthNames.Cookie)
     .AddCookie(AuthNames.Cookie, o =>

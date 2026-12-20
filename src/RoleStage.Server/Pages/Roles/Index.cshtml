@@ -4,7 +4,8 @@
 <h1>角色庫</h1>
 @if (Model.ImportMessage != null) { <div class="alert ok">@Model.ImportMessage</div> }
 @if (Model.Error != null) { <div class="alert err">@Model.Error</div> }
-<div class="actions" style="margin-top:0;margin-bottom:12px"><a class="btn primary" href="/roles/edit">新增角色</a></div>
+@if (!string.IsNullOrEmpty(Request.Query["msg"])) { <div class="alert ok">@Request.Query["msg"]</div> }
+<div class="actions" style="margin-top:0;margin-bottom:12px"><a class="btn primary" href="/roles/edit">新增角色</a><a class="btn" href="/roles/convert">從對話紀錄建立角色</a></div>
 <form method="post" asp-page-handler="export" data-nobusy>
 <table>
     <tr><th style="width:30px"><input type="checkbox" onclick="document.querySelectorAll('[name=Ids]').forEach(x=>x.checked=this.checked)" /></th><th>名字</th><th>別名</th><th>等級</th><th>人格與背景</th><th>更新（UTC）</th></tr>
@@ -34,7 +35,7 @@
         <label>選擇檔案（.json）</label><input type="file" name="File" accept=".json,application/json" />
         <label>或貼上 JSON</label><textarea name="Json" rows="5" placeholder='{"format":"multi-role-chat-roles","version":1,"roles":[…]}'></textarea>
         <label class="chk"><input type="checkbox" name="IncludeMemory" value="true" checked />一併匯入記憶</label>
-        <div class="small muted">同一個 id 的角色會更新，其他的新增。</div>
+        <div class="small muted">同一個 id 的角色會更新（更新前存一版），其他的新增。想逐一決定新建、整合、覆蓋或略過，改用 <a href="/roles/convert">從對話紀錄建立角色</a> 頁選擇角色包。</div>
         <div class="actions"><button class="primary">匯入</button></div>
     </form>
 </div>

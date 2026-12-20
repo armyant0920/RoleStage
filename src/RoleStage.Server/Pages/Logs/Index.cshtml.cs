@@ -20,7 +20,8 @@ public class IndexModel(RoleStageDb db) : PageModel
     public static string PurposeName(PromptPurpose p) => p switch
     {
         PromptPurpose.Role => "角色", PromptPurpose.Judge => "目標判定", PromptPurpose.Recap => "前情提要",
-        PromptPurpose.Memory => "記憶草稿", PromptPurpose.Condense => "整理記憶", PromptPurpose.Report => "觀察報告", _ => "測試",
+        PromptPurpose.Memory => "記憶草稿", PromptPurpose.Condense => "整理記憶", PromptPurpose.Report => "觀察報告",
+        PromptPurpose.Analyze => "分析對話", PromptPurpose.Merge => "整合角色", _ => "測試",
     };
 
     public async Task OnGetAsync()

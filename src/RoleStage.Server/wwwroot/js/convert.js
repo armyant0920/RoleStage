@@ -1,0 +1,276 @@
+// 從對話紀錄建立角色（成品的 openConv、drawConv、cleanConv、parseTranscript、convNext、convCommit），
+// 以及逐一選擇處理方式的角色包匯入（openPkg）。解析對話的程式照成品；呼叫 AI 與寫入在伺服器。
+(function () {
+  'use strict';
+  const boot = JSON.parse(document.getElementById('cv-boot').textContent);
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const uniq = a => [...new Set(a)];
+  const body = $('#cv'), foot = $('#cv-foot');
+  const getRole = id => boot.roles.find(r => String(r.id) === String(id));
+  const COLORS = boot.colors;
+  const TIERS = { quick: '快速', default: '一般', complex: '深思' };
+  const color = c => /^#[0-9a-f]{6}$/i.test(c || '') ? c : '#7a8a90';
+  const CV_FIELDS = [['persona', '人格與背景'], ['skills', '知識與技能'], ['style', '發言習慣'], ['memory', '記憶']];
+  const norm = t => String(t || '').replace(/\s+/g, '').toLowerCase();
+  let C = { step: 'input', text: '' };
+
+  async function call(path, data) {
+    const r = await fetch('/api/admin/' + path, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-RoleStage': '1' }, body: JSON.stringify(data) });
+    const j = await r.json().catch(() => null);
+    if (!r.ok) throw new Error((j && (j.title || j.code)) || ('HTTP ' + r.status));
+    return j;
+  }
+
+  // ---------------- 成品的 parseJSON、flat、pick、autoMatch、cleanConv ----------------
+  function parseJSON(t) { t = String(t || '').replace(/```(?:json)?/gi, ''); const a = t.indexOf('{'), b = t.lastIndexOf('}'); if (a < 0 || b < a) return null; try { return JSON.parse(t.slice(a, b + 1)); } catch (e) { return null; } }
+  function flat(v) {
+    if (v == null) return '';
+    if (typeof v === 'string') return v;
+    if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+    if (Array.isArray(v)) return v.map(flat).filter(Boolean).join('、');
+    if (typeof v === 'object') return Object.entries(v).map(([k, x]) => { const t = flat(x); return t ? (/^\d+$/.test(k) ? t : k + '：' + t) : ''; }).filter(Boolean).join('；');
+    return '';
+  }
+  function pick(x, keys) { for (const k of keys) if (x && x[k] != null && flat(x[k]).trim()) return flat(x[k]).trim(); return ''; }
+  function autoMatch(name, labels) {
+    const keys = [name, ...labels].map(norm).filter(Boolean);
+    return boot.roles.find(x => [x.name, ...(x.aliases || [])].map(norm).some(k => keys.includes(k))) || null;
+  }
+  function cleanConv(j) {
+    const s = (v, n) => flat(v).trim().slice(0, n), arr = v => (Array.isArray(v) ? v : typeof v === 'string' ? v.split(/[、,，]/) : []).map(x => flat(x).trim().slice(0, 40)).filter(Boolean);
+    const list = Array.isArray(j && j.roles) ? j.roles : Array.isArray(j && j.characters) ? j.characters : Array.isArray(j && j.speakers) ? j.speakers : [];
+    const roles = list.map(x => x && typeof x === 'object' && x.settings && typeof x.settings === 'object' ? { ...x.settings, ...x } : x).filter(x => x && pick(x, ['name', '名字', '名稱'])).slice(0, 8).map((x, i) => {
+      const name = pick(x, ['name', '名字', '名稱']).slice(0, 20), labels = arr(x.labels || x.aliases); if (!labels.includes(name)) labels.push(name);
+      const m = autoMatch(name, labels);
+      return {
+        action: m ? String(m.id) : 'new', match: m ? String(m.id) : null, name, labels, tier: 'default', color: COLORS[(boot.roles.length + i) % COLORS.length],
+        persona: pick(x, ['persona', 'personality', '人格', '人格與背景', '性格', '背景']).slice(0, 1500), skills: pick(x, ['skills', 'skill', 'expertise', '知識與技能', '技能', '專長']).slice(0, 1500),
+        style: pick(x, ['style', 'speakingStyle', '發言習慣', '說話風格', '語氣']).slice(0, 1200), memory: pick(x, ['memory', '記憶']).slice(0, 800),
+      };
+    });
+    const h = j && j.host && typeof j.host === 'object' ? j.host : null;
+    if (h) {
+      const labels = arr(h.labels || h.aliases), name = (pick(h, ['name', '名字', '名稱']) || labels[0] || '我').slice(0, 20); if (name !== '我' && !labels.includes(name)) labels.push(name);
+      const hm = name !== '我' ? autoMatch(name, labels) : null;
+      roles.push({
+        self: true, action: hm ? String(hm.id) : 'host', match: hm ? String(hm.id) : null, name, labels, tier: 'default', color: COLORS[(boot.roles.length + roles.length) % COLORS.length],
+        persona: pick(h, ['persona', 'personality', '人格', '人格與背景', '性格', '背景']).slice(0, 1500), skills: pick(h, ['skills', 'skill', 'expertise', '知識與技能', '技能', '專長']).slice(0, 1500),
+        style: pick(h, ['style', 'speakingStyle', '發言習慣', '說話風格', '語氣']).slice(0, 1200), memory: pick(h, ['memory', '記憶']).slice(0, 800),
+      });
+    }
+    return { roomName: s(j && j.roomName, 40) || '匯入的對話', topic: s(j && j.topic, 1500), roles };
+  }
+
+  // ---------------- 成品的 parseTranscript、parseBlocks ----------------
+  const escRe = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const NOISE = [/^(?:上午|下午|AM|PM|am|pm)?\s*\d{1,2}:\d{2}(?::\d{2})?$/, /^已讀(?:\s*\(\d+\))?$/, /已收回訊息/, /^您已收回訊息/, /^[\d.]+\s*[KMG]?B\s*\|\s*\.\w+$/i, /^顯示全部$/, /^\d{2,4}[\/.\-年]\d{1,2}[\/.\-月]\d{1,2}日?\s*(?:[(（]?(?:星期|週|周)?[一二三四五六日天][)）]?)?$/];
+  const isTime = l => NOISE[0].test(l.trim());
+  function parseBlocks(text, speakers) {
+    const host = speakers.find(sp => sp.self) || speakers.find(sp => sp.host), labelOf = new Map();
+    speakers.forEach(sp => sp.labels.forEach(l => labelOf.set(l.trim(), sp)));
+    const lines = text.replace(/\r/g, '').split('\n').map(l => l.trim());
+    const msgs = []; let block = [], skipped = 0;
+    const flush = () => {
+      const read = block.some(l => NOISE[1].test(l)), b = block.filter(l => l && !NOISE.some(re => re.test(l))); block = [];
+      if (!b.length) return;
+      let sp = labelOf.get(b[0]), rest = b;
+      if (sp) rest = b.slice(1); else if (read) sp = host || { host: true, labels: [], name: '主持人' };
+      if (!sp) { skipped += b.length; return; }
+      if (rest.length >= 2 && labelOf.has(rest[0])) rest = ['（回覆 ' + rest[0] + '：' + rest[1] + '）', ...rest.slice(2)];
+      const t = rest.join('\n').trim(); if (t) msgs.push({ sp, text: t });
+    };
+    for (const l of lines) { block.push(l); if (isTime(l)) flush(); }
+    flush();
+    return { msgs, skipped };
+  }
+  function parseTranscript(text, speakers) {
+    const nonEmpty = text.split('\n').filter(l => l.trim()), times = nonEmpty.filter(isTime).length;
+    if (nonEmpty.length > 20 && times / nonEmpty.length > 0.2) return parseBlocks(text, speakers);
+    const TIME = '(?:(?:上午|下午|AM|PM|am|pm)\\s*)?\\d{1,2}:\\d{2}(?::\\d{2})?', T = '(?:[\\[(（【]?' + TIME + '[\\])）】]?\\s*)?';
+    const pats = [];
+    speakers.forEach(sp => sp.labels.forEach(l => {
+      const a = escRe(l); pats.push({
+        sp, len: l.length,
+        inline: new RegExp('^\\s*' + T + '[\\[【(（「]?' + a + '[\\]】)）」]?\\s*' + T + '[:：\\t]\\s*(.*)$'),
+        brack: new RegExp('^\\s*' + T + '[\\[【]' + a + '[\\]】]\\s*(.+)$'),
+        alone: new RegExp('^\\s*' + T + '[\\[【]?' + a + '[\\]】]?\\s*' + T + '$'),
+      });
+    }));
+    pats.sort((x, y) => y.len - x.len);
+    const msgs = []; let cur = null, skipped = 0;
+    for (const raw of text.replace(/\r/g, '').split('\n')) {
+      const line = raw.trimEnd();
+      if (!line.trim()) { if (cur && cur.text) cur.text += '\n'; continue; }
+      let hit = null;
+      for (const p of pats) { let m; if ((m = line.match(p.inline)) || (m = line.match(p.brack))) { hit = { sp: p.sp, text: m[1] || '' }; break; } if (p.alone.test(line)) { hit = { sp: p.sp, text: '' }; break; } }
+      if (hit) { cur = { sp: hit.sp, text: hit.text }; msgs.push(cur); continue; }
+      if (/^\s*\d{2,4}[\/.\-年]\d{1,2}[\/.\-月]\d{1,2}/.test(line) && line.trim().length < 30) continue;
+      if (cur) cur.text += (cur.text && !cur.text.endsWith('\n') ? '\n' : '') + line.trim(); else skipped++;
+    }
+    return { msgs: msgs.map(m => ({ sp: m.sp, text: m.text.replace(/\n{2,}/g, '\n').trim() })).filter(m => m.text), skipped };
+  }
+  const convSpeakers = R => R.roles.map((r, i) => ({ labels: r.labels, idx: i, name: r.name, self: !!r.self, host: r.action === 'host' }));
+  const isUpdate = a => a !== 'new' && a !== 'skip' && a !== 'host' && !String(a).startsWith('ow:') && !!getRole(a);
+  function updateGroups(R) { const g = new Map(); R.roles.forEach((r, i) => { if (isUpdate(r.action)) { if (!g.has(r.action)) g.set(r.action, []); g.get(r.action).push(i); } }); return g; }
+  function actOptions(r) {
+    const pk = C.src === 'pkg';
+    return (r.self ? '<option value="host"' + (r.action === 'host' ? ' selected' : '') + '>當作主持人（我自己），不建角色</option>' : '') + '<option value="new"' + (r.action === 'new' ? ' selected' : '') + '>新建角色</option>' +
+      boot.roles.map(x => '<option value="' + x.id + '"' + (String(r.action) === String(x.id) ? ' selected' : '') + '>' + (pk ? '整合進既有角色：' : '更新既有角色：') + esc(x.name) + (String(r.match) === String(x.id) ? '（相符）' : '') + '</option>').join('') +
+      (pk ? boot.roles.map(x => '<option value="ow:' + x.id + '"' + (r.action === 'ow:' + x.id ? ' selected' : '') + '>覆蓋既有角色：' + esc(x.name) + '</option>').join('') : '') +
+      '<option value="skip"' + (r.action === 'skip' ? ' selected' : '') + '>不建立</option>';
+  }
+
+  // 成品的 openPkg：角色包逐一選擇處理方式
+  function openPkg(j) {
+    const str = (v, n) => typeof v === 'string' ? v.slice(0, n) : '';
+    const roles = (Array.isArray(j.roles) ? j.roles : []).filter(x => x && typeof x.name === 'string' && x.name.trim()).slice(0, 40).map(x => {
+      const name = x.name.trim().slice(0, 20), labels = uniq([name, ...(Array.isArray(x.aliases) ? x.aliases : []).filter(a => typeof a === 'string' && a.trim()).map(a => a.trim().slice(0, 40))]).slice(0, 20);
+      const byKey = typeof x.id === 'string' && boot.roles.find(r => r.key === x.id);
+      const m = byKey || autoMatch(name, labels);
+      return { action: m ? String(m.id) : 'new', match: m ? String(m.id) : null, srcId: str(x.id, 40), name, labels, tier: TIERS[x.tier] ? x.tier : 'default', color: color(x.color), persona: str(x.persona, 3000), skills: str(x.skills, 3000), style: str(x.style, 2000), memory: str(x.memory, 4000) };
+    });
+    if (!roles.length) { C.err = '檔案裡沒有角色'; draw(); return; }
+    C = { step: 'review', src: 'pkg', text: '', raw: '', makeRoom: false, merges: null, result: { roomName: '', topic: '', roles } };
+    draw();
+  }
+
+  // ---------------- 畫面 ----------------
+  function draw() {
+    const c = C;
+    if (c.step === 'input') {
+      body.innerHTML = '<p style="margin-top:0">貼上一段多人對話，例如會議紀錄、群組聊天匯出或逐字稿。AI 會辨識發言者，依各自的言行推斷人格、技能、發言習慣與記憶。已經在角色庫裡的人，可以把這次的新資訊整合進原本的設定。也可以選「多角色模擬」匯出的角色包，逐一決定新建、整合、覆蓋或略過。</p>' +
+        '<label for="cv-text">對話內容 <span class="small muted" id="cv-len">' + c.text.length + ' 字</span></label><textarea id="cv-text" style="min-height:260px" placeholder="例如：&#10;A君：三週後上線沒問題&#10;B君：那是日期還是願望？我要能跟上面交代的日子"></textarea>' +
+        '<div class="actions"><label class="btn sm" style="margin:0;font-weight:normal">選擇文字檔或角色包<input type="file" id="cv-file" accept=".txt,.md,.csv,.json,text/*,application/json" hidden /></label><span class="small muted">超過 3 萬字時，只取開頭與結尾送去分析</span></div>' +
+        (c.err ? '<p class="bad">' + esc(c.err) + '</p>' : '');
+      $('#cv-text').value = c.text;
+      foot.innerHTML = '<a class="btn" href="/roles">返回角色庫</a><button class="primary" id="cv-go">分析對話</button>';
+    } else if (c.step === 'busy' || c.step === 'merging') {
+      const n = c.step === 'busy' ? 0 : updateGroups(c.result).size;
+      body.innerHTML = '<p class="busy">' + (c.step === 'busy' ? 'AI 正在分析 ' + c.text.length + ' 字的對話，辨識發言者與各自的設定' : 'AI 正在把這次的新資訊整合進 ' + n + ' 個既有角色') + '</p>';
+      foot.innerHTML = '<button class="primary" disabled>處理中…</button>';
+    } else if (c.step === 'review') {
+      const R = c.result, pk = c.src === 'pkg', parsed = pk ? { msgs: [], skipped: 0 } : parseTranscript(c.text, convSpeakers(R));
+      const counts = R.roles.map((r, i) => parsed.msgs.filter(m => m.sp.idx === i).length), hostN = parsed.msgs.filter(m => m.sp.host).length;
+      const nUp = updateGroups(R).size;
+      body.innerHTML = (pk ? '<p style="margin-top:0">從檔案讀到 ' + R.roles.length + ' 個角色。名稱、別名或 ID 對得到角色庫裡的角色時，預設整合；也可以改成覆蓋、新建或略過。</p>' :
+        '<div class="rolecard" style="margin-bottom:14px"><label class="chk"><input type="checkbox" id="cv-room"' + (c.makeRoom !== false ? ' checked' : '') + ' />同時開一場，把原對話放進公開面板，讓角色接著聊</label>' +
+        '<p class="small muted" style="margin:2px 0 10px">辨識出 ' + parsed.msgs.length + ' 則訊息' + (hostN ? '，其中 ' + hostN + ' 則歸給主持人' : '，沒有訊息歸給主持人') + (parsed.skipped ? '；開頭 ' + parsed.skipped + ' 行對不到發言者，已略過' : '') + '。</p>' +
+        '<label for="cv-name">場次名稱</label><input type="text" id="cv-name" maxlength="40" value="' + esc(R.roomName) + '" /><label for="cv-topic">主題與背景 <span class="small muted">所有參與者都看得到</span></label><textarea id="cv-topic">' + esc(R.topic) + '</textarea></div>') +
+        '<h2>' + (pk ? '匯入的角色' : '辨識出的發言者') + '（' + R.roles.length + '）</h2>' + (R.roles.length ? R.roles.map((r, i) => {
+          const up = isUpdate(r.action), tgt = up ? getRole(r.action) : null, ow = String(r.action).startsWith('ow:') ? getRole(r.action.slice(3)) : null, pre = up ? (pk ? '匯入的' : '這段對話推斷的') : '';
+          return '<div class="rolecard" style="border-left:5px solid ' + color(up ? tgt.color : ow ? ow.color : r.color) + '">' + (r.self ? '<p class="small" style="margin:0 0 8px;font-weight:600">匯出者：沒有署名、後面跟著「已讀」的訊息都算這個人的。' + (r.match && getRole(r.match) ? '名稱和角色庫裡的「' + esc(getRole(r.match).name) + '」相符，預設整合' : '預設當作主持人') + '，也可以改成其他處理方式。</p>' : '') +
+            '<div class="row"><div><label>處理方式</label><select data-cvact="' + i + '">' + actOptions(r) + '</select></div><p class="small muted" style="margin:30px 0 0">' + (pk ? '名稱與別名：「' + esc(r.labels.join('」「')) + '」' : '紀錄中寫作「' + esc(r.labels.join('」「')) + '」・' + counts[i] + ' 則發言') + '</p></div>' +
+            (r.action === 'host' ? '<p class="small muted" style="margin:6px 0 0">發言會以主持人身分放進面板。</p>' : r.action === 'skip' ? '<p class="small muted" style="margin:6px 0 0">不建立角色；發言會以這個名字放進面板（不算在場的人）。</p>' :
+              (up ? '<p class="small" style="margin:6px 0 0">' + (pk ? '下一步會把以下匯入的設定，整合進「' + esc(tgt.name) + '」原本的設定。' : '下一步會把以下推斷，連同這次的 ' + counts[i] + ' 則發言，整合進「' + esc(tgt.name) + '」原本的設定。') + '</p>' : ow ? '<p class="small" style="margin:6px 0 0">儲存時會用以下內容覆蓋「' + esc(ow.name) + '」的人格、技能、發言習慣與記憶，名稱和代表色不變（覆蓋前會存一版）。</p>' :
+                '<div class="row"><div><label>名稱</label><input type="text" data-cv="' + i + '" data-k="name" maxlength="20" value="' + esc(r.name) + '" /></div><div><label>模型等級</label><select data-cv="' + i + '" data-k="tier">' + Object.entries(TIERS).map(([k, v]) => '<option value="' + k + '"' + (r.tier === k ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></div></div>') +
+              CV_FIELDS.map(([k, label]) => '<label>' + pre + label + '</label><textarea data-cv="' + i + '" data-k="' + k + '">' + esc(r[k]) + '</textarea>').join('')) + '</div>';
+        }).join('') : '<p class="bad">沒有辨識出角色，回上一步換一段對話試試。</p>') +
+        (pk ? '' : '<details style="margin-top:8px"><summary class="small">AI 的原始分析結果</summary><pre>' + esc(c.raw || '') + '</pre></details>');
+      foot.innerHTML = '<button id="cv-back">回上一步</button><button class="primary" id="cv-make"' + (R.roles.length ? '' : ' disabled') + '>' + (nUp ? '下一步：整合 ' + nUp + ' 個既有角色' : pk ? '匯入' : '建立角色') + '</button>';
+    } else if (c.step === 'merge') {
+      body.innerHTML = '<p style="margin-top:0">以下是整合後的設定，可以直接修改。展開「原本的設定」可以對照。按「儲存」才會寫入角色庫（寫入前會存一版）。</p>' + c.merges.map((m, k) => {
+        const role = getRole(m.roleId); if (!role) return '';
+        return '<div class="rolecard" style="border-left:5px solid ' + color(role.color) + '"><h3 style="margin:0 0 4px">' + esc(role.name) + '</h3>' +
+          '<p class="small ' + (m.err ? 'bad' : '') + '" style="margin:0 0 10px">' + esc(m.err ? '整合失敗（' + m.err + '），下面是把新記憶直接接在原本設定後面的版本，請手動調整。' : (m.changes || '已整合。')) + '</p>' +
+          (m.newAliases.length ? '<p class="small muted" style="margin:0 0 10px">會加入別名：' + esc(m.newAliases.join('、')) + '</p>' : '') +
+          CV_FIELDS.map(([f, label]) => '<label>' + label + '</label><textarea data-mg="' + k + '" data-k="' + f + '" style="min-height:' + (f === 'memory' ? 110 : 84) + 'px">' + esc(m.out[f]) + '</textarea>').join('') +
+          '<details><summary class="small">原本的設定</summary><pre>' + esc(CV_FIELDS.map(([f, label]) => label + '：' + (m.before[f] || '（空）')).join('\n\n')) + '</pre></details></div>';
+      }).join('') + (c.result.roles.some(r => r.action === 'new') ? '<p class="small muted">另外會新建 ' + c.result.roles.filter(r => r.action === 'new').length + ' 個角色。</p>' : '');
+      foot.innerHTML = '<button id="cv-back2">回上一步</button><button class="primary" id="cv-save">儲存</button>';
+    }
+  }
+
+  function read() {
+    const c = C;
+    if (c.step !== 'review') return;
+    document.querySelectorAll('[data-cv]').forEach(el => { c.result.roles[+el.dataset.cv][el.dataset.k] = el.value.trim(); });
+    document.querySelectorAll('[data-cvact]').forEach(el => { c.result.roles[+el.dataset.cvact].action = el.value; });
+    c.makeRoom = $('#cv-room') ? $('#cv-room').checked : false;
+    if ($('#cv-name')) { c.result.roomName = $('#cv-name').value.trim() || '匯入的對話'; c.result.topic = $('#cv-topic').value.trim(); }
+  }
+
+  async function analyze() {
+    const c = C;
+    c.text = $('#cv-text').value; c.err = '';
+    try {
+      const j = JSON.parse(c.text);
+      if (j && j.format === 'multi-role-chat') { c.err = '這是完整備份（含聊天室），請到「場次」頁下方的「匯入」。'; draw(); return; }
+      if (j && j.format === 'multi-role-chat-roles') { openPkg(j); return; }
+    } catch (e) { }
+    if (c.text.trim().length < 20) { c.err = '對話太短，至少貼幾句來回。'; draw(); return; }
+    c.step = 'busy'; draw();
+    try {
+      const r = await call('conversation/analyze', { text: c.text });
+      if (r.error) throw new Error(r.error);
+      const j = parseJSON(r.raw);
+      if (!j) throw new Error('AI 的回覆不是有效的 JSON，請再試一次');
+      C = { step: 'review', text: c.text, result: cleanConv(j), raw: r.raw || '', makeRoom: true, merges: null };
+    } catch (e) { c.step = 'input'; c.err = '分析失敗：' + e.message; }
+    draw();
+  }
+
+  async function next() {
+    read();
+    const c = C, R = c.result, groups = updateGroups(R), pk = c.src === 'pkg';
+    if (!R.roles.some(r => (r.action === 'new' && r.name) || String(r.action).startsWith('ow:')) && !groups.size) { alert('沒有要建立或更新的角色'); return; }
+    if (!groups.size) return commit();
+    c.step = 'merging'; draw();
+    const parsed = pk ? { msgs: [] } : parseTranscript(c.text, convSpeakers(R));
+    c.merges = await Promise.all([...groups].map(async ([tid, idxs]) => {
+      const role = getRole(tid), srcs = idxs.map(i => R.roles[i]);
+      const lines = parsed.msgs.filter(m => idxs.includes(m.sp.idx)).map(m => m.text.replace(/\n/g, ' ').slice(0, 300)).slice(-40);
+      const before = { persona: role.persona, skills: role.skills, style: role.style, memory: role.memory };
+      const known = [role.name, ...(role.aliases || [])].map(norm);
+      const newAliases = uniq(srcs.flatMap(s => s.labels)).filter(l => !known.includes(norm(l)));
+      try {
+        const r = await call('conversation/merge', { roleId: +tid, srcs: srcs.map(s => ({ persona: s.persona, skills: s.skills, style: s.style, memory: s.memory })), lines, roomName: R.roomName, pk });
+        return { roleId: +tid, idxs, before, newAliases, changes: r.changes, err: r.error, out: { persona: r.persona, skills: r.skills, style: r.style, memory: r.memory } };
+      } catch (e) {
+        return { roleId: +tid, idxs, before, newAliases, err: e.message, out: { ...before } };
+      }
+    }));
+    c.step = 'merge'; draw();
+  }
+
+  async function commit() {
+    const c = C, R = c.result;
+    if (c.step === 'merge') document.querySelectorAll('[data-mg]').forEach(el => { c.merges[+el.dataset.mg].out[el.dataset.k] = el.value.trim(); });
+    const parsed = c.src === 'pkg' || !c.makeRoom ? { msgs: [] } : parseTranscript(c.text, convSpeakers(R));
+    const btn = $('#cv-save') || $('#cv-make');
+    if (btn) { btn.disabled = true; btn.textContent = '儲存中…'; }
+    try {
+      const r = await call('conversation/commit', {
+        pk: c.src === 'pkg', roomName: R.roomName, topic: R.topic, makeRoom: !!c.makeRoom && c.src !== 'pkg',
+        roles: R.roles.map(x => ({ action: String(x.action), name: x.name, labels: x.labels, tier: x.tier, color: x.color, persona: x.persona, skills: x.skills, style: x.style, memory: x.memory, srcId: x.srcId || null })),
+        merges: (c.step === 'merge' ? c.merges : []).map(m => ({ roleId: m.roleId, idxs: m.idxs, persona: m.out.persona, skills: m.out.skills, style: m.out.style, memory: m.out.memory, newAliases: m.newAliases })),
+        messages: parsed.msgs.map(m => ({ idx: m.sp.host ? null : m.sp.idx, host: !!m.sp.host, name: m.sp.name || '', text: m.text })),
+      });
+      const msg = [r.created ? '新建 ' + r.created + ' 個角色' : '', r.updated ? '更新 ' + r.updated + ' 個角色' : '', r.stageId ? '開了一場' : ''].filter(Boolean).join('、') || '沒有變更';
+      location.href = r.stageId ? '/host/' + r.stageId : '/roles?msg=' + encodeURIComponent(msg);
+    } catch (e) {
+      alert('儲存失敗：' + e.message);
+      if (btn) { btn.disabled = false; btn.textContent = '儲存'; }
+    }
+  }
+
+  document.addEventListener('click', e => {
+    const t = e.target.closest('button');
+    if (!t) return;
+    if (t.id === 'cv-go') analyze();
+    else if (t.id === 'cv-back') { C = { step: 'input', text: C.text }; draw(); }
+    else if (t.id === 'cv-make') next();
+    else if (t.id === 'cv-back2') { C.step = 'review'; draw(); }
+    else if (t.id === 'cv-save') commit();
+  });
+  document.addEventListener('change', async e => {
+    const t = e.target;
+    if (t.id === 'cv-file' && t.files[0]) {
+      const text = (await t.files[0].text()).slice(0, 200000);
+      try { const j = JSON.parse(text); if (j && j.format === 'multi-role-chat-roles') { openPkg(j); return; } } catch (err) { }
+      C.text = text; draw();
+    } else if (t.dataset.cvact !== undefined) { read(); draw(); }
+  });
+  document.addEventListener('input', e => { if (e.target.id === 'cv-text') $('#cv-len').textContent = e.target.value.length + ' 字'; });
+  draw();
+})();

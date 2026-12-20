@@ -223,7 +223,7 @@ public class SelfCheck
     public DateTime CreatedAt { get; set; }
 }
 
-public enum PromptPurpose { Role = 0, Judge = 1, Recap = 2, Test = 3, Memory = 4, Condense = 5, Report = 6 }
+public enum PromptPurpose { Role = 0, Judge = 1, Recap = 2, Test = 3, Memory = 4, Condense = 5, Report = 6, Analyze = 7, Merge = 8 }
 
 /// <summary>角色的舊版本（成品的 role.history）：手動編輯、寫入記憶、匯入覆蓋、還原前自動保存，每個角色最多 10 版。</summary>
 public class RoleVersion

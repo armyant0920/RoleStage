@@ -112,6 +112,28 @@ public class ParityTests
         => System.Text.RegularExpressions.Regex.Replace(expected, "(?m)^\\S+點名要你發言，請回應。$", "輪到你發言了，請回應。");
 
     [Fact]
+    public void 分析對話與整合角色的提示和成品一致()
+    {
+        var x = Fixture["extras"]!;
+        foreach (var c in x["conv"]!.AsArray())
+            Same(c!["expected"]!.GetValue<string>(), PromptBuilder.ConversationPrompt(c["text"]!.GetValue<string>()));
+        static PromptBuilder.RoleFields F(JsonNode n) => new(n["persona"]!.GetValue<string>(), n["skills"]!.GetValue<string>(), n["style"]!.GetValue<string>(), n["memory"]!.GetValue<string>());
+        foreach (var m in x["merge"]!.AsArray())
+            Same(m!["expected"]!.GetValue<string>(), PromptBuilder.MergePrompt(m["name"]!.GetValue<string>(), F(m["role"]!), m["srcs"]!.AsArray().Select(y => F(y!)).ToList(),
+                m["lines"]!.AsArray().Select(y => y!.GetValue<string>()).ToList(), m["roomName"]!.GetValue<string>(), m["pk"]!.GetValue<bool>(), "2026/12/20"));
+    }
+
+    private static void Same(string expected, string actual)
+    {
+        if (actual == expected) return;
+        var a = actual.Split('\n');
+        var e = expected.Split('\n');
+        var i = 0;
+        while (i < a.Length && i < e.Length && a[i] == e[i]) i++;
+        Assert.Fail($"第 {i + 1} 行不同：\n成品：{(i < e.Length ? e[i] : "（結束）")}\nC#  ：{(i < a.Length ? a[i] : "（結束）")}");
+    }
+
+    [Fact]
     public void 對照資料是成品產生的()
     {
         Assert.StartsWith("claudeartifactrepo apps/multi-role-chat", Fixture["generatedFrom"]!.GetValue<string>());

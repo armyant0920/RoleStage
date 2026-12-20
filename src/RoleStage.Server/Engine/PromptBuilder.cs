@@ -484,4 +484,67 @@ public static class PromptBuilder
         o.Add("5. 600 字以內，繁體中文（台灣用語），純文字，可以用「・」條列，不要用 Markdown 標題或粗體。");
         return string.Join("\n", o);
     }
+
+    // ---- 從對話紀錄建立角色（成品的 convPrompt、mergePrompt） ----
+
+    /// <summary>成品的 clip：超過 3 萬字只取開頭 12000 字與結尾 18000 字。</summary>
+    public static string ClipConversation(string t)
+        => t.Length <= 30000 ? t : t[..12000] + "\n……（中間省略 " + (t.Length - 30000) + " 字）……\n" + t[^18000..];
+
+    public static string ConversationPrompt(string t) => string.Join("\n",
+        "以下是一段多人對話紀錄。請分析它，替每位發言者建立角色設定，讓他們能在多角色聊天室裡被重現。",
+        "規則：",
+        "1. 找出所有發言者。若某位明顯是主持人、提問者、使用者本人或匯出者（例如「主持人」「我」「User」），把他放在 host，不要放進 roles；但 host 也要和角色一樣寫出 name、persona、skills、style、memory，使用者可能會選擇把他也建成角色。看不出有這種人就設為 null。",
+        "2. 每個角色只根據他在對話中的實際言行推斷，看不出來的就寫得保守，不要編造具體經歷：",
+        "   persona：人格、立場、在意的事，80 到 200 字。",
+        "   skills：他展現出的知識與專長。",
+        "   style：發言習慣，話量、語氣、常用說法、通常一次講幾句。",
+        "   memory：以他的第一人稱和他自己的口吻，記下這段對話裡他的立場、承諾、對其他人的看法與不滿，120 字以內。",
+        "   保留稜角：情緒化、不禮貌、尖酸、粗話、口頭禪、固執、愛打斷人等特徵要照實寫出來，不要美化成「語氣較直接」這類中性說法。他在對話中怎麼對待別人，就怎麼描述。",
+        "   style 的最後附上 2 到 4 句最能代表他語氣的原話，逐字引用，格式為：代表性原話：「…」「…」",
+        "3. labels：這位發言者在紀錄中出現的名稱寫法，逐字照抄，可以有多個。",
+        "4. 最多 8 個角色。topic 是這段對話的主題與背景（150 字以內），roomName 是 20 字以內的聊天室名稱。",
+        "5. 使用繁體中文（台灣用語）。",
+        "6. 每個欄位都必須是一段文字（字串），不可以是陣列或物件。persona、skills、style 不可以留空：就算資訊有限，也要根據他說過的話寫出具體觀察，例如他負責什麼、懂哪些系統與流程、遇到問題時怎麼反應。",
+        "7. 有些聊天軟體的匯出格式裡，匯出者自己的訊息沒有署名，而是後面跟著「已讀(N)」。這些是匯出者的發言，請把他放在 host；若看得出他的名字（例如被別人引用或 @），把名字放進 host.name 與 host.labels。",
+        "只回覆一個 JSON，不要其他文字：",
+        "{\"roomName\":\"\",\"topic\":\"\",\"host\":{\"name\":\"\",\"labels\":[\"\"],\"persona\":\"\",\"skills\":\"\",\"style\":\"\",\"memory\":\"\"},\"roles\":[{\"name\":\"\",\"labels\":[\"\"],\"persona\":\"\",\"skills\":\"\",\"style\":\"\",\"memory\":\"\"}]}",
+        "", "對話紀錄：", "<<<", ClipConversation(t), ">>>");
+
+    public sealed record RoleFields(string Persona, string Skills, string Style, string Memory);
+
+    /// <summary>成品的 mergePrompt。pk＝整合從其他帳戶匯入的角色；否則是整合從新對話推斷的設定（today 是「2026/12/20」這種寫法）。</summary>
+    public static string MergePrompt(string name, RoleFields role, IReadOnlyList<RoleFields> srcs, IReadOnlyList<string> lines, string roomName, bool pk, string today)
+    {
+        static string Block(RoleFields o, string mem) => "人格與背景：" + (o.Persona.Length > 0 ? o.Persona : "（空）") + "\n知識與技能：" + (o.Skills.Length > 0 ? o.Skills : "（空）")
+            + "\n發言習慣：" + (o.Style.Length > 0 ? o.Style : "（空）") + "\n" + mem + "：" + (o.Memory.Length > 0 ? o.Memory : "（空）");
+        var o = new List<string>
+        {
+            pk ? "你要整合同一個人的角色設定。他已經有一份既有設定，另一份是從其他帳戶匯出的同一個人的設定，兩份各自來自不同的對話場景。請產生整合後的設定。"
+               : "你要整合同一個人的角色設定。他已經有一份既有設定，現在從一段新的對話紀錄又推斷出新的設定。請產生整合後的設定。",
+            "規則：",
+            "1. persona、skills、style：保留既有設定中仍然成立的特質，用新對話的證據補充或修正。兩者矛盾時，以較具體、證據較多的為準，必要時寫成「通常…，但在…時會…」。不要把兩段直接接在一起，要整合成一段通順的描述。persona 300 字以內，skills 250 字以內，style 200 字以內。",
+            "2. 保留稜角：整合時不要把情緒化、不禮貌、尖酸或固執的特質磨平，也不要改寫得更客氣、更成熟。style 裡的「代表性原話」要保留逐字引用，可以換成新對話裡更具代表性的原話，總共 2 到 5 句。",
+            pk ? "3. memory 是他的第一人稱記憶，用他自己的口吻。合併兩邊的記憶條目，保留各自的日期標記，去掉重複的事件，依時間排序。總長 800 字以內，太長就濃縮較舊的條目。"
+               : "3. memory 是他的第一人稱記憶，用他自己的口吻。保留既有記憶裡重要的事件、立場、承諾與恩怨，再加上一則新的「【" + today + " " + roomName + "】…」。總長 600 字以內，太長就濃縮較舊的條目。",
+            "4. changes：用一兩句話說明這次改了什麼。",
+            "5. 使用繁體中文（台灣用語）。",
+            "只回覆一個 JSON，不要其他文字：{\"persona\":\"\",\"skills\":\"\",\"style\":\"\",\"memory\":\"\",\"changes\":\"\"}", "",
+            "【既有設定】", "名字：" + name, Block(role, "記憶"), "",
+        };
+        if (pk)
+        {
+            o.Add("【從其他帳戶匯入的設定】");
+            o.Add(string.Join("\n---\n", srcs.Select(x => Block(x, "匯入的記憶"))));
+        }
+        else
+        {
+            o.Add("【從新對話「" + roomName + "」推斷的設定】");
+            o.Add(string.Join("\n---\n", srcs.Select(x => Block(x, "這次對話的記憶"))));
+            o.Add("");
+            o.Add("【他在新對話中的發言】（最多 40 則）");
+            o.Add(lines.Count > 0 ? string.Join("\n", lines.Select(t => "- " + t)) : "（沒有對到發言）");
+        }
+        return string.Join("\n", o);
+    }
 }
