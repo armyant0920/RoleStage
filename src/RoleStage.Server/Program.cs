@@ -86,6 +86,7 @@ builder.Services.AddRazorPages(o =>
     o.Conventions.AllowAnonymousToPage("/Error");
     // 主持頁：管理員或持主持連結的人，頁面自己檢查
     o.Conventions.AllowAnonymousToPage("/Host");
+    o.Conventions.AllowAnonymousToPage("/Stages/Setup");
     o.Conventions.AllowAnonymousToPage("/Logs/Detail");
 });
 builder.Services.AddControllers().AddJsonOptions(o =>

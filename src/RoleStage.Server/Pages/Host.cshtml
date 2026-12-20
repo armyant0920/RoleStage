@@ -5,6 +5,7 @@
     <div class="chat">
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
             <h1 style="margin:0" id="h-name">@Model.StageName</h1>
+            <select id="h-switch" style="width:auto;max-width:220px;display:none" title="切換場次"></select>
             <span id="h-status" class="pill"></span>
             <span class="status" id="h-activity"></span>
             <div style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap">
@@ -13,6 +14,7 @@
                 <button class="sm" id="h-pause">暫停</button>
                 <button class="sm" id="h-resume">繼續</button>
                 <button class="sm" id="h-goal">檢查目標</button>
+                <a class="btn sm" href="/stages/setup/@Model.Id">場景設定</a>
                 <button class="sm" id="h-mem">寫入記憶</button>
                 <button class="sm" id="h-rep">觀察報告</button>
                 <button class="sm" id="h-xp">匯出／另存</button>

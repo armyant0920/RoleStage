@@ -1,0 +1,24 @@
+@page "/stages/setup/{id:int?}"
+@model RoleStage.Server.Pages.Stages.SetupModel
+@{ ViewData["Title"] = Model.Title; }
+<h1>@Model.Title</h1>
+@if (Model.Error != null) { <div class="alert err">@Model.Error</div> }
+<form method="post" id="setup-form" class="card">
+    <input type="hidden" name="Data" id="setup-data" />
+    <div id="setup"><p class="muted">載入中…</p></div>
+    <div class="actions">
+        @if (Model.Id == null)
+        {
+            <button class="primary" name="Act" value="create">開始聊天</button>
+            <a class="btn" href="/stages">取消</a>
+        }
+        else
+        {
+            <button class="primary" name="Act" value="save">儲存到這一場</button>
+            @if (User.IsInRole(RoleStage.Server.Auth.AuthNames.AdminRole)) { <button name="Act" value="saveas" title="用目前填的設定開一場新的，這一場不變">另存成新場次</button> }
+            <a class="btn" href="/host/@Model.Id">返回</a>
+        }
+    </div>
+</form>
+<script id="setup-boot" type="application/json">@Html.Raw(Model.BootJson)</script>
+@section Scripts { <script src="~/js/setup.js" asp-append-version="true"></script> }

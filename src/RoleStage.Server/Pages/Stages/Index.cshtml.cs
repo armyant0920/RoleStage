@@ -17,11 +17,8 @@ public class IndexModel(RoleStageDb db, StageService stages, StageExport export,
     [BindProperty(SupportsGet = true)] public string? Show { get; set; }
 
     public List<Row> Stages = [];
-    public List<Role> AllRoles = [];
     public string? Error;
 
-    /// <summary>試聊場次裡代表管理員的真人編號。</summary>
-    public const string HostHumanId = "host";
 
     public async Task OnGetAsync()
     {
@@ -46,16 +43,13 @@ public class IndexModel(RoleStageDb db, StageService stages, StageExport export,
         Stages = list.Select(s => new Row(s.Id, s.Name, s.ExternalRef, s.ClientId is int c && clients.TryGetValue(c, out var n) ? n : null, s.Status, s.Archived,
             string.Join("、", s.Roles.OrderBy(r => r.Position).Select(r => r.Role.Name)),
             counts.TryGetValue(s.Id, out var x) ? x.N : 0, counts.TryGetValue(s.Id, out var y) ? y.Last : s.UpdatedAt)).ToList();
-        AllRoles = await db.Roles.AsNoTracking().OrderBy(r => r.Name).ToListAsync();
     }
 
-    public async Task<IActionResult> OnPostCreateAsync(string? name, string? topic, string? humanName, string? humanIdentity, int[] roleIds)
+    /// <summary>載入範例：4 個虛構角色與一場討論（成品的 loadDemo）。</summary>
+    public async Task<IActionResult> OnPostDemoAsync()
     {
-        var ct = HttpContext.RequestAborted;
-        var s = await stages.CreateAsync(null, name ?? "", topic, null, roleIds, ct);
-        s.HostExternalId = HostHumanId;
-        await stages.SaveAsync(s, ct);
-        await stages.UpsertHumanAsync(s, new HumanInput(HostHumanId, string.IsNullOrWhiteSpace(humanName) ? "主持人" : humanName, humanIdentity ?? ""), ct);
+        var s = await StageTemplates.LoadDemoAsync(db, lib, stages, HttpContext.RequestAborted);
+        TempData["Flash"] = "已載入 4 個範例角色。丟一個問題給他們吧";
         return Redirect("/host/" + s.Id);
     }
 

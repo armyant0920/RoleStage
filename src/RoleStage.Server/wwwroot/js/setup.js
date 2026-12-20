@@ -1,0 +1,176 @@
+// 場景設定（成品的 drawRoomForm、readRoomForm、applyTpl、costHint）。送出時整份設定寫進隱藏欄位 Data。
+(function () {
+  'use strict';
+  const boot = JSON.parse(document.getElementById('setup-boot').textContent);
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const role = id => boot.roles.find(r => r.id === id);
+  const d = boot.draft;
+  d.briefs = d.briefs || {};
+  d.docs = d.docs || [];
+  d.tpl = '';
+  const box = $('#setup');
+
+  // 勾選清單：全選、全清除，超過 6 人可以篩選（成品的 picker）
+  function picker(name, items, checked, empty) {
+    if (!items.length) return '<p class="small muted">' + esc(empty || '沒有可選的項目') + '</p>';
+    return '<div class="small" style="margin:2px 0 4px"><span data-pkcount="' + name + '"></span>　<a href="#" data-pkall="' + name + '">全選</a>　<a href="#" data-pknone="' + name + '">全清除</a>' +
+      (items.length > 6 ? '　<input type="text" data-pkfilter="' + name + '" placeholder="篩選" style="width:140px;padding:2px 6px" />' : '') + '</div>' +
+      '<div class="pick">' + items.map(x => '<label class="chk" data-pkname="' + esc((x.name + ' ' + (x.aliases || '')).toLowerCase()) + '"><input type="checkbox" name="' + name + '" value="' + x.id + '"' + (checked(x.id) ? ' checked' : '') + ' />' +
+        '<span class="dot" style="background:' + esc(x.color) + '"></span>' + esc(x.name) + '</label>').join('') + '</div>';
+  }
+  function pkCount() {
+    document.querySelectorAll('[data-pkcount]').forEach(el => {
+      const n = el.dataset.pkcount;
+      el.textContent = '已選 ' + document.querySelectorAll('input[name="' + n + '"]:checked').length + ' / ' + document.querySelectorAll('input[name="' + n + '"]').length;
+    });
+  }
+
+  function draw() {
+    const parts = d.roleIds.map(role).filter(Boolean);
+    const h = [];
+    h.push('<div class="row"><div><label for="rm-name">名稱</label><input type="text" id="rm-name" maxlength="100" value="' + esc(d.name) + '" /></div>' +
+      '<div><label for="rm-tpl">' + (boot.mode === 'edit' ? '套用範本到這一場 <span class="small muted">會改寫場景、稱呼與目標，不會開新場次</span>' : '場景範本 <span class="small muted">套用後填入建議內容，再自行修改</span>') + '</label>' +
+      '<select id="rm-tpl"><option value="">（不套用）</option>' + boot.templates.map(t => '<option value="' + t.key + '"' + (d.tpl === t.key ? ' selected' : '') + '>' + esc(t.label) + '</option>').join('') + '</select></div></div>');
+    if (boot.mode === 'edit') h.push('<p class="small muted" style="margin:6px 0 0">你正在修改「' + esc(boot.stage.name) + '」。要另開一場，按下方的「另存成新場次」。</p>');
+    h.push('<label for="rm-topic">場景與背景 <span class="small muted">所有參與者都看得到</span></label><textarea id="rm-topic" style="min-height:110px">' + esc(d.topic) + '</textarea>');
+    h.push('<label class="chk"><input type="checkbox" id="rm-spect"' + (d.spectate ? ' checked' : '') + ' />主持方旁觀（不在場）</label>' +
+      '<p class="small muted" style="margin:0">角色之間自己對話，不會把你當成在場的人，也不會停下來等你回答；你可以用旁白推進情節、代替角色發言或點名。下方「你的稱呼與身分」不會送給角色。</p>');
+    h.push('<div id="rm-hostbox"' + (d.spectate ? ' hidden' : '') + '><div class="row"><div><label for="rm-hn">你在場景中的稱呼 <span class="small muted">角色會這樣叫你，預設「主持人」</span></label>' +
+      '<input type="text" id="rm-hn" maxlength="64" value="' + esc(d.hostName) + '" placeholder="例如：應徵者、新同事" /></div>' +
+      '<div><label for="rm-ha">你的身分 <span class="small muted">所有參與者都看得到</span></label><input type="text" id="rm-ha" maxlength="300" value="' + esc(d.hostAs) + '" placeholder="例如：剛到職的新同事、來應徵的候選人" /></div></div>' +
+      (boot.stage && boot.stage.humans > 1 ? '<p class="small muted" style="margin:4px 0 0">這場還有其他真人，在主持頁的「真人」區修改。</p>' : '') + '</div>');
+    h.push('<label>誰參與' + (boot.mode === 'edit' ? ' <span class="small muted">加入或移出的角色會記在系統訊息；移出的人之前說過的話會留著</span>' : '') + '</label>' +
+      picker('part', boot.roles, id => d.roleIds.includes(id), '角色庫是空的，先到「角色庫」新增或匯入角色。'));
+
+    h.push('<h2>資料</h2><p class="small muted" style="margin-top:0">履歷、職務需求、報表或規格等，可以只給部分角色看；你自己永遠看得到。每份最多送出 8000 字。</p>');
+    d.docs.forEach((doc, i) => {
+      h.push('<div class="rolecard"><div style="display:flex;gap:6px"><input type="text" data-di="' + i + '" data-dk="title" maxlength="60" value="' + esc(doc.title) + '" placeholder="標題，例如：履歷" />' +
+        '<button type="button" class="sm" data-docdel="' + i + '">移除</button></div>' +
+        '<textarea data-di="' + i + '" data-dk="text" placeholder="貼上內容" style="margin-top:6px">' + esc(doc.text) + '</textarea>' +
+        '<label class="chk"><input type="checkbox" data-dall="' + i + '"' + (doc.all !== false ? ' checked' : '') + ' />所有角色都看得到</label>' +
+        (doc.all !== false ? '' : picker('vis' + i, parts, id => (doc.vis || []).includes(id), '先選參與者')) + '</div>');
+    });
+    h.push('<div class="actions" style="margin-top:4px"><button type="button" class="sm" id="doc-add">新增資料</button><label class="btn sm" style="margin:0;font-weight:normal">從文字檔新增<input type="file" id="doc-file" accept=".txt,.md,.csv,text/*" multiple hidden /></label></div>' +
+      '<p class="small muted" id="rm-cost"></p>');
+
+    h.push('<h2>私下交代</h2><p class="small muted" style="margin-top:0">只有該角色看得到，例如這次的目標或評估重點、對其他人的既有印象、不能說破的事。交代裡有目標的角色會隨著對話自評進度，只有你看得到。</p>');
+    if (parts.length) {
+      if (parts.length > 6) h.push('<input type="text" id="brief-filter" placeholder="篩選角色" style="max-width:220px;margin-bottom:6px" />');
+      for (const p of parts) {
+        const b = d.briefs[p.id] || '';
+        h.push('<details class="rolecard" data-briefname="' + esc(p.name.toLowerCase()) + '"' + (b.trim() || parts.length <= 4 ? ' open' : '') + '><summary><span class="dot" style="background:' + esc(p.color) + '"></span>' + esc(p.name) +
+          ' <span class="small muted" style="font-weight:normal">' + esc(b.trim() ? b.trim().slice(0, 40) : '（未填）') + '</span></summary><textarea data-brief="' + p.id + '" maxlength="3000">' + esc(b) + '</textarea></details>');
+      }
+    } else h.push('<p class="small muted">先勾選參與者。</p>');
+
+    h.push('<h2>對話節奏</h2><div class="row"><div><label for="rm-max">自動續聊上限 <span class="small muted">你每說一次話，角色之間最多來回幾輪</span></label><input type="number" id="rm-max" min="1" max="40" value="' + d.maxTurns + '" /></div>' +
+      '<div><label for="rm-quiet">等對方打完字（秒） <span class="small muted">最後一則送出未滿這個秒數時，角色先不開口</span></label><input type="number" id="rm-quiet" min="0" max="60" value="' + d.quietSec + '" /></div></div>' +
+      '<label class="chk"><input type="checkbox" id="rm-lite"' + (d.thinkLite ? ' checked' : '') + ' />角色精簡思考 <span class="small muted">每位角色決定要不要發言前少想一點，省額度；回應可能比較直接（支援的 AI 來源才有作用）</span></label>' +
+      '<p class="small muted">用量的基本單位：每一輪會讓每位可以發言的角色各呼叫一次（上一位發言者除外），每次帶他自己的設定、場景和公開面板最近 40 則。下面的選項都是在這之上增加。</p>');
+    h.push('<h2>進階設定</h2><p class="small muted" style="margin-top:0">都是選用的，預設只開內心獨白。</p>' +
+      '<label class="chk"><input type="checkbox" id="rm-th"' + (d.thoughtsOn ? ' checked' : '') + ' />內心獨白</label>' +
+      '<p class="small muted" style="margin:0">每個角色每次回覆多寫一兩句沒說出口的想法，只有你看得到。用量：每次呼叫的輸出多幾十字，提示裡多帶自己最近 3 則想法。</p>' +
+      '<label for="rm-limit">時間限制（分鐘） <span class="small muted">0 = 不限</span></label><input type="number" id="rm-limit" min="0" max="240" value="' + d.limitMin + '" style="max-width:140px" />' +
+      '<p class="small muted" style="margin:4px 0 0">從第一次發言開始計時，時間到自動散會。不會多呼叫 AI，只在角色提示裡多一行剩餘時間。</p>' +
+      '<label for="rm-goal">檢查目標 <span class="small muted">判定者只看公開對話。可以寫整場的目標，也可以逐條寫各角色的目標，有新達成的會通知你，不會散會。角色看不到這裡；要讓角色知道，請寫進場景說明（大家都知道）或私下交代（只有那個角色知道）</span></label>' +
+      '<textarea id="rm-goal" maxlength="2000">' + esc(d.goal) + '</textarea>' +
+      '<label class="chk"><input type="checkbox" id="rm-goalauto"' + (d.goalAuto ? ' checked' : '') + ' />自動檢查目標</label>' +
+      '<p class="small muted" style="margin:0">開：每次對話停下來時判定一次，多一次 AI 呼叫，送出目標與最近 200 則公開對話；全部達成後就不再自動判定。關：只有按主持頁的「檢查目標」才判定；沒填目標就完全不會呼叫。</p>' +
+      '<label for="rm-prov">AI 來源</label><select id="rm-prov" style="max-width:320px"><option value="">預設</option>' +
+      boot.providers.map(p => '<option value="' + p.id + '"' + (d.providerId === p.id ? ' selected' : '') + '>' + esc(p.name) + (p.isDefault ? '（預設）' : '') + '</option>').join('') + '</select>');
+    box.innerHTML = h.join('');
+    pkCount();
+    cost();
+  }
+
+  function read() {
+    if (!$('#rm-name')) return;
+    d.name = $('#rm-name').value.trim();
+    d.topic = $('#rm-topic').value.trim();
+    d.spectate = $('#rm-spect').checked;
+    d.hostName = $('#rm-hn').value.trim();
+    d.hostAs = $('#rm-ha').value.trim();
+    d.roleIds = [...document.querySelectorAll('input[name="part"]:checked')].map(x => +x.value);
+    document.querySelectorAll('[data-di]').forEach(el => { d.docs[+el.dataset.di][el.dataset.dk] = el.value; });
+    document.querySelectorAll('[data-dall]').forEach(el => {
+      const i = +el.dataset.dall, doc = d.docs[i], bs = [...document.querySelectorAll('input[name="vis' + i + '"]')];
+      doc.all = el.checked;
+      if (bs.length) doc.vis = bs.filter(b => b.checked).map(b => +b.value);
+    });
+    document.querySelectorAll('[data-brief]').forEach(el => { d.briefs[el.dataset.brief] = el.value; });
+    d.maxTurns = Math.max(1, Math.min(40, Math.round(+$('#rm-max').value) || 8));
+    const q = Math.round(+$('#rm-quiet').value);
+    d.quietSec = Number.isFinite(q) ? Math.max(0, Math.min(60, q)) : 4;
+    d.thinkLite = $('#rm-lite').checked;
+    d.thoughtsOn = $('#rm-th').checked;
+    d.limitMin = Math.max(0, Math.min(240, Math.round(+$('#rm-limit').value) || 0));
+    d.goal = $('#rm-goal').value.trim();
+    d.goalAuto = $('#rm-goalauto').checked;
+    d.providerId = $('#rm-prov').value ? +$('#rm-prov').value : null;
+  }
+
+  // 成品的 costHint：資料每一輪都要重新送給看得到的角色
+  function cost() {
+    const el = $('#rm-cost');
+    if (!el) return;
+    const parts = [...document.querySelectorAll('input[name="part"]:checked')].map(x => +x.value);
+    const docs = d.docs.map((doc, i) => { const ta = document.querySelector('[data-di="' + i + '"][data-dk="text"]'); return { ...doc, text: ta ? ta.value : doc.text }; });
+    let ch = 0;
+    for (const id of parts) ch += docs.filter(x => (x.text || '').trim() && (x.all !== false || (x.vis || []).includes(id))).reduce((s, x) => s + Math.min(8000, (x.text || '').trim().length), 0);
+    el.textContent = ch ? '用量：角色每次呼叫都沒有記憶，資料每一輪都要重新送給看得到的角色。以目前設定，每一輪合計多送約 ' + ch.toLocaleString() + ' 字（' + parts.length + ' 位角色各自看得到的部分加總）。' : '用量：沒有資料時不會增加。';
+  }
+
+  function applyTpl(k) {
+    const t = boot.templates.find(x => x.key === k);
+    if (!t) return;
+    read();
+    d.tpl = k;
+    d.topic = t.topic; d.hostName = t.hostName; d.hostAs = t.hostAs; d.goal = t.goal; d.limitMin = t.limit;
+    if (t.maxTurns) d.maxTurns = t.maxTurns;
+    if (boot.mode === 'new' && (!d.name || boot.templates.some(x => x.name === d.name))) d.name = t.name;
+    for (const title of t.docs) if (!d.docs.some(x => x.title === title)) d.docs.push({ title, text: '', all: true, vis: [] });
+    draw();
+  }
+
+  box.addEventListener('click', e => {
+    const a = e.target.closest('a,button');
+    if (!a) return;
+    if (a.dataset.pkall || a.dataset.pknone) {
+      e.preventDefault();
+      const n = a.dataset.pkall || a.dataset.pknone;
+      document.querySelectorAll('label:not([hidden]) > input[name="' + n + '"]').forEach(x => { x.checked = !!a.dataset.pkall; });
+      if (n === 'part') { read(); draw(); } else { pkCount(); cost(); }
+    } else if (a.id === 'doc-add') { read(); d.docs.push({ title: '', text: '', all: true, vis: [] }); draw(); }
+    else if (a.dataset.docdel !== undefined) { read(); d.docs.splice(+a.dataset.docdel, 1); draw(); }
+  });
+  box.addEventListener('change', async e => {
+    const t = e.target;
+    if (t.id === 'rm-tpl') applyTpl(t.value);
+    else if (t.id === 'rm-spect') $('#rm-hostbox').hidden = t.checked;
+    else if (t.name === 'part' || t.dataset.dall !== undefined) { read(); draw(); }
+    else if (t.id === 'doc-file') {
+      read();
+      for (const f of [...t.files]) d.docs.push({ title: f.name.replace(/\.[^.]+$/, '').slice(0, 60), text: (await f.text()).slice(0, 20000), all: true, vis: [] });
+      draw();
+    } else { pkCount(); cost(); }
+  });
+  box.addEventListener('input', e => {
+    const t = e.target;
+    if (t.dataset.pkfilter) {
+      const q = t.value.trim().toLowerCase();
+      document.querySelectorAll('input[name="' + t.dataset.pkfilter + '"]').forEach(x => { x.closest('label').hidden = !!q && !x.closest('label').dataset.pkname.includes(q); });
+    } else if (t.id === 'brief-filter') {
+      const q = t.value.trim().toLowerCase();
+      document.querySelectorAll('[data-briefname]').forEach(x => { x.hidden = !!q && !x.dataset.briefname.includes(q); });
+    } else if (t.dataset.dk === 'text') cost();
+  });
+  $('#setup-form').addEventListener('submit', () => {
+    read();
+    const out = { ...d, briefs: Object.fromEntries(Object.entries(d.briefs).filter(([k]) => d.roleIds.includes(+k))) };
+    delete out.tpl;
+    $('#setup-data').value = JSON.stringify(out);
+  });
+  draw();
+  if (boot.tpl) { $('#rm-tpl').value = boot.tpl; applyTpl(boot.tpl); }
+})();

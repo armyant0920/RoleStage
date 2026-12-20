@@ -14,12 +14,133 @@ public sealed class StageException(int status, string code, string message) : Ex
 
 public sealed record HumanInput(string ExternalId, string Name, string? Identity = null);
 
+/// <summary>場景設定（成品的開新聊天室／場景設定對話框）。</summary>
+public sealed class StageSetup
+{
+    public string Name { get; set; } = "";
+    public string Topic { get; set; } = "";
+    /// <summary>主持方旁觀（不在場）。</summary>
+    public bool Spectate { get; set; }
+    /// <summary>你在場景中的稱呼與身分（旁觀時不送給角色）。</summary>
+    public string HostName { get; set; } = "";
+    public string HostAs { get; set; } = "";
+    public List<int> RoleIds { get; set; } = [];
+    public List<SetupDoc> Docs { get; set; } = [];
+    /// <summary>私下交代：角色編號 → 內容。</summary>
+    public Dictionary<int, string> Briefs { get; set; } = [];
+    public int MaxTurns { get; set; } = 8;
+    public int QuietSec { get; set; } = 4;
+    public bool ThinkLite { get; set; }
+    public bool ThoughtsOn { get; set; } = true;
+    public int LimitMin { get; set; }
+    public string Goal { get; set; } = "";
+    public bool GoalAuto { get; set; }
+    public int? ProviderId { get; set; }
+}
+
+public sealed class SetupDoc
+{
+    public string Title { get; set; } = "";
+    public string Text { get; set; } = "";
+    public bool All { get; set; } = true;
+    public List<int> Vis { get; set; } = [];
+}
+
 /// <summary>場次的建立、設定與訊息。API 與主持頁共用。</summary>
 public sealed class StageService(RoleStageDb db, StageStore store, StageEngine engine, TimeProvider time)
 {
     private DateTime Now => time.GetUtcNow().UtcDateTime;
 
     public static StageException NotFound() => new(404, "stage_not_found", "找不到這場對話");
+
+    /// <summary>主持頁與場景設定裡代表「你」（管理員或主持人）的真人編號。</summary>
+    public const string HostHumanId = "host";
+
+    /// <summary>
+    /// 套用場景設定。新場次：建立後回傳；既有場次：更新，並以只有主持人看得到的系統訊息記下改了什麼（成品的 saveRoomDlg）。
+    /// </summary>
+    public async Task<Stage> ApplySetupAsync(Stage? s, StageSetup d, CancellationToken ct)
+    {
+        var name = TextUtil.Clip((d.Name ?? "").Trim(), 100);
+        if (name.Length == 0) throw new StageException(400, "name_required", "請輸入名稱");
+        var want = d.RoleIds.Distinct().ToList();
+        var known = await db.Roles.Where(r => want.Contains(r.Id)).Select(r => r.Id).ToListAsync(ct);
+        want = want.Where(known.Contains).ToList();
+        if (want.Count == 0) throw new StageException(400, "roles_required", "至少選一個角色");
+        if (d.ProviderId != null && !await db.AiProviders.AnyAsync(p => p.Id == d.ProviderId, ct)) d.ProviderId = null;
+        var docs = d.Docs.Where(x => (x.Title ?? "").Trim().Length > 0 || (x.Text ?? "").Trim().Length > 0).Take(12)
+            .Select((x, i) => new StageDocument
+            {
+                Title = TextUtil.Clip((x.Title ?? "").Trim() is { Length: > 0 } t ? t : "資料", 60), Text = TextUtil.Clip(x.Text ?? "", 20000), VisibleToAll = x.All,
+                VisibleRoleIds = x.All ? "" : string.Join(",", x.Vis.Where(want.Contains).Distinct()), Position = i,
+            }).ToList();
+        var msgs = new List<string>();
+        var isNew = s == null;
+        if (s == null)
+        {
+            s = await CreateAsync(null, name, d.Topic, null, want, ct);
+            s.HostExternalId = HostHumanId;
+        }
+        else
+        {
+            var added = want.Where(id => s.Roles.All(r => r.RoleId != id)).ToList();
+            var gone = s.Roles.Where(r => !want.Contains(r.RoleId)).ToList();
+            foreach (var r in gone) { s.Roles.Remove(r); db.StageRoles.Remove(r); msgs.Add(r.Role.Name + " 離開了對話"); }
+            foreach (var id in added) { await AddRoleAsync(s, id, announce: false, ct); msgs.Add(s.Roles.First(r => r.RoleId == id).Role.Name + " 加入了對話"); }
+            if (name != s.Name) msgs.Add("名稱改為「" + name + "」");
+        }
+        var host = s.Humans.FirstOrDefault(h => h.ExternalId == (s.HostExternalId ?? HostHumanId)) ?? s.Humans.FirstOrDefault(h => h.ExternalId == HostHumanId);
+        string Pub() => string.Join("\u0001", s.Topic, host?.Name ?? "", host?.Identity ?? "", s.Spectate);
+        string Sig() => string.Join("\u0001", s.Documents.OrderBy(x => x.Position).Select(x => x.Title + "\u0002" + x.Text + "\u0002" + x.VisibleToAll + "\u0002" + x.VisibleRoleIds));
+        var before = Pub();
+        var beforeDocs = Sig();
+        var limitChanged = !isNew && d.LimitMin != s.LimitMinutes;
+        s.Name = name;
+        s.Topic = (d.Topic ?? "").Trim();
+        s.Spectate = d.Spectate;
+        s.MaxTurns = Math.Clamp(d.MaxTurns, 1, 40);
+        s.QuietSeconds = Math.Clamp(d.QuietSec, 0, 60);
+        s.ThinkLite = d.ThinkLite;
+        s.ThoughtsOn = d.ThoughtsOn;
+        s.LimitMinutes = Math.Clamp(d.LimitMin, 0, 240);
+        var goal = TextUtil.Clip((d.Goal ?? "").Trim(), 2000);
+        if (goal != s.Goal) s.GoalState = null;
+        s.Goal = goal;
+        s.GoalAuto = d.GoalAuto;
+        s.AiProviderId = d.ProviderId;
+        foreach (var r in s.Roles) r.Brief = TextUtil.Clip((d.Briefs.GetValueOrDefault(r.RoleId) ?? "").Trim(), 3000);
+        // 你的稱呼與身分：旁觀時也保留（不送給角色）
+        var hn = TextUtil.Clip((d.HostName ?? "").Trim(), 64);
+        var ha = TextUtil.Clip((d.HostAs ?? "").Trim(), 300);
+        if (host == null && (hn.Length > 0 || !s.Spectate))
+        {
+            host = new StageHuman { StageId = s.Id, ExternalId = HostHumanId, Name = hn.Length > 0 ? hn : "主持人", Identity = ha, CreatedAt = Now };
+            s.Humans.Add(host);
+            s.HostExternalId ??= HostHumanId;
+        }
+        else if (host != null)
+        {
+            host.Name = hn.Length > 0 ? hn : "主持人";
+            host.Identity = ha;
+        }
+        db.StageDocuments.RemoveRange(s.Documents);
+        s.Documents.Clear();
+        foreach (var x in docs) { x.StageId = s.Id; s.Documents.Add(x); }
+        if (!isNew)
+        {
+            if (Pub() != before) msgs.Add("場景設定已更新");
+            if (Sig() != beforeDocs) msgs.Add("資料已更新");
+            if (limitChanged)
+            {
+                s.StartedAt = null;
+                msgs.Add(s.LimitMinutes > 0 ? "討論限時改為 " + s.LimitMinutes + " 分鐘，從下一次發言開始計時" : "取消時間限制");
+            }
+        }
+        await SaveAsync(s, ct);
+        if (isNew) msgs.Add("聊天室開啟，參與者：" + string.Join("、", s.Roles.OrderBy(r => r.Position).Select(r => r.Role.Name)));
+        foreach (var m in msgs) await SysAsync(s.Id, m, ct);
+        return s;
+    }
 
     public async Task<Stage> GetAsync(int id, int? clientId, CancellationToken ct)
     {

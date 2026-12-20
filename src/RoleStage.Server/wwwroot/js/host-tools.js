@@ -211,5 +211,16 @@
     }
   });
 
+  // 切換場次（只有管理員）：進行中、已散會分組
+  (function () {
+    const sel = $('#h-switch');
+    const list = H.boot.stages || [];
+    if (!sel || list.length < 2) return;
+    const grp = (label, xs) => xs.length ? '<optgroup label="' + label + '">' + xs.map(x => '<option value="' + x.id + '"' + (x.id === H.ID ? ' selected' : '') + '>' + esc(x.name) + '</option>').join('') + '</optgroup>' : '';
+    sel.innerHTML = grp('進行中', list.filter(x => x.open)) + grp('已散會', list.filter(x => !x.open)) + '<option value="all">全部場次…</option>';
+    sel.style.display = '';
+    sel.addEventListener('change', () => { location.href = sel.value === 'all' ? '/stages' : '/host/' + sel.value; });
+  })();
+
   window.RSTools = { openMemory, openReport };
 })();

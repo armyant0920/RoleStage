@@ -84,7 +84,7 @@ public class WebTests(TestFactory f) : IClassFixture<TestFactory>
         var b = Browser();
         await Html.LoginAsync(b);
         var role = await f.AddRoleAsync("頁面測試角色");
-        foreach (var p in new[] { "/", "/roles", "/roles/edit", "/roles/edit/" + role.Id, "/stages", "/providers", "/providers/edit", "/clients", "/logs", "/account", "/openapi/v1.json" })
+        foreach (var p in new[] { "/", "/roles", "/roles/edit", "/roles/edit/" + role.Id, "/stages", "/stages/setup", "/providers", "/providers/edit", "/clients", "/logs", "/account", "/openapi/v1.json" })
         {
             var r = await b.GetAsync(p);
             Assert.True(r.StatusCode == HttpStatusCode.OK, p + " → " + (int)r.StatusCode);
@@ -98,7 +98,8 @@ public class WebTests(TestFactory f) : IClassFixture<TestFactory>
         var b = Browser();
         await Html.LoginAsync(b);
         var role = await f.AddRoleAsync("試聊角色" + Guid.NewGuid().ToString("N")[..4]);
-        var r = await Html.PostFormAsync(b, "/stages", "/stages?handler=create", new() { ["Name"] = "管理頁試聊", ["HumanName"] = "老闆", ["RoleIds"] = role.Id.ToString() });
+        var data = System.Text.Json.JsonSerializer.Serialize(new { name = "管理頁試聊", hostName = "老闆", roleIds = new[] { role.Id }, maxTurns = 8, quietSec = 4, thoughtsOn = true });
+        var r = await Html.PostFormAsync(b, "/stages/setup", "/stages/setup", new() { ["Data"] = data, ["Act"] = "create" });
         Assert.Equal(HttpStatusCode.Redirect, r.StatusCode);
         var hostUrl = r.Headers.Location!.OriginalString;
         var id = int.Parse(hostUrl.Split('/').Last());

@@ -76,3 +76,4 @@ dialog.dlg .df{display:flex;gap:8px;justify-content:flex-end;padding:12px 18px;b
 .memitem textarea{margin-top:6px;min-height:90px}
 .busy:after{content:'…';animation:dots 1.2s steps(3,end) infinite}
 @keyframes dots{0%{content:''}33%{content:'.'}66%{content:'..'}100%{content:'...'}}
+.rolecard button,.actions button{white-space:nowrap}
