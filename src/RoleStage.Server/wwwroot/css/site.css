@@ -83,3 +83,4 @@ dialog.dlg .df{display:flex;gap:8px;justify-content:flex-end;padding:12px 18px;b
 .imgs img{width:96px;height:96px;object-fit:cover;border-radius:6px;border:1px solid var(--line);background:#fff}
 .imgs button.x{position:absolute;top:2px;right:2px;padding:0 6px;font-size:12px;line-height:18px;border-radius:9px}
 .pend{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.pend:empty{display:none}
+#h-clock:empty,#g-clock:empty{display:none}

@@ -33,6 +33,8 @@ public sealed class StageRuntime
     public readonly Dictionary<int, bool> Wrap = [];
     /// <summary>上次因為大家都覺得可以告一段落而停下時的公開訊息數（同一處只停一次）。</summary>
     public int WrapStop = -1;
+    /// <summary>真人最近一次正在輸入的時間（成品的 hostTyping）。</summary>
+    public DateTime TypingAt;
 }
 
 public sealed record GoalStateDto(bool Done, int Progress, List<string> Handled, List<string> Missing, string Reason, int At, DateTime T);
@@ -118,6 +120,11 @@ public sealed class StageEngine(
     }
 
     public void CheckGoalLater(int stageId, bool manual) => Fire(() => CheckGoalAsync(stageId, manual), "目標判定");
+
+    /// <summary>有真人正在輸入：角色先不開口（4.5 秒內有效，要持續送）。</summary>
+    public void Typing(int stageId) => State(stageId).TypingAt = Now;
+
+    private bool IsTyping(int stageId) => (Now - State(stageId).TypingAt).TotalMilliseconds < 4500;
 
     // ---------------- 寫入 ----------------
 
@@ -280,7 +287,7 @@ public sealed class StageEngine(
                 var q = Math.Max(s.QuietSeconds * 1000.0, Math.Min(25000, lineGap * 1.3));
                 var last = pub.LastOrDefault();
                 var since = last is { IsHuman: true } ? (Now - last.At).TotalMilliseconds : double.PositiveInfinity;
-                if (since >= q || (Now - start).TotalSeconds > 120) return;
+                if ((since >= q && !IsTyping(stageId)) || (Now - start).TotalSeconds > 120) return;
                 st.WaitingHuman = true;
                 await Task.Delay(TimeSpan.FromMilliseconds(Math.Min(400, Math.Max(50, q - since))), time, Stopping);
             }

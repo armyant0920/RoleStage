@@ -298,6 +298,22 @@
     if (t.dataset.dall !== undefined) t.closest('[data-doc]').querySelectorAll('[data-dvis]').forEach(x => { x.disabled = t.checked; });
     if (t.id === 'h-showth' || t.id === 'h-showsys') { logKey = ''; renderLog(); }
   });
+  // 正在輸入：角色先等一下（成品的 hostTyping），每兩秒最多送一次
+  let typedAt = 0;
+  $('#h-text').addEventListener('input', () => {
+    const now = Date.now();
+    if ($('#h-text').value.trim() && $('#h-as').value.startsWith('h:') && now - typedAt > 2000) { typedAt = now; call('POST', '/typing').catch(() => { }); }
+  });
+  // 限時倒數（成品的 tick）
+  setInterval(() => {
+    const el = $('#h-clock');
+    if (!el || !V) return;
+    const lim = V.limitMinutes, st = V.startedAt;
+    if (!lim || V.stage.status !== 'Open') { el.textContent = ''; return; }
+    if (!st) { el.textContent = '限時 ' + lim + ' 分，' + (V.spectate ? '第一則旁白後' : '真人發言後') + '開始'; return; }
+    const left = Math.max(0, new Date(st).getTime() + lim * 60000 - Date.now());
+    el.textContent = '剩 ' + String(Math.floor(left / 60000)).padStart(2, '0') + ':' + String(Math.floor(left / 1000) % 60).padStart(2, '0');
+  }, 1000);
   $('#h-text').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
 
   async function send() {

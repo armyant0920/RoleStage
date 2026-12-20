@@ -172,6 +172,16 @@ public sealed class StagesController(RoleStageDb db, StageService stages, StageE
         return (created ? 202 : 200, StageMapper.Public(m, s.Humans.ToDictionary(h => h.Id)));
     });
 
+    /// <summary>
+    /// 真人正在輸入（例如用戶端收到「正在輸入」事件時轉送，最多每兩秒一次）：角色先等一下再開口，4.5 秒內有效。
+    /// </summary>
+    [HttpPost("{id:int}/typing")]
+    public Task<IActionResult> Typing(int id, CancellationToken ct) => RunNo(async () =>
+    {
+        await stages.GetAsync(id, ClientId, ct);
+        engine.Typing(id);
+    });
+
     /// <summary>上傳一張附圖，再把拿到的編號放進 POST messages 的 imageIds。</summary>
     [HttpPost("{id:int}/images")]
     [ProducesResponseType<ImageDto>(StatusCodes.Status201Created)]

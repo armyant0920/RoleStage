@@ -111,6 +111,19 @@
     else if (t.dataset.pdel !== undefined) { pend.splice(+t.dataset.pdel, 1); drawPend(); }
     else if (t.dataset.retract) { e.preventDefault(); if (confirm('收回這則訊息？')) call('POST', '/messages/' + t.dataset.retract + '/retract').then(reloadAll, err => toast(err.message, true)); }
   });
+  let typedAt = 0;
+  $('#g-text').addEventListener('input', () => {
+    const now = Date.now();
+    if (V && V.me.kind !== 'observer' && $('#g-text').value.trim() && now - typedAt > 2000) { typedAt = now; call('POST', '/typing').catch(() => { }); }
+  });
+  setInterval(() => {
+    const el = $('#g-clock');
+    if (!el || !V) return;
+    if (!V.limitMinutes || V.status !== 'Open' || V.me.kind === 'observer') { el.textContent = ''; return; }
+    if (!V.startedAt) { el.textContent = '限時 ' + V.limitMinutes + ' 分'; return; }
+    const left = Math.max(0, new Date(V.startedAt).getTime() + V.limitMinutes * 60000 - Date.now());
+    el.textContent = '剩 ' + String(Math.floor(left / 60000)).padStart(2, '0') + ':' + String(Math.floor(left / 1000) % 60).padStart(2, '0');
+  }, 1000);
   $('#g-text').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
   $('#g-img').addEventListener('change', e => { const fs = [...e.target.files]; e.target.value = ''; addFiles(fs); });
   $('#g-text').addEventListener('paste', e => {

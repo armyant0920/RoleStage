@@ -236,6 +236,14 @@ public sealed class HostController(RoleStageDb db, StageService stages, StageEng
         return NoContent();
     }
 
+    /// <summary>主持人正在輸入（主持頁每兩秒送一次）：角色先等一下再開口。</summary>
+    [HttpPost("typing")]
+    public IActionResult Typing(int id)
+    {
+        engine.Typing(_s.Id);
+        return NoContent();
+    }
+
     // ---------------- 附圖 ----------------
 
     /// <summary>上傳一張附圖（訊息或資料用）。</summary>

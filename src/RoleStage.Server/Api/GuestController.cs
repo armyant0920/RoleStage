@@ -24,7 +24,7 @@ public sealed record GuestPrivateDto(string Persona, string Skills, string Style
     List<GuestTextDto> Thoughts, List<GuestTextDto> Whispers);
 
 public sealed record GuestViewDto(int Id, string Name, string Topic, StageStatus Status, bool Spectate, GuestMeDto Me, List<StageRoleDto> Roles,
-    List<GuestMessageDto> Items, int Last, StageActivityDto Activity, GuestPrivateDto? Private);
+    List<GuestMessageDto> Items, int Last, StageActivityDto Activity, GuestPrivateDto? Private, int LimitMinutes, DateTime? StartedAt);
 
 public sealed class WhisperRequest
 {
@@ -107,7 +107,15 @@ public sealed class GuestController(RoleStageDb db, StageService stages, InviteS
         var me = new GuestMeDto(Observer ? "observer" : "participant", _inv.Name, mine?.RoleId, mine?.Role.Name, mine?.Role.Color, Observer ? null : _inv.HumanExternalId);
         return new GuestViewDto(_s.Id, _s.Name, _s.Topic, _s.Status, _s.Spectate, me,
             roles.Select(r => new StageRoleDto(r.RoleId, r.Role.Name, r.Role.Color, r.Muted)).ToList(),
-            list, items.Count > 0 ? items[^1].Seq : Math.Min(after, last), StageMapper.Activity(engine, id), priv);
+            list, items.Count > 0 ? items[^1].Seq : Math.Min(after, last), StageMapper.Activity(engine, id), priv, _s.LimitMinutes, _s.StartedAt);
+    }
+
+    /// <summary>參與者正在輸入：角色先等一下再開口。</summary>
+    [HttpPost("typing")]
+    public IActionResult Typing()
+    {
+        if (!Observer) engine.Typing(_s.Id);
+        return NoContent();
     }
 
     /// <summary>參與者發言。</summary>
