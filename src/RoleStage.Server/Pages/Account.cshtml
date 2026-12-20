@@ -1,0 +1,22 @@
+@page "/account"
+@model AccountModel
+@{ ViewData["Title"] = "帳號"; }
+<h1>帳號</h1>
+<div class="card" style="max-width:520px">
+    <h2 style="margin-top:0">變更密碼</h2>
+    @if (Model.Error != null) { <div class="alert err">@Model.Error</div> }
+    <form method="post">
+        <label>目前的密碼</label><input type="password" name="Current" autocomplete="current-password" />
+        <label>新密碼（至少 8 個字元）</label><input type="password" name="New" autocomplete="new-password" />
+        <label>再輸入一次</label><input type="password" name="Confirm" autocomplete="new-password" />
+        <div class="actions"><button class="primary">變更</button></div>
+    </form>
+</div>
+<div class="card" style="max-width:520px">
+    <h2 style="margin-top:0">新增管理員</h2>
+    <form method="post" asp-page-handler="add">
+        <label>帳號</label><input type="text" name="NewUser" autocomplete="off" />
+        <label>密碼（至少 8 個字元）</label><input type="password" name="NewUserPassword" autocomplete="new-password" />
+        <div class="actions"><button>新增</button></div>
+    </form>
+</div>

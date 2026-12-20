@@ -1,0 +1,24 @@
+@page "/providers"
+@model RoleStage.Server.Pages.Providers.IndexModel
+@using RoleStage.Server.Pages.Providers
+@{ ViewData["Title"] = "AI 來源"; }
+<h1>AI 來源</h1>
+<div class="actions" style="margin-top:0;margin-bottom:12px"><a class="btn primary" href="/providers/edit">新增 AI 來源</a></div>
+<table>
+    <tr><th>名稱</th><th>類型</th><th>位址</th><th>模型</th><th>金鑰</th><th>同時上限</th><th></th></tr>
+    @foreach (var p in Model.List)
+    {
+        <tr>
+            <td><a href="/providers/edit/@p.Id">@p.Name</a> @if (p.IsDefault) { <span class="pill on">預設</span> }</td>
+            <td class="small">@ProviderForm.KindName(p.Kind)</td>
+            <td class="small">@(p.Endpoint ?? "—")</td>
+            <td class="small">@p.ModelDefault@(p.ModelQuick != null ? "／快速 " + p.ModelQuick : "")@(p.ModelComplex != null ? "／深思 " + p.ModelComplex : "")</td>
+            <td class="small">@(p.ApiKeyHint ?? "—")</td>
+            <td>@p.MaxConcurrency</td>
+            <td><form method="post" asp-page-handler="test" asp-route-id="@p.Id"><button class="sm">測試連線</button></form></td>
+        </tr>
+    }
+    @if (Model.List.Count == 0) { <tr><td colspan="7" class="muted">還沒有 AI 來源。</td></tr> }
+</table>
+@if (Model.TestResult != null) { <div class="alert @(Model.TestOk ? "ok" : "err")" style="margin-top:12px">@Model.TestResult</div> }
+<p class="small muted">場次沒有指定時用預設的 AI 來源；主持頁可以為每一場另外指定。</p>

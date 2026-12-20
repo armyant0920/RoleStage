@@ -1,0 +1,45 @@
+@{
+    var path = Context.Request.Path.Value ?? "/";
+    var isAdmin = User.IsAdmin();
+    string On(string p) => (p == "/" ? path == "/" : path.StartsWith(p, StringComparison.OrdinalIgnoreCase)) ? "on" : "";
+}
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@(ViewData["Title"] is string t ? t + "｜" : "")RoleStage</title>
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body>
+<header class="top">
+    <a class="brand" href="/">RoleStage</a>
+    @if (isAdmin)
+    {
+        <nav>
+            <a class="@On("/")" href="/">儀表板</a>
+            <a class="@On("/stages")" href="/stages">場次</a>
+            <a class="@On("/roles")" href="/roles">角色庫</a>
+            <a class="@On("/providers")" href="/providers">AI 來源</a>
+            <a class="@On("/clients")" href="/clients">用戶端</a>
+            <a class="@On("/logs")" href="/logs">送出紀錄</a>
+            <a href="/openapi" target="_blank">API 文件</a>
+        </nav>
+    }
+    @if (User.Identity?.IsAuthenticated == true)
+    {
+        <div class="me">
+            <span>@(isAdmin ? "管理員 " + User.Identity!.Name : "主持人")</span>
+            @if (isAdmin) { <a href="/account" style="color:#c9d3df">帳號</a> }
+            <form method="post" action="/login?handler=logout" style="margin:0">@Html.AntiForgeryToken()<button class="sm" style="background:none;color:#c9d3df;border-color:#3b4a5c">登出</button></form>
+        </div>
+    }
+</header>
+<main class="@(ViewData["Wide"] is true ? "wide" : "")">
+    @if (TempData["Flash"] is string flash) { <div class="alert ok">@flash</div> }
+    @if (TempData["FlashErr"] is string flashErr) { <div class="alert err">@flashErr</div> }
+    @RenderBody()
+</main>
+@await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

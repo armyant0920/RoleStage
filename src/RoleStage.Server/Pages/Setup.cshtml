@@ -1,0 +1,67 @@
+@page "/setup"
+@model SetupModel
+@{ ViewData["Title"] = "初次設定"; }
+<div class="wizard">
+    <div class="steps">
+        <span class="@(Model.Step == "db" ? "on" : "done")">1. 資料庫</span>
+        <span class="@(Model.Step == "admin" ? "on" : Model.Step == "ai" ? "done" : "")">2. 管理員</span>
+        <span class="@(Model.Step == "ai" ? "on" : "")">3. AI 來源</span>
+    </div>
+    @if (Model.Error != null) { <div class="alert err">@Model.Error</div> }
+    @if (Model.Message != null) { <div class="alert ok">@Model.Message</div> }
+    <div class="card">
+    @if (Model.Step == "db")
+    {
+        <h1>資料庫</h1>
+        @if (Model.StartupError)
+        {
+            <div class="alert err">已經設定過資料庫，但現在連不上或無法建立資料表。請確認資料庫伺服器有在執行。</div>
+        }
+        @if (Model.CanEditDb)
+        {
+            <form method="post" asp-page-handler="db">
+                <label for="cs">SQL Server 連線字串</label>
+                <textarea id="cs" name="ConnectionString" rows="3" placeholder="@(Model.LocalDb ? "留空：使用這台電腦的 LocalDB" : "Server=主機;Database=RoleStage;User Id=…;Password=…;TrustServerCertificate=True")">@Model.ConnectionString</textarea>
+                <div class="small muted">
+                    @if (Model.LocalDb) { <span>留空就用 LocalDB（<code>@RoleStage.Data.SqlServer.SqlServerSetup.LocalDbConnectionString</code>），適合在自己的電腦上執行。</span> }
+                    else { <span>這台電腦沒有 LocalDB（只有 Windows 有），請填連線字串。</span> }
+                    資料庫不存在時會自動建立。連線字串存在執行目錄的 <code>appsettings.Local.json</code>。
+                </div>
+                <div class="actions">
+                    <button name="Action" value="test">測試連線</button>
+                    <button class="primary" name="Action" value="save">儲存並建立資料表</button>
+                </div>
+            </form>
+        }
+        else
+        {
+            <p>資料庫已經設定過，為了安全，只能在伺服器本機（localhost）上修改連線字串，或直接編輯 <code>appsettings.Local.json</code>。</p>
+            <form method="post" asp-page-handler="retry"><button class="primary">重新連線</button></form>
+        }
+    }
+    else if (Model.Step == "admin")
+    {
+        <h1>建立管理員</h1>
+        <p class="muted small">管理員可以設定 AI 來源、角色庫、用戶端金鑰，並查看所有場次。</p>
+        <form method="post" asp-page-handler="admin">
+            <label for="un">帳號</label><input id="un" type="text" name="UserName" value="@Model.UserName" autocomplete="username" />
+            <label for="pw">密碼（至少 8 個字元）</label><input id="pw" type="password" name="Password" autocomplete="new-password" />
+            <label for="pw2">再輸入一次</label><input id="pw2" type="password" name="Confirm" autocomplete="new-password" />
+            <div class="actions"><button class="primary">建立</button></div>
+        </form>
+    }
+    else
+    {
+        <h1>AI 來源</h1>
+        <p class="muted small">角色要靠 AI 來源才能發言。可以先跳過，之後在「AI 來源」頁設定。</p>
+        <form method="post" asp-page-handler="ai">
+            <partial name="Providers/_ProviderForm" model="Model.Form" />
+            <div class="actions">
+                <button name="Action" value="test">測試連線</button>
+                <button class="primary" name="Action" value="save">儲存</button>
+                <a class="btn" href="/">先跳過</a>
+            </div>
+        </form>
+    }
+    </div>
+</div>

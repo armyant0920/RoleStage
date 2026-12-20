@@ -1,0 +1,28 @@
+@page "/roles/edit/{id:int?}"
+@model RoleStage.Server.Pages.Roles.EditModel
+@{ ViewData["Title"] = Model.Role.Id == 0 ? "新增角色" : "編輯角色"; }
+<h1>@ViewData["Title"]</h1>
+@if (Model.Error != null) { <div class="alert err">@Model.Error</div> }
+<form method="post" class="card">
+    <div class="row">
+        <div><label>名字</label><input type="text" name="Role.Name" value="@Model.Role.Name" maxlength="40" /></div>
+        <div><label>別名（逗號或換行分隔）</label><input type="text" name="AliasText" value="@string.Join("，", Model.Role.AliasList())" /></div>
+        <div style="max-width:140px"><label>顏色</label><input type="text" name="Role.Color" value="@Model.Role.Color" /></div>
+        <div style="max-width:160px"><label>等級</label>
+            <select name="Role.Tier">
+                <option value="quick" selected="@(Model.Role.Tier == "quick")">快速</option>
+                <option value="default" selected="@(Model.Role.Tier == "default")">一般</option>
+                <option value="complex" selected="@(Model.Role.Tier == "complex")">深思</option>
+            </select></div>
+    </div>
+    <label>人格與背景</label><textarea name="Role.Persona" rows="4" placeholder="個性、立場、經歷">@Model.Role.Persona</textarea>
+    <label>知識與技能</label><textarea name="Role.Skills" rows="3">@Model.Role.Skills</textarea>
+    <label>記憶</label><textarea name="Role.Memory" rows="3" placeholder="過去對話留下的重點">@Model.Role.Memory</textarea>
+    <label>發言習慣</label><textarea name="Role.Style" rows="3" placeholder="話量與語氣；最好附一兩句他的原話">@Model.Role.Style</textarea>
+    <div class="small muted">這些都只有這個角色自己看得到（以及管理員與主持人）。用戶端（例如 ChatNow）只拿得到名字與顏色。</div>
+    <div class="actions">
+        <button class="primary">儲存</button>
+        <a class="btn" href="/roles">返回</a>
+        @if (Model.Role.Id != 0) { <button class="danger" asp-page-handler="delete" onclick="return confirm('刪除這個角色？他會從所有場次中移除。')">刪除</button> }
+    </div>
+</form>

@@ -1,0 +1,36 @@
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.EntityFrameworkCore;
+using RoleStage.Data;
+using RoleStage.Data.Entities;
+
+namespace RoleStage.Server.Pages.Logs;
+
+public class IndexModel(RoleStageDb db) : PageModel
+{
+    public const int PageSize = 100;
+    [BindProperty(SupportsGet = true)] public int? Stage { get; set; }
+    [BindProperty(SupportsGet = true)] public PromptPurpose? Purpose { get; set; }
+    [BindProperty(SupportsGet = true)] public bool Errors { get; set; }
+    [BindProperty(SupportsGet = true, Name = "leaks")] public bool LeaksOnly { get; set; }
+    [BindProperty(SupportsGet = true)] public long? Before { get; set; }
+    public List<PromptLog> Items = [];
+    public Dictionary<int, string> RoleNames = [];
+
+    public static string PurposeName(PromptPurpose p) => p switch
+    {
+        PromptPurpose.Role => "角色", PromptPurpose.Judge => "目標判定", PromptPurpose.Recap => "前情提要", _ => "測試",
+    };
+
+    public async Task OnGetAsync()
+    {
+        var q = db.PromptLogs.AsNoTracking();
+        if (Stage != null) q = q.Where(l => l.StageId == Stage);
+        if (Purpose != null) q = q.Where(l => l.Purpose == Purpose);
+        if (Errors) q = q.Where(l => l.Error != null);
+        if (LeaksOnly) q = q.Where(l => l.Leaks != "");
+        if (Before != null) q = q.Where(l => l.Id < Before);
+        Items = await q.OrderByDescending(l => l.Id).Take(PageSize).ToListAsync();
+        RoleNames = await db.Roles.ToDictionaryAsync(r => r.Id, r => r.Name);
+    }
+}

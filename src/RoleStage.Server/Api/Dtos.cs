@@ -1,0 +1,176 @@
+using System.ComponentModel.DataAnnotations;
+using RoleStage.Data.Entities;
+using RoleStage.Server.Engine;
+
+namespace RoleStage.Server.Api;
+
+public sealed record RoleSummaryDto(int Id, string Key, string Name, string[] Aliases, string Color);
+
+public sealed class HumanDto
+{
+    /// <summary>用戶端那邊的使用者編號。</summary>
+    [Required(ErrorMessage = "需要 externalId")]
+    [StringLength(100)]
+    public string ExternalId { get; set; } = "";
+    [StringLength(64)]
+    public string? Name { get; set; }
+    /// <summary>他在這個場景中的身分，所有角色都看得到。不傳則不變。</summary>
+    [StringLength(300)]
+    public string? Identity { get; set; }
+    /// <summary>還在場。false 時角色不再把他當成在場的真人。</summary>
+    public bool? Present { get; set; }
+}
+
+public sealed class CreateStageRequest
+{
+    [StringLength(100)]
+    public string? Name { get; set; }
+    /// <summary>場景與背景，所有角色都看得到。</summary>
+    public string? Topic { get; set; }
+    /// <summary>用戶端那邊的編號（例如對話編號）。同一個用戶端內唯一。</summary>
+    [StringLength(100)]
+    public string? ExternalRef { get; set; }
+    public List<int> RoleIds { get; set; } = [];
+    public List<HumanDto> Humans { get; set; } = [];
+    /// <summary>主持人在用戶端的使用者編號。</summary>
+    [StringLength(100)]
+    public string? HostExternalId { get; set; }
+    [Range(1, 40)]
+    public int? MaxTurns { get; set; }
+    [Range(0, 60)]
+    public int? QuietSeconds { get; set; }
+}
+
+public sealed class UpdateStageRequest
+{
+    [StringLength(100)]
+    public string? Name { get; set; }
+    public string? Topic { get; set; }
+    [Range(1, 40)]
+    public int? MaxTurns { get; set; }
+    [Range(0, 60)]
+    public int? QuietSeconds { get; set; }
+    /// <summary>Open 或 Ended。</summary>
+    public StageStatus? Status { get; set; }
+    [StringLength(100)]
+    public string? HostExternalId { get; set; }
+}
+
+public sealed record StageRoleDto(int Id, string Name, string Color, bool Muted);
+
+public sealed record StageHumanDto(string ExternalId, string Name, string Identity, bool Present);
+
+public sealed record StageActivityDto(bool Busy, bool Paused, bool WaitingHuman, int[] Thinking, bool Judging);
+
+public sealed record StageDto(
+    int Id, string Name, string Topic, StageStatus Status, string? ExternalRef, string? HostExternalId,
+    int MaxTurns, int QuietSeconds, List<StageRoleDto> Roles, List<StageHumanDto> Humans, StageActivityDto Activity,
+    DateTime CreatedAt, DateTime UpdatedAt);
+
+public sealed class PostMessageRequest
+{
+    /// <summary>說話的真人。第一次出現時自動加入這場。</summary>
+    [Required(ErrorMessage = "需要 human")]
+    public HumanDto Human { get; set; } = new();
+    [Required(ErrorMessage = "需要 text")]
+    [StringLength(4000)]
+    public string Text { get; set; } = "";
+    /// <summary>用戶端那邊的訊息編號：重複送出只記一次，收回時用它指定。</summary>
+    [StringLength(100)]
+    public string? ExternalId { get; set; }
+}
+
+public sealed record SpeakerDto(string Type, int? RoleId, string? HumanExternalId, string Name);
+
+public sealed record MessageDto(int Seq, MessageKind Kind, SpeakerDto Speaker, string Text, bool Retracted, string? ExternalId, DateTime CreatedAt);
+
+public sealed record MessagesDto(List<MessageDto> Items, int Last, StageActivityDto Activity);
+
+public sealed class AddRoleRequest
+{
+    [Required]
+    public int RoleId { get; set; }
+}
+
+public sealed class HostLinkRequest
+{
+    /// <summary>主持人在用戶端的使用者編號；會記成這場的主持人。</summary>
+    [StringLength(100)]
+    public string? HostExternalId { get; set; }
+}
+
+public sealed record HostLinkDto(string Url, DateTime ExpiresAt);
+
+// ---- 主持人專用 ----
+
+public sealed class HostRoleRequest
+{
+    /// <summary>私下交代，只有這個角色看得到。</summary>
+    [StringLength(3000)]
+    public string? Brief { get; set; }
+    public bool? Muted { get; set; }
+}
+
+public sealed class HostSettingsRequest
+{
+    [StringLength(100)]
+    public string? Name { get; set; }
+    /// <summary>場景與背景（所有角色都看得到）。</summary>
+    public string? Topic { get; set; }
+    [Range(1, 40)]
+    public int? MaxTurns { get; set; }
+    [Range(0, 60)]
+    public int? QuietSeconds { get; set; }
+    [StringLength(2000)]
+    public string? Goal { get; set; }
+    public bool? GoalAuto { get; set; }
+    public bool? ThoughtsOn { get; set; }
+    [Range(0, 240)]
+    public int? LimitMinutes { get; set; }
+    public int? AiProviderId { get; set; }
+    /// <summary>清除 AI 來源設定，改用預設。</summary>
+    public bool? UseDefaultProvider { get; set; }
+}
+
+public sealed class HostDocDto
+{
+    [StringLength(60)]
+    public string Title { get; set; } = "";
+    [StringLength(20000)]
+    public string Text { get; set; } = "";
+    /// <summary>所有角色都看得到；false 時只有 VisibleRoleIds。</summary>
+    public bool VisibleToAll { get; set; } = true;
+    public List<int> VisibleRoleIds { get; set; } = [];
+}
+
+public sealed class HostTextRequest
+{
+    [Required]
+    [StringLength(4000)]
+    public string Text { get; set; } = "";
+    /// <summary>代替哪個角色發言（puppet 時必填）。</summary>
+    public int? RoleId { get; set; }
+}
+
+public sealed class HostControlRequest
+{
+    /// <summary>pause、resume、nudge、checkGoal。</summary>
+    [Required]
+    public string Action { get; set; } = "";
+    public int? RoleId { get; set; }
+}
+
+public sealed record HostMessageDto(int Seq, long Id, MessageKind Kind, SpeakerDto Speaker, string Text, bool HostOnly, bool Puppet, bool Retracted, DateTime CreatedAt, Guid? RoundId);
+
+public sealed record ThoughtDto(long Id, int RoleId, string Text, long? AfterMessageId, DateTime CreatedAt);
+
+public sealed record SelfCheckDto(int RoleId, int Progress, string View, string Need, DateTime CreatedAt);
+
+public sealed record HostStageRoleDto(int Id, string Name, string Color, bool Muted, string Brief);
+
+public sealed record HostViewDto(
+    StageDto Stage, string Goal, bool GoalAuto, bool ThoughtsOn, int LimitMinutes, DateTime? StartedAt, int? AiProviderId,
+    GoalStateDto? GoalState, string? Recap, List<HostStageRoleDto> Roles, List<HostDocDto> Documents,
+    List<HostMessageDto> Messages, List<ThoughtDto> Thoughts, List<SelfCheckDto> SelfChecks, string? LastError);
+
+public sealed record RoundLogDto(long Id, int? RoleId, string? Summary, string Leaks, string? Error);

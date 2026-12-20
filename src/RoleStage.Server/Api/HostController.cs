@@ -1,0 +1,235 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.EntityFrameworkCore;
+using RoleStage.Data;
+using RoleStage.Data.Entities;
+using RoleStage.Server.Auth;
+using RoleStage.Server.Engine;
+using RoleStage.Server.Infrastructure;
+using RoleStage.Server.Stages;
+
+namespace RoleStage.Server.Api;
+
+/// <summary>
+/// 主持人專用：私下交代、資料、目標、內心獨白、自評、控制。
+/// 可以用主持頁的登入（Cookie，需帶 X-RoleStage 標頭）或有主持權限的用戶端金鑰呼叫。
+/// </summary>
+[ApiController]
+[Route("api/stages/{id:int}/host")]
+[Authorize(AuthenticationSchemes = AuthNames.Cookie + "," + AuthNames.ApiKey)]
+public sealed class HostController(RoleStageDb db, StageService stages, StageEngine engine) : ControllerBase, IAsyncActionFilter
+{
+    private Stage _s = null!;
+
+    public async Task OnActionExecutionAsync(ActionExecutingContext ctx, ActionExecutionDelegate next)
+    {
+        var id = (int)ctx.ActionArguments["id"]!;
+        var u = User;
+        int? clientId = null;
+        if (u.Identity?.AuthenticationType == AuthNames.ApiKey)
+        {
+            if (!u.HasHostAccess()) { ctx.Result = ApiProblem.Forbidden("host_access_required", "這把金鑰沒有主持權限"); return; }
+            clientId = u.ClientId();
+        }
+        else
+        {
+            // Cookie：擋跨站請求（自訂標頭無法由別的網站送出）
+            if (!HttpMethods.IsGet(Request.Method) && Request.Headers["X-RoleStage"] != "1")
+            {
+                ctx.Result = ApiProblem.Forbidden("csrf", "缺少 X-RoleStage 標頭");
+                return;
+            }
+            if (!u.CanHost(id)) { ctx.Result = ApiProblem.NotFound("stage_not_found", "找不到這場對話"); return; }
+        }
+        try
+        {
+            _s = await stages.GetAsync(id, clientId, ctx.HttpContext.RequestAborted);
+        }
+        catch (StageException e)
+        {
+            ctx.Result = ApiProblem.Create(e.Status, e.Code, e.Message);
+            return;
+        }
+        var done = await next();
+        if (done.Exception is StageException e && !done.ExceptionHandled)
+        {
+            done.Result = ApiProblem.Create(e.Status, e.Code, e.Message);
+            done.ExceptionHandled = true;
+        }
+    }
+
+    /// <summary>主持人看到的全部內容。</summary>
+    [HttpGet]
+    public async Task<HostViewDto> Get([FromQuery] int afterSeq = 0, CancellationToken ct = default)
+    {
+        var s = _s;
+        var humans = s.Humans.ToDictionary(h => h.Id);
+        var msgs = await db.StageMessages.AsNoTracking().Where(m => m.StageId == s.Id && m.Seq > afterSeq).OrderBy(m => m.Seq).ToListAsync(ct);
+        var thoughts = await db.Thoughts.AsNoTracking().Where(t => t.StageId == s.Id).OrderBy(t => t.Id).ToListAsync(ct);
+        var selfs = await db.SelfChecks.AsNoTracking().Where(t => t.StageId == s.Id).OrderBy(t => t.Id).ToListAsync(ct);
+        return new HostViewDto(
+            StageMapper.ToDto(s, engine), s.Goal, s.GoalAuto, s.ThoughtsOn, s.LimitMinutes, s.StartedAt, s.AiProviderId,
+            StageEngine.ReadGoal(s.GoalState), s.RecapText,
+            s.Roles.OrderBy(r => r.Position).Select(r => new HostStageRoleDto(r.RoleId, r.Role.Name, r.Role.Color, r.Muted, r.Brief)).ToList(),
+            s.Documents.OrderBy(d => d.Position).Select(d => new HostDocDto { Title = d.Title, Text = d.Text, VisibleToAll = d.VisibleToAll, VisibleRoleIds = d.VisibleRoleIdList().ToList() }).ToList(),
+            msgs.Select(m => new HostMessageDto(m.Seq, m.Id, m.Kind, StageMapper.Speaker(m, humans), m.Text, m.HostOnly, m.Puppet, m.RetractedAt != null, m.CreatedAt, m.RoundId)).ToList(),
+            thoughts.Select(t => new ThoughtDto(t.Id, t.RoleId, t.Text, t.AfterMessageId, t.CreatedAt)).ToList(),
+            selfs.Select(x => new SelfCheckDto(x.RoleId, x.Progress, x.View, x.Need, x.CreatedAt)).ToList(),
+            engine.State(s.Id).LastError);
+    }
+
+    /// <summary>某一輪每個角色的送出紀錄（編號、結果、洩漏檢查）。</summary>
+    [HttpGet("rounds/{roundId:guid}")]
+    public async Task<List<RoundLogDto>> Round(int id, Guid roundId, CancellationToken ct)
+        => await db.PromptLogs.AsNoTracking().Where(p => p.StageId == _s.Id && p.RoundId == roundId).OrderBy(p => p.Id)
+            .Select(p => new RoundLogDto(p.Id, p.RoleId, p.Summary, p.Leaks, p.Error)).ToListAsync(ct);
+
+    /// <summary>設定角色的私下交代或靜音。</summary>
+    [HttpPut("roles/{roleId:int}")]
+    public async Task<IActionResult> PutRole(int id, int roleId, HostRoleRequest req, CancellationToken ct)
+    {
+        var sr = _s.Roles.FirstOrDefault(r => r.RoleId == roleId) ?? throw new StageException(404, "role_not_in_stage", "這個角色不在這場對話中");
+        if (req.Brief != null) sr.Brief = req.Brief.Trim();
+        if (req.Muted != null) sr.Muted = req.Muted.Value;
+        await stages.SaveAsync(_s, ct);
+        return NoContent();
+    }
+
+    /// <summary>目標、內心獨白、限時、AI 來源。</summary>
+    [HttpPut("settings")]
+    public async Task<IActionResult> PutSettings(int id, HostSettingsRequest req, CancellationToken ct)
+    {
+        var s = _s;
+        if (req.Name != null && req.Name.Trim().Length > 0) s.Name = TextUtil.Clip(req.Name.Trim(), 100);
+        if (req.Topic != null) s.Topic = req.Topic.Trim();
+        if (req.MaxTurns != null) s.MaxTurns = req.MaxTurns.Value;
+        if (req.QuietSeconds != null) s.QuietSeconds = req.QuietSeconds.Value;
+        if (req.Goal != null)
+        {
+            if (req.Goal.Trim() != s.Goal) s.GoalState = null;
+            s.Goal = req.Goal.Trim();
+        }
+        if (req.GoalAuto != null) s.GoalAuto = req.GoalAuto.Value;
+        if (req.ThoughtsOn != null) s.ThoughtsOn = req.ThoughtsOn.Value;
+        if (req.LimitMinutes != null) s.LimitMinutes = req.LimitMinutes.Value;
+        if (req.UseDefaultProvider == true) s.AiProviderId = null;
+        else if (req.AiProviderId != null)
+        {
+            if (!await db.AiProviders.AnyAsync(p => p.Id == req.AiProviderId, ct)) throw new StageException(404, "provider_not_found", "找不到這個 AI 來源");
+            s.AiProviderId = req.AiProviderId;
+        }
+        await stages.SaveAsync(s, ct);
+        return NoContent();
+    }
+
+    /// <summary>加入角色。</summary>
+    [HttpPost("roles")]
+    public async Task<IActionResult> AddRole(int id, AddRoleRequest req, CancellationToken ct)
+    {
+        await stages.AddRoleAsync(_s, req.RoleId, announce: true, ct);
+        return NoContent();
+    }
+
+    /// <summary>移出角色。</summary>
+    [HttpDelete("roles/{roleId:int}")]
+    public async Task<IActionResult> RemoveRole(int id, int roleId, CancellationToken ct)
+    {
+        await stages.RemoveRoleAsync(_s, roleId, ct);
+        return NoContent();
+    }
+
+    /// <summary>修改真人的名稱、身分或是否在場。</summary>
+    [HttpPut("humans/{externalId}")]
+    public async Task<IActionResult> PutHuman(int id, string externalId, HumanDto req, CancellationToken ct)
+    {
+        var h = _s.Humans.FirstOrDefault(x => x.ExternalId == externalId) ?? throw new StageException(404, "human_not_found", "找不到這位真人");
+        if (req.Name != null && req.Name.Trim().Length > 0) h.Name = TextUtil.Clip(req.Name.Trim(), 64);
+        if (req.Identity != null) h.Identity = TextUtil.Clip(req.Identity.Trim(), 300);
+        if (req.Present != null) h.Present = req.Present.Value;
+        await stages.SaveAsync(_s, ct);
+        return NoContent();
+    }
+
+    /// <summary>整批取代資料（最多 12 份）。</summary>
+    [HttpPut("documents")]
+    public async Task<IActionResult> PutDocs(int id, List<HostDocDto> docs, CancellationToken ct)
+    {
+        if (docs.Count > 12) throw new StageException(400, "too_many_documents", "資料最多 12 份");
+        var roleIds = _s.Roles.Select(r => r.RoleId).ToHashSet();
+        db.StageDocuments.RemoveRange(_s.Documents);
+        _s.Documents.Clear();
+        var i = 0;
+        foreach (var d in docs)
+        {
+            _s.Documents.Add(new StageDocument
+            {
+                StageId = _s.Id, Title = d.Title.Trim(), Text = d.Text, VisibleToAll = d.VisibleToAll, Position = i++,
+                VisibleRoleIds = string.Join(",", d.VisibleRoleIds.Where(roleIds.Contains).Distinct()),
+            });
+        }
+        await stages.SaveAsync(_s, ct);
+        return NoContent();
+    }
+
+    /// <summary>旁白（公開，不屬於任何人）。</summary>
+    [HttpPost("narrate")]
+    public async Task<IActionResult> Narrate(int id, HostTextRequest req, CancellationToken ct)
+    {
+        await stages.NarrateAsync(_s, req.Text, ct);
+        return NoContent();
+    }
+
+    /// <summary>代替角色發言。</summary>
+    [HttpPost("puppet")]
+    public async Task<IActionResult> Puppet(int id, HostTextRequest req, CancellationToken ct)
+    {
+        if (req.RoleId == null) throw new StageException(400, "role_required", "需要 roleId");
+        await stages.PuppetAsync(_s, req.RoleId.Value, req.Text, ct);
+        return NoContent();
+    }
+
+    /// <summary>以一位測試用的真人發言（在主持頁試聊用）。</summary>
+    [HttpPost("as-human")]
+    public async Task<IActionResult> AsHuman(int id, PostMessageRequest req, CancellationToken ct)
+    {
+        await stages.PostHumanAsync(_s, new HumanInput(req.Human.ExternalId, req.Human.Name ?? "", req.Human.Identity), req.Text, req.ExternalId, ct);
+        return NoContent();
+    }
+
+    /// <summary>收回一則訊息（以 seq 指定）。</summary>
+    [HttpPost("messages/{seq:int}/retract")]
+    public async Task<IActionResult> Retract(int id, int seq, CancellationToken ct)
+    {
+        var m = await db.StageMessages.FirstOrDefaultAsync(x => x.StageId == _s.Id && x.Seq == seq, ct) ?? throw new StageException(404, "message_not_found", "找不到這則訊息");
+        await stages.RetractAsync(_s.Id, m, ct);
+        return NoContent();
+    }
+
+    /// <summary>pause（暫停自動續聊）、resume（繼續）、nudge（點名，需 roleId）、checkGoal（立即檢查目標）、end、reopen。</summary>
+    [HttpPost("control")]
+    public async Task<IActionResult> Control(int id, HostControlRequest req, CancellationToken ct)
+    {
+        switch (req.Action)
+        {
+            case "pause": engine.Pause(_s.Id); break;
+            case "resume":
+                if (_s.Status != StageStatus.Open) throw new StageException(409, "stage_ended", "對話已結束，先重新開始");
+                engine.Resume(_s.Id);
+                break;
+            case "nudge":
+                if (req.RoleId == null || _s.Roles.All(r => r.RoleId != req.RoleId)) throw new StageException(404, "role_not_in_stage", "這個角色不在這場對話中");
+                if (_s.Status != StageStatus.Open) throw new StageException(409, "stage_ended", "對話已結束，先重新開始");
+                if (engine.Nudge(_s.Id, req.RoleId.Value) is { } why) throw new StageException(409, "busy", why);
+                break;
+            case "checkGoal":
+                if (_s.Goal.Trim().Length == 0) throw new StageException(400, "no_goal", "這場沒有設定目標");
+                engine.CheckGoalLater(_s.Id, manual: true);
+                break;
+            case "end": await stages.SetStatusAsync(_s, StageStatus.Ended, ct); break;
+            case "reopen": await stages.SetStatusAsync(_s, StageStatus.Open, ct); break;
+            default: throw new StageException(400, "unknown_action", "不認得的動作：" + req.Action);
+        }
+        return NoContent();
+    }
+}

@@ -1,0 +1,38 @@
+@page "/logs"
+@model RoleStage.Server.Pages.Logs.IndexModel
+@{ ViewData["Title"] = "送出紀錄"; }
+<h1>送出紀錄</h1>
+<p class="muted small">每次呼叫 AI 的完整提示與原始回覆。洩漏檢查會在提示裡找別的角色的私密內容；有找到的列會標紅。</p>
+<form method="get" class="row" style="align-items:flex-end;margin-bottom:12px">
+    <div style="max-width:140px"><label>場次編號</label><input type="number" name="stage" value="@Model.Stage" /></div>
+    <div style="max-width:160px"><label>種類</label>
+        <select name="purpose">
+            <option value="">全部</option>
+            @foreach (var p in Enum.GetValues<PromptPurpose>()) { <option value="@p" selected="@(Model.Purpose == p)">@RoleStage.Server.Pages.Logs.IndexModel.PurposeName(p)</option> }
+        </select></div>
+    <div style="max-width:300px"><label class="chk"><input type="checkbox" name="errors" value="true" checked="@Model.Errors" />只看失敗</label>
+        <label class="chk"><input type="checkbox" name="leaks" value="true" checked="@Model.LeaksOnly" />只看洩漏檢查有找到的</label></div>
+    <div style="flex:0"><button>篩選</button></div>
+</form>
+<table>
+    <tr><th>#</th><th>時間（UTC）</th><th>場次</th><th>種類</th><th>角色</th><th>結果</th><th>模型</th><th>秒數</th><th>tokens</th></tr>
+    @foreach (var l in Model.Items)
+    {
+        <tr style="@(l.Leaks != "" ? "background:#fdecec" : "")">
+            <td><a href="/logs/detail/@l.Id">@l.Id</a></td>
+            <td class="small">@l.CreatedAt.ToString("MM-dd HH:mm:ss")</td>
+            <td>@if (l.StageId != null) { <a href="/host/@l.StageId">@l.StageId</a> }</td>
+            <td class="small">@RoleStage.Server.Pages.Logs.IndexModel.PurposeName(l.Purpose)</td>
+            <td class="small">@(l.RoleId is int rid && Model.RoleNames.TryGetValue(rid, out var rn) ? rn : "")</td>
+            <td class="small @(l.Error != null ? "bad" : "")">@(l.Error ?? l.Summary)@(l.Leaks != "" ? "；洩漏：" + l.Leaks.Replace("\n", "、") : "")</td>
+            <td class="small">@l.Model</td>
+            <td>@((l.DurationMs / 1000.0).ToString("0.0"))</td>
+            <td class="small">@(l.InputTokens != null ? l.InputTokens + "／" + l.OutputTokens : "")</td>
+        </tr>
+    }
+    @if (Model.Items.Count == 0) { <tr><td colspan="9" class="muted">沒有紀錄。</td></tr> }
+</table>
+@if (Model.Items.Count == IndexModel.PageSize)
+{
+    <div class="actions"><a class="btn" href="?stage=@Model.Stage&purpose=@Model.Purpose&errors=@Model.Errors&leaks=@Model.LeaksOnly&before=@Model.Items[^1].Id">更早的</a></div>
+}

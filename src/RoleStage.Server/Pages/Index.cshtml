@@ -1,0 +1,54 @@
+@page "/"
+@model IndexModel
+@{ ViewData["Title"] = "儀表板"; }
+<h1>儀表板</h1>
+@if (Model.Providers == 0)
+{
+    <div class="alert info">還沒有設定 AI 來源，角色無法發言。請到 <a href="/providers">AI 來源</a> 新增。</div>
+}
+<div class="grid3">
+    <div class="card"><div class="muted small">進行中的場次</div><div class="stat">@Model.OpenStages</div><div class="small muted">共 @Model.TotalStages 場</div></div>
+    <div class="card"><div class="muted small">正在思考或發言</div><div class="stat">@Model.Active.Count</div><div class="small muted">場</div></div>
+    <div class="card"><div class="muted small">近 24 小時 AI 呼叫</div><div class="stat">@Model.Calls24</div><div class="small muted">失敗 @Model.Errors24 次</div></div>
+    <div class="card"><div class="muted small">近 24 小時 tokens</div><div class="stat">@Model.Tokens24.ToString("N0")</div><div class="small muted">輸入＋輸出（來源有回報時）</div></div>
+</div>
+
+@if (Model.Leaks.Count > 0)
+{
+    <div class="alert err">洩漏檢查在近 7 天的送出紀錄中找到 @Model.Leaks.Count 筆可疑內容，請檢查：
+        @foreach (var l in Model.Leaks.Take(5)) { <a href="/logs/detail/@l">#@l</a> }
+    </div>
+}
+
+<h2>正在進行</h2>
+@if (Model.Active.Count == 0) { <p class="muted">目前沒有場次在思考或發言。</p> }
+else
+{
+    <table><tr><th>場次</th><th>狀態</th></tr>
+    @foreach (var a in Model.Active) { <tr><td><a href="/host/@a.Id">@a.Name</a></td><td>@a.Status</td></tr> }
+    </table>
+}
+
+<h2>依 AI 來源（近 24 小時）</h2>
+@if (Model.Usage.Count == 0) { <p class="muted">還沒有呼叫紀錄。</p> }
+else
+{
+    <table><tr><th>AI 來源</th><th>呼叫</th><th>失敗</th><th>平均秒數</th><th>輸入 tokens</th><th>輸出 tokens</th></tr>
+    @foreach (var u in Model.Usage)
+    {
+        <tr><td>@u.Name</td><td>@u.Calls</td><td class="@(u.Errors > 0 ? "bad" : "")">@u.Errors</td><td>@((u.AvgMs / 1000.0).ToString("0.0"))</td><td>@u.In.ToString("N0")</td><td>@u.Out.ToString("N0")</td></tr>
+    }
+    </table>
+}
+
+<h2>最近的錯誤</h2>
+@if (Model.RecentErrors.Count == 0) { <p class="muted">沒有。</p> }
+else
+{
+    <table><tr><th>時間（UTC）</th><th>場次</th><th>錯誤</th></tr>
+    @foreach (var e in Model.RecentErrors)
+    {
+        <tr><td class="small"><a href="/logs/detail/@e.Id">@e.CreatedAt.ToString("MM-dd HH:mm:ss")</a></td><td>@(e.StageId?.ToString() ?? "—")</td><td class="small">@e.Error</td></tr>
+    }
+    </table>
+}

@@ -1,0 +1,25 @@
+<Project>
+  <PropertyGroup>
+    <!--
+      以 .NET 8 為目標，使用 .NET 8 以上的 SDK 皆可建置。
+      RollForward=Major：機器上沒有 .NET 8 執行環境時，改用較新的主要版本（例如 .NET 10）執行。
+    -->
+    <TargetFramework>net8.0</TargetFramework>
+    <RollForward>Major</RollForward>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>12.0</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!--
+      固定程式碼分析的規則版本。較新的 Visual Studio 或 SDK 會加入新的警告規則，
+      不固定的話，同一份程式碼換到新版工具上可能因為新警告而建置失敗。
+    -->
+    <AnalysisLevel>8.0</AnalysisLevel>
+    <!--
+      較新的 SDK 會對已終止支援的目標框架，以及有已知弱點的套件提出警告。
+      這些警告仍會顯示，但不讓它們使建置失敗。
+    -->
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <WarningsNotAsErrors>NU1901;NU1902;NU1903;NU1904</WarningsNotAsErrors>
+  </PropertyGroup>
+</Project>

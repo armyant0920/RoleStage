@@ -1,0 +1,101 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using RoleStage.Data.Entities;
+using RoleStage.Server.Engine;
+
+namespace RoleStage.Server.Tests;
+
+/// <summary>
+/// 移植的提示組裝必須和成品一字不差（只有一位真人的情況）。
+/// 對照資料由 tests/parity/make-fixtures.js 以成品自己的函式產生。
+/// </summary>
+public class ParityTests
+{
+    private static readonly JsonObject Fixture = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "parity.json")))!.AsObject();
+
+    public static IEnumerable<object[]> Cases()
+    {
+        foreach (var sc in Fixture["scenarios"]!.AsArray())
+            foreach (var kv in sc!["expected"]!.AsObject())
+                yield return [sc["key"]!.GetValue<string>(), kv.Key];
+    }
+
+    private static DateTime Ms(JsonNode? n) => DateTime.UnixEpoch.AddMilliseconds(n!.GetValue<double>());
+
+    internal static StageSnapshot ToSnapshot(JsonNode sc)
+    {
+        string S(JsonNode? n) => n?.GetValue<string>() ?? "";
+        var roles = sc["roles"]!.AsArray().Select(r => new SRole(r!["id"]!.GetValue<int>(), S(r["name"]),
+            (r["aliases"] as JsonArray)?.Select(a => a!.GetValue<string>()).ToArray() ?? [], "#000", "default",
+            S(r["persona"]), S(r["skills"]), S(r["memory"]), S(r["style"]), S(r["brief"]), r["muted"]?.GetValue<bool>() == true)).ToList();
+        var humans = sc["human"] is JsonObject h ? new List<SHuman> { new(100, "h", S(h["name"]), S(h["identity"]), true) } : [];
+        long id = 0;
+        var msgs = sc["messages"]!.AsArray().Select(m =>
+        {
+            var kind = S(m!["kind"]) switch { "human" => MessageKind.Human, "role" => MessageKind.Role, "narr" => MessageKind.Narration, _ => MessageKind.System };
+            int? rid = kind == MessageKind.Role ? m["roleId"]!.GetValue<int>() : null;
+            id++;
+            return new SMsg(id, (int)id, kind, kind == MessageKind.Human ? 100 : null, rid,
+                kind == MessageKind.Role ? roles.First(r => r.Id == rid).Name : kind == MessageKind.Human ? humans[0].Name : "",
+                S(m["text"]), kind == MessageKind.System, Ms(m["t"]), m["retracted"]?.GetValue<bool>() == true,
+                (m["seen"] as JsonArray)?.Select(x => x!.GetValue<int>()).ToArray() ?? []);
+        }).ToList();
+        return new StageSnapshot
+        {
+            Id = 1,
+            Name = S(sc["name"]),
+            Topic = S(sc["topic"]),
+            ThoughtsOn = sc["thoughtsOn"]?.GetValue<bool>() != false,
+            Goal = S(sc["goal"]),
+            RecapText = sc["recap"]?.GetValue<string>(),
+            LimitMinutes = sc["limitMinutes"]?.GetValue<int>() ?? 0,
+            StartedAt = sc["startedAt"] is JsonNode st ? Ms(st) : null,
+            Roles = roles,
+            Humans = humans,
+            Messages = msgs,
+            Docs = (sc["docs"] as JsonArray ?? []).Select(d => new SDoc(S(d!["title"]), S(d["text"]), d["all"]!.GetValue<bool>(),
+                (d["vis"] as JsonArray)?.Select(x => x!.GetValue<int>()).ToArray() ?? [])).ToList(),
+            Thoughts = (sc["thoughts"] as JsonArray ?? []).Select(t => new SThought(t!["roleId"]!.GetValue<int>(), S(t["text"]), DateTime.UnixEpoch)).ToList(),
+            SelfChecks = (sc["selfChecks"] as JsonArray ?? []).Select(x => new SSelf(x!["roleId"]!.GetValue<int>(), x["p"]!.GetValue<int>(), S(x["view"]), S(x["need"]), DateTime.UnixEpoch)).ToList(),
+            Hands = (sc["hands"] as JsonArray)?.Select(x => x!.GetValue<int>()).ToList() ?? [],
+            Now = Ms(sc["now"]),
+        };
+    }
+
+    [Theory]
+    [MemberData(nameof(Cases))]
+    public void 提示和成品一致(string scenario, string which)
+    {
+        var sc = Fixture["scenarios"]!.AsArray().First(x => x!["key"]!.GetValue<string>() == scenario)!;
+        var expected = sc["expected"]![which]!.GetValue<string>();
+        var s = ToSnapshot(sc);
+        string actual;
+        if (which == "judge")
+        {
+            var prev = (sc["prevHandled"] as JsonArray)?.Select(x => x!.GetValue<string>()).ToList() ?? [];
+            actual = PromptBuilder.JudgePrompt(s, prev);
+        }
+        else
+        {
+            var parts = which.Split(':');
+            actual = PromptBuilder.Build(s, s.Role(int.Parse(parts[0]))!, parts.Length > 1);
+        }
+        if (actual != expected)
+        {
+            // 指出第一個不同的行，方便查
+            var a = actual.Split('\n');
+            var e = expected.Split('\n');
+            var i = 0;
+            while (i < a.Length && i < e.Length && a[i] == e[i]) i++;
+            Assert.Fail($"第 {i + 1} 行不同：\n成品：{(i < e.Length ? e[i] : "（結束）")}\nC#  ：{(i < a.Length ? a[i] : "（結束）")}");
+        }
+    }
+
+    [Fact]
+    public void 對照資料是成品產生的()
+    {
+        Assert.StartsWith("claudeartifactrepo apps/multi-role-chat", Fixture["generatedFrom"]!.GetValue<string>());
+        Assert.True(Cases().Count() >= 10);
+        _ = JsonSerializer.Serialize(Fixture);
+    }
+}

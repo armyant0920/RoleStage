@@ -1,0 +1,15 @@
+@page "/providers/edit/{id:int?}"
+@model RoleStage.Server.Pages.Providers.EditModel
+@{ ViewData["Title"] = Model.Id == null ? "新增 AI 來源" : "編輯 AI 來源"; ViewData["KeyHint"] = Model.KeyHint; }
+<h1>@ViewData["Title"]</h1>
+@if (Model.Error != null) { <div class="alert err">@Model.Error</div> }
+@if (Model.Message != null) { <div class="alert ok">@Model.Message</div> }
+<form method="post" class="card" style="max-width:760px">
+    <partial name="_ProviderForm" model="Model.Form" view-data="ViewData" />
+    <div class="actions">
+        <button name="Action" value="test">測試連線</button>
+        <button class="primary" name="Action" value="save">儲存</button>
+        <a class="btn" href="/providers">返回</a>
+        @if (Model.Id != null) { <button class="danger" name="Action" value="delete" onclick="return confirm('刪除這個 AI 來源？指定它的場次會改用預設。')">刪除</button> }
+    </div>
+</form>

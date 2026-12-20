@@ -1,0 +1,43 @@
+@page "/stages"
+@model RoleStage.Server.Pages.Stages.IndexModel
+@{ ViewData["Title"] = "場次"; }
+<h1>場次</h1>
+@if (Model.Error != null) { <div class="alert err">@Model.Error</div> }
+<table>
+    <tr><th>名稱</th><th>來源</th><th>狀態</th><th>角色</th><th>訊息</th><th>最後更新（UTC）</th><th></th></tr>
+    @foreach (var s in Model.Stages)
+    {
+        <tr>
+            <td><a href="/host/@s.Id">@s.Name</a><div class="small muted">#@s.Id@(s.ExternalRef != null ? "　外部編號 " + s.ExternalRef : "")</div></td>
+            <td class="small">@(s.ClientName ?? "管理頁")</td>
+            <td>@if (s.Status == StageStatus.Open) { <span class="pill on">進行中</span> } else { <span class="pill">已結束</span> }</td>
+            <td class="small">@s.Roles</td>
+            <td>@s.Messages</td>
+            <td class="small">@s.LastAt?.ToString("yyyy-MM-dd HH:mm")</td>
+            <td><form method="post" asp-page-handler="delete" asp-route-id="@s.Id" onclick="return confirm('刪除這場？對話、內心獨白、自評與送出紀錄會一起刪除，無法復原。')"><button class="sm danger">刪除</button></form></td>
+        </tr>
+    }
+    @if (Model.Stages.Count == 0) { <tr><td colspan="7" class="muted">還沒有場次。</td></tr> }
+</table>
+
+<h2>建立一場試聊</h2>
+<div class="card">
+    <p class="small muted" style="margin-top:0">在這裡建的場次不屬於任何用戶端，用來直接在主持頁試聊、調整角色。ChatNow 等用戶端的場次由它們透過 API 建立。</p>
+    <form method="post" asp-page-handler="create">
+        <div class="row">
+            <div><label>名稱</label><input type="text" name="Name" value="試聊" /></div>
+            <div><label>你在場景中的稱呼</label><input type="text" name="HumanName" value="主持人" /></div>
+        </div>
+        <label>你的身分（所有角色都看得到，選填）</label><input type="text" name="HumanIdentity" />
+        <label>場景與背景（所有角色都看得到）</label><textarea name="Topic" rows="3"></textarea>
+        <label>參與的角色</label>
+        <div class="row" style="gap:4px 16px">
+            @foreach (var r in Model.AllRoles)
+            {
+                <label class="chk" style="flex:0 0 auto;min-width:0"><input type="checkbox" name="RoleIds" value="@r.Id" /><span class="dot" style="background:@r.Color"></span>@r.Name</label>
+            }
+            @if (Model.AllRoles.Count == 0) { <span class="muted">角色庫是空的，先到 <a href="/roles">角色庫</a> 新增或匯入。</span> }
+        </div>
+        <div class="actions"><button class="primary">建立並打開主持頁</button></div>
+    </form>
+</div>
