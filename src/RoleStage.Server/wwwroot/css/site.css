@@ -19,7 +19,7 @@ th,td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:left;verti
 th{font-weight:600;color:var(--mut);font-size:13px;background:#fafbfc}
 label{display:block;font-weight:600;margin:10px 0 4px;font-size:14px}
 label.chk{display:flex;gap:6px;align-items:center;font-weight:normal}
-input[type=text],input[type=password],input[type=number],input[type=url],select,textarea{width:100%;padding:8px 10px;border:1px solid #cfd5de;border-radius:7px;font:inherit;background:#fff}
+input[type=text],input[type=search],input[type=password],input[type=number],input[type=url],select,textarea{width:100%;padding:8px 10px;border:1px solid #cfd5de;border-radius:7px;font:inherit;background:#fff}
 textarea{min-height:80px;resize:vertical}
 .row{display:flex;gap:12px;flex-wrap:wrap}.row>*{flex:1;min-width:180px}
 button,.btn{display:inline-block;padding:8px 14px;border-radius:7px;border:1px solid #c3cad5;background:#fff;color:var(--fg);font:inherit;cursor:pointer;text-decoration:none}

@@ -120,15 +120,45 @@
   const convSpeakers = R => R.roles.map((r, i) => ({ labels: r.labels, idx: i, name: r.name, self: !!r.self, host: r.action === 'host' }));
   const isUpdate = a => a !== 'new' && a !== 'skip' && a !== 'host' && !String(a).startsWith('ow:') && !String(a).startsWith('use:') && !!getRole(a);
   function updateGroups(R) { const g = new Map(); R.roles.forEach((r, i) => { if (isUpdate(r.action)) { if (!g.has(r.action)) g.set(r.action, []); g.get(r.action).push(i); } }); return g; }
-  function actOptions(r) {
-    const pk = C.src === 'pkg';
-    return (r.self ? '<option value="host"' + (r.action === 'host' ? ' selected' : '') + '>當作主持人（我自己），不建角色</option>' : '') + '<option value="new"' + (r.action === 'new' ? ' selected' : '') + '>新建角色</option>' +
-      boot.roles.map(x => '<option value="' + x.id + '"' + (String(r.action) === String(x.id) ? ' selected' : '') + '>' + (pk ? '整合進既有角色：' : '更新既有角色：') + esc(x.name) + (String(r.match) === String(x.id) ? '（相符）' : '') + '</option>').join('') +
-      (pk ? boot.roles.map(x => '<option value="ow:' + x.id + '"' + (r.action === 'ow:' + x.id ? ' selected' : '') + '>覆蓋既有角色：' + esc(x.name) + '</option>').join('') : '') +
-      // 匯入場景檔：場次裡會用到這個角色，所以不能略過，改成可以沿用既有角色、不改設定
-      (C.scene ? boot.roles.map(x => '<option value="use:' + x.id + '"' + (r.action === 'use:' + x.id ? ' selected' : '') + '>沿用既有角色：' + esc(x.name) + '（不改設定）</option>').join('') :
-        '<option value="skip"' + (r.action === 'skip' ? ' selected' : '') + '>不建立</option>');
+  // 處理方式和對象角色分開選（角色多時一個下拉選單太長）；內部仍用原本的 action：
+  // new、skip、host、角色編號（整合／更新）、ow:編號（覆蓋）、use:編號（沿用）
+  const kindOf = a => { a = String(a); return a === 'new' || a === 'skip' || a === 'host' ? a : a.startsWith('ow:') ? 'ow' : a.startsWith('use:') ? 'use' : 'merge'; };
+  const pickOf = a => { a = String(a); const k = kindOf(a); return k === 'ow' ? a.slice(3) : k === 'use' ? a.slice(4) : k === 'merge' ? a : ''; };
+  const encode = (k, id) => k === 'merge' ? String(id) : k === 'ow' ? 'ow:' + id : k === 'use' ? 'use:' + id : k;
+  const needsRole = k => k === 'merge' || k === 'ow' || k === 'use';
+  function kindOptions(r) {
+    const pk = C.src === 'pkg', has = boot.roles.length > 0, k = kindOf(r.action), o = [];
+    if (r.self) o.push(['host', '當作主持人（我自己），不建角色']);
+    o.push(['new', '新建角色']);
+    if (has) o.push(['merge', pk ? '整合進既有角色' : '更新既有角色']);
+    if (has && pk) o.push(['ow', '覆蓋既有角色']);
+    // 匯入場景檔：場次裡會用到這個角色，所以不能略過，改成可以沿用既有角色、不改設定
+    if (has && C.scene) o.push(['use', '沿用既有角色（不改設定）']);
+    if (!C.scene) o.push(['skip', '不建立']);
+    return o.map(([v, t]) => '<option value="' + v + '"' + (k === v ? ' selected' : '') + '>' + t + '</option>').join('');
   }
+  // 依篩選字（名字或別名）列出角色；相符的排最前面
+  const roleHit = (x, q) => !q || [x.name, ...(x.aliases || [])].some(l => norm(l).includes(q));
+  function roleList(r) {
+    const q = norm(r.q || ''), cur = pickOf(r.action);
+    const hits = boot.roles.filter(x => roleHit(x, q));
+    const list = hits.length ? hits : boot.roles.filter(x => String(x.id) === cur);
+    return list.slice().sort((a, b) => (String(b.id) === String(r.match)) - (String(a.id) === String(r.match)));
+  }
+  function rolePicker(r, i) {
+    const cur = pickOf(r.action), list = roleList(r), q = (r.q || '').trim(), n = boot.roles.filter(x => roleHit(x, norm(q))).length;
+    return '<div><label>角色 <span class="small muted">' + (!q ? '共 ' + n + ' 個' : n ? '符合「' + esc(q) + '」的 ' + n + ' 個' : '沒有符合「' + esc(q) + '」的角色') + '</span></label>' +
+      '<input type="search" data-cvq="' + i + '" placeholder="篩選：輸入名字或別名" value="' + esc(r.q || '') + '" style="margin-bottom:6px" />' +
+      '<select data-cvrole="' + i + '">' + list.map(x => '<option value="' + x.id + '"' + (String(x.id) === cur ? ' selected' : '') + '>' + esc(x.name) + ((x.aliases || []).length ? '（' + esc(x.aliases.join('、')) + '）' : '') + (String(x.id) === String(r.match) ? '・相符' : '') + '</option>').join('') + '</select></div>';
+  }
+  // 換處理方式或角色後的 action；換到需要角色的處理方式時，先用原本選的、相符的，或清單第一個
+  function setAction(r, kind, pick) {
+    if (!needsRole(kind)) { r.action = kind; return; }
+    const ok = id => id && boot.roles.some(x => String(x.id) === String(id));
+    const id = ok(pick) ? pick : ok(pickOf(r.action)) ? pickOf(r.action) : ok(r.match) ? r.match : (roleList(r)[0] || boot.roles[0]).id;
+    r.action = encode(kind, id);
+  }
+
 
   // 貼上的是 JSON 檔（角色包或完整備份）時回傳 { j }；看得出是角色包但 JSON 壞掉時回傳 { err }；其他（一般對話）回傳 null。
   // 其他 AI 寫的角色包常在前後加說明文字或 ```json 圍欄，也可能有多餘的逗號，這裡都容忍。
@@ -190,7 +220,8 @@
           const use = String(r.action).startsWith('use:') ? getRole(r.action.slice(4)) : null;
           const dup = r.action === 'new' && boot.roles.some(x => [x.name, ...(x.aliases || [])].map(norm).includes(norm(r.name)));
           return '<div class="rolecard" style="border-left:5px solid ' + color(up ? tgt.color : ow ? ow.color : r.color) + '">' + (r.self ? '<p class="small" style="margin:0 0 8px;font-weight:600">匯出者：沒有署名、後面跟著「已讀」的訊息都算這個人的。' + (r.match && getRole(r.match) ? '名稱和角色庫裡的「' + esc(getRole(r.match).name) + '」相符，預設整合' : '預設當作主持人') + '，也可以改成其他處理方式。</p>' : '') +
-            '<div class="row"><div><label>處理方式</label><select data-cvact="' + i + '">' + actOptions(r) + '</select></div><p class="small muted" style="margin:30px 0 0">' + (pk ? '名稱與別名：「' + esc(r.labels.join('」「')) + '」' : '紀錄中寫作「' + esc(r.labels.join('」「')) + '」・' + counts[i] + ' 則發言') + '</p></div>' +
+            '<div class="row"><div><label>處理方式</label><select data-cvkind="' + i + '">' + kindOptions(r) + '</select></div>' + (needsRole(kindOf(r.action)) ? rolePicker(r, i) : '') + '</div>' +
+            '<p class="small muted" style="margin:6px 0 0">' + (pk ? '檔案裡的名稱與別名：「' + esc(r.labels.join('」「')) + '」' : '紀錄中寫作「' + esc(r.labels.join('」「')) + '」・' + counts[i] + ' 則發言') + (r.match && getRole(r.match) ? '・和角色庫的「' + esc(getRole(r.match).name) + '」相符' : '') + '</p>' +
             (use ? '<p class="small" style="margin:6px 0 0">場次裡的「' + esc(r.srcName || r.name) + '」由角色庫的「' + esc(use.name) + '」擔任，沿用原本的設定，檔案裡的設定不採用。</p>' :
               r.action === 'host' ? '<p class="small muted" style="margin:6px 0 0">發言會以主持人身分放進面板。</p>' : r.action === 'skip' ? '<p class="small muted" style="margin:6px 0 0">不建立角色；發言會以這個名字放進面板（不算在場的人）。</p>' :
               (up ? '<p class="small" style="margin:6px 0 0">' + (pk ? '下一步會把以下匯入的設定，整合進「' + esc(tgt.name) + '」原本的設定。' : '下一步會把以下推斷，連同這次的 ' + counts[i] + ' 則發言，整合進「' + esc(tgt.name) + '」原本的設定。') + '</p>' : ow ? '<p class="small" style="margin:6px 0 0">儲存時會用以下內容覆蓋「' + esc(ow.name) + '」的人格、技能、發言習慣與記憶，名稱和代表色不變（覆蓋前會存一版）。</p>' :
@@ -218,7 +249,10 @@
     const c = C;
     if (c.step !== 'review') return;
     document.querySelectorAll('[data-cv]').forEach(el => { c.result.roles[+el.dataset.cv][el.dataset.k] = el.value.trim(); });
-    document.querySelectorAll('[data-cvact]').forEach(el => { c.result.roles[+el.dataset.cvact].action = el.value; });
+    document.querySelectorAll('[data-cvkind]').forEach(el => {
+      const i = +el.dataset.cvkind, r = c.result.roles[i], pick = document.querySelector('[data-cvrole="' + i + '"]');
+      setAction(r, el.value, pick ? pick.value : null);
+    });
     c.makeRoom = $('#cv-room') ? $('#cv-room').checked : false;
     if ($('#cv-name')) { c.result.roomName = $('#cv-name').value.trim() || '匯入的對話'; c.result.topic = $('#cv-topic').value.trim(); }
   }
@@ -304,9 +338,26 @@
       const f = fileOf(text);
       if (f && !f.err && f.j.format === 'multi-role-chat-roles') { openPkg(f.j); return; }
       C.text = text; draw();
-    } else if (t.dataset.cvact !== undefined) { read(); draw(); }
+    } else if (t.dataset.cvkind !== undefined || t.dataset.cvrole !== undefined) { read(); draw(); }
   });
-  document.addEventListener('input', e => { if (e.target.id === 'cv-text') $('#cv-len').textContent = e.target.value.length + ' 字'; });
+  // 注音等輸入法組字中不重畫（會打斷輸入），組字完成再篩選
+  document.addEventListener('compositionend', e => { if (e.target.dataset && e.target.dataset.cvq !== undefined) filterRoles(e.target); });
+  document.addEventListener('input', e => {
+    const t = e.target;
+    if (t.id === 'cv-text') $('#cv-len').textContent = t.value.length + ' 字';
+    else if (t.dataset.cvq !== undefined && !e.isComposing) filterRoles(t);
+  });
+  // 篩選角色：目前選的不在結果裡時，改選第一個符合的；重畫後游標留在篩選框
+  function filterRoles(t) {
+    read();
+    const i = +t.dataset.cvq, r = C.result.roles[i], pos = t.selectionStart;
+    r.q = t.value;
+    const list = roleList(r);
+    if (list.length && !list.some(x => String(x.id) === pickOf(r.action))) r.action = encode(kindOf(r.action), list[0].id);
+    draw();
+    const n = document.querySelector('[data-cvq="' + i + '"]');
+    if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (err) { } }
+  }
   draw();
   // 「場次」頁匯入的場景檔，有角色和角色庫相符：先逐一決定
   if (boot.scene) { const h = document.querySelector('h1'); if (h) h.textContent = '匯入場景：先決定角色怎麼處理'; openPkg({ roles: boot.scene.roles }, boot.scene); }
