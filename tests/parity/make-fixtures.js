@@ -36,6 +36,7 @@ async function run(sc) {
     id: 'room', name: sc.name, topic: sc.topic || '', hostName: sc.human ? sc.human.name : '', hostAs: sc.human ? sc.human.identity || '' : '',
     roleIds: roles.map(r => r.id), muted: sc.roles.filter(r => r.muted).map(r => String(r.id)),
     briefs: Object.fromEntries(sc.roles.filter(r => r.brief).map(r => [String(r.id), r.brief])),
+    whispers: Object.fromEntries(sc.roles.filter(r => r.whispers).map(r => [String(r.id), r.whispers])),
     docs: (sc.docs || []).map(d => ({ title: d.title, text: d.text, imgs: (d.imgs || []).map(String), all: d.all, vis: (d.vis || []).map(String) })),
     messages: sc.messages.map((m, i) => ({
       id: 'm' + i, t: m.t,
@@ -97,7 +98,7 @@ const scenarios = [
     human: { name: '王經理', identity: '部門主管，最後拍板的人' },
     roles: [
       { id: 1, name: '阿哲', aliases: ['Jerry'], persona: '後端工程師，十年經驗，對未經壓測就上線很反感', skills: '效能調校、容量規劃', memory: '上次採購被砍預算，耿耿於懷', style: '講話很衝，常說「pls」，愛用 😅', brief: '想辦法讓主管同意先買資料庫主機。至少要拿到一個明確的承諾。' },
-      { id: 2, name: '美玲', aliases: [], persona: '財務，保守，重視折舊與現金流', skills: '成本分析', memory: '', style: '說話客氣但堅持', brief: '' },
+      { id: 2, name: '美玲', aliases: [], persona: '財務，保守，重視折舊與現金流', skills: '成本分析', memory: '', style: '說話客氣但堅持', brief: '', whispers: ['問他壓測數字', '提醒預算上限'] },
       { id: 3, name: '大偉', persona: '資安', skills: '弱點管理', style: '話少', muted: true },
     ],
     docs: [

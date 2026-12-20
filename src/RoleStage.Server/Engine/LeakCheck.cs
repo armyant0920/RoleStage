@@ -19,6 +19,7 @@ public static class LeakCheck
             }
             var b = x.Brief.Trim();
             if (b.Length >= 6 && prompt.Contains(b, StringComparison.Ordinal)) hits.Add(x.Name + "的私下交代");
+            if (x.Whispers.Any(w => w.Length >= 6 && prompt.Contains(w, StringComparison.Ordinal))) hits.Add(x.Name + "的耳語");
         }
         var pub = string.Join("\n", s.Messages.Select(m => m.Text));
         foreach (var c in s.SelfChecks)

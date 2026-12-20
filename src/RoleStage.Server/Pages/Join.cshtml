@@ -1,0 +1,32 @@
+@page "/join"
+@model RoleStage.Server.Pages.JoinModel
+@{ ViewData["Title"] = "加入對話"; }
+<div class="wizard">
+    <div class="card">
+    @if (Model.Invite == null)
+    {
+        <h1>連結無效</h1>
+        <p>這個邀請連結不存在、已經被撤銷，或那場對話已經刪除。請向邀請你的人要一個新的連結。</p>
+    }
+    else
+    {
+        <h1>加入「@Model.StageName」</h1>
+        <form method="post">
+            <input type="hidden" name="T" value="@Model.T" />
+            @if (Model.Invite.Kind == RoleStage.Data.Entities.InviteKind.Observer)
+            {
+                <p>你是觀察員，代表角色「<b>@Model.RoleName</b>」。你看得到這個角色的設定、私下交代、資料與內心獨白，可以對他耳語；你的耳語只有他知道，其他人看不到。</p>
+                <label for="nm">你的稱呼（只有主持人看得到）</label>
+                <input type="text" id="nm" name="Name" maxlength="64" value="@Model.Invite.Name" />
+            }
+            else
+            {
+                <p>你會以真人身分加入對話，和 AI 角色一起聊。其他參與者與主持人看得到你說的話；角色的設定與想法你看不到。</p>
+                <label for="nm">你在對話中的稱呼（角色會這樣叫你）</label>
+                <input type="text" id="nm" name="Name" maxlength="64" value="@Model.Invite.Name" />
+            }
+            <div class="actions"><button class="primary">加入</button></div>
+        </form>
+    }
+    </div>
+</div>

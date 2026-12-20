@@ -13,6 +13,8 @@ public class RoleStageDb(DbContextOptions<RoleStageDb> options) : DbContext(opti
     public DbSet<RoleVersion> RoleVersions => Set<RoleVersion>();
     public DbSet<StageReport> StageReports => Set<StageReport>();
     public DbSet<StageImage> StageImages => Set<StageImage>();
+    public DbSet<StageInvite> StageInvites => Set<StageInvite>();
+    public DbSet<StageWhisper> StageWhispers => Set<StageWhisper>();
     public DbSet<StageRole> StageRoles => Set<StageRole>();
     public DbSet<StageHuman> StageHumans => Set<StageHuman>();
     public DbSet<StageDocument> StageDocuments => Set<StageDocument>();
@@ -114,6 +116,20 @@ public class RoleStageDb(DbContextOptions<RoleStageDb> options) : DbContext(opti
             e.HasIndex(x => x.RoleId);
             e.Property(x => x.Reason).HasMaxLength(120);
             e.HasOne<Role>().WithMany().HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<StageInvite>(e =>
+        {
+            e.HasIndex(x => x.TokenHash).IsUnique();
+            e.HasIndex(x => x.StageId);
+            e.Property(x => x.TokenHash).HasMaxLength(64);
+            e.Property(x => x.Name).HasMaxLength(64);
+            e.HasOne<Stage>().WithMany().HasForeignKey(x => x.StageId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<StageWhisper>(e =>
+        {
+            e.HasIndex(x => new { x.StageId, x.RoleId });
+            e.Property(x => x.Text).HasMaxLength(500);
+            e.HasOne<Stage>().WithMany().HasForeignKey(x => x.StageId).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<StageImage>(e =>
         {

@@ -165,6 +165,7 @@
   function xpUrl() { return H.API + '/export/markdown?' + XP.map(x => x[0] + '=' + (document.querySelector('[data-xo="' + x[0] + '"]').checked ? 'true' : 'false')).join('&'); }
   function openExport() {
     const V = H.view();
+    if (!V) { H.toast('還在載入，請稍候再按一次', true); return; }
     const body = '<h3 style="margin-top:0">匯出對話</h3><p class="small" style="margin-top:0">產生一份可以直接閱讀的 Markdown 檔：標題、場景說明、參與者、時間，以及每則公開發言的時間與發言者。下面勾選的內容只有主持人看得到，匯出前請想好這份檔案會給誰。</p>' +
       XP.map(x => '<label class="chk"><input type="checkbox" data-xo="' + x[0] + '"' + (x[2] ? ' checked' : '') + ' />' + esc(x[1]) + '</label>').join('') +
       '<div class="actions"><button id="xp-copy">複製</button><a class="btn primary" id="xp-dl" download href="#">下載 Markdown</a></div>' +
@@ -176,12 +177,49 @@
     open('匯出／另存：' + V.stage.name, body, '');
   }
 
+  // ---------------- 邀請連結（成品的受試模式：受試者與觀察員） ----------------
+  let invNew = null;
+  async function openInvites() {
+    const V = H.view();
+    if (!V) { H.toast('還在載入，請稍候再按一次', true); return; }
+    let list = [];
+    try { list = await H.call('GET', '/invites'); } catch (e) { H.toast(e.message, true); }
+    const rn = id => (V.roles.find(r => r.id === id) || {}).name || '已移出的角色';
+    const when = d => d ? new Date(d).toLocaleString('zh-TW', { hour12: false }) : '';
+    const body = '<p style="margin-top:0">把連結傳給別人，對方用瀏覽器打開就能加入這一場，不需要帳號。</p>' +
+      '<ul class="small" style="margin-top:0"><li><b>參與者</b>：以真人身分加入、發言，只看得到公開的對話；角色的設定與想法看不到。</li>' +
+      '<li><b>觀察員</b>：代表一個角色，看得到他的設定、私下交代、資料與內心獨白，可以對他耳語（只有那個角色知道）。</li></ul>' +
+      (invNew ? '<div class="alert ok"><div>' + esc(invNew.label) + ' 的連結（只顯示這一次）：</div><div class="secret" style="margin-top:6px">' + esc(invNew.url) + '</div>' +
+        '<div class="actions" style="margin-top:6px"><button class="sm" id="inv-copy">複製連結</button></div></div>' : '') +
+      '<h3>產生連結</h3><div class="row"><div><label for="inv-kind">身分</label><select id="inv-kind">' + (V.spectate ? '' : '<option value="Participant">參與者（真人）</option>') + '<option value="Observer">觀察員</option></select></div>' +
+      '<div id="inv-rolebox"><label for="inv-role">觀察員代表的角色</label><select id="inv-role">' + V.roles.map(r => '<option value="' + r.id + '">' + esc(r.name) + '</option>').join('') + '</select></div>' +
+      '<div><label for="inv-name">稱呼</label><input type="text" id="inv-name" maxlength="64" placeholder="可以留給對方填" /></div></div>' +
+      '<div class="actions"><button class="primary" id="inv-make">產生連結</button></div>' +
+      '<h3>這一場的邀請（' + list.length + '）</h3>' + (list.length ? '<table><tr><th>稱呼</th><th>身分</th><th>加入</th><th>最近</th><th></th></tr>' + list.slice().reverse().map(i =>
+        '<tr><td>' + esc(i.name) + '</td><td>' + (i.kind === 'Observer' ? '觀察員：' + esc(rn(i.roleId)) : '參與者') + '</td><td class="small">' + (i.joinedAt ? when(i.joinedAt) : '<span class="muted">還沒加入</span>') + '</td>' +
+        '<td class="small">' + when(i.lastSeenAt) + '</td><td>' + (i.revoked ? '<span class="muted small">已撤銷</span>' : '<button class="sm danger" data-invdel="' + i.id + '">撤銷</button>') + '</td></tr>').join('') + '</table>' : '<p class="muted small">還沒有邀請。</p>');
+    open('邀請：' + V.stage.name, body, '');
+    const kind = $('#inv-kind');
+    const sync = () => { $('#inv-rolebox').style.display = kind.value === 'Observer' ? '' : 'none'; };
+    kind.addEventListener('change', sync); sync();
+  }
+
   // ---------------- 事件 ----------------
   document.addEventListener('click', e => {
     const t = e.target.closest('button,a');
     if (!t) return;
     const d = t.dataset;
     if (t.id === 'h-mem') openMemory();
+    else if (t.id === 'h-inv') { invNew = null; openInvites(); }
+    else if (t.id === 'inv-make') {
+      const kind = $('#inv-kind').value, roleId = kind === 'Observer' ? +$('#inv-role').value : null;
+      H.call('POST', '/invites', { kind, roleId, name: $('#inv-name').value.trim() || null }).then(r => {
+        invNew = { url: r.url, label: r.invite.kind === 'Observer' ? '觀察員「' + r.invite.name + '」' : '參與者「' + r.invite.name + '」' };
+        openInvites();
+      }, e => H.toast(e.message, true));
+    }
+    else if (t.id === 'inv-copy') navigator.clipboard.writeText(invNew.url).then(() => H.toast('已複製連結'), () => H.toast('無法複製，請手動選取', true));
+    else if (d.invdel) { if (confirm('撤銷這個邀請？對方會立刻無法再讀取或發言。')) H.call('DELETE', '/invites/' + d.invdel).then(() => { invNew = null; openInvites(); }, e => H.toast(e.message, true)); }
     else if (t.id === 'h-xp') openExport();
     else if (t.id === 'xp-dl') t.href = xpUrl();
     else if (t.id === 'xp-copy') {

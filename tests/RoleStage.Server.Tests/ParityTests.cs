@@ -27,7 +27,8 @@ public class ParityTests
         string S(JsonNode? n) => n?.GetValue<string>() ?? "";
         var roles = sc["roles"]!.AsArray().Select(r => new SRole(r!["id"]!.GetValue<int>(), S(r["name"]),
             (r["aliases"] as JsonArray)?.Select(a => a!.GetValue<string>()).ToArray() ?? [], "#000", "default",
-            S(r["persona"]), S(r["skills"]), S(r["memory"]), S(r["style"]), S(r["brief"]), r["muted"]?.GetValue<bool>() == true)).ToList();
+            S(r["persona"]), S(r["skills"]), S(r["memory"]), S(r["style"]), S(r["brief"]), r["muted"]?.GetValue<bool>() == true,
+            (r["whispers"] as JsonArray)?.Select(w => w!.GetValue<string>()).ToArray())).ToList();
         var humans = sc["human"] is JsonObject h ? new List<SHuman> { new(100, "h", S(h["name"]), S(h["identity"]), true) } : [];
         long id = 0;
         var msgs = sc["messages"]!.AsArray().Select(m =>

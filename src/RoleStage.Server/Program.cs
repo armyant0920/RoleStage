@@ -45,6 +45,7 @@ builder.Services.AddScoped<RoleLibrary>();
 builder.Services.AddSingleton<MeetingService>();
 builder.Services.AddScoped<StageExport>();
 builder.Services.AddScoped<ConversationImport>();
+builder.Services.AddScoped<InviteService>();
 
 builder.Services.AddAuthentication(AuthNames.Cookie)
     .AddCookie(AuthNames.Cookie, o =>
@@ -88,6 +89,9 @@ builder.Services.AddRazorPages(o =>
     // 主持頁：管理員或持主持連結的人，頁面自己檢查
     o.Conventions.AllowAnonymousToPage("/Host");
     o.Conventions.AllowAnonymousToPage("/Stages/Setup");
+    // 邀請連結：頁面自己檢查
+    o.Conventions.AllowAnonymousToPage("/Join");
+    o.Conventions.AllowAnonymousToPage("/Chat");
     o.Conventions.AllowAnonymousToPage("/Logs/Detail");
 });
 builder.Services.AddControllers().AddJsonOptions(o =>

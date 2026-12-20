@@ -132,6 +132,13 @@ public sealed class StageEngine(
     {
         var role = s.Role(res.RoleId);
         if (role == null) return;
+        // 「只影響下一次發言」的耳語用過了
+        if (role.Whispers.Length > 0)
+        {
+            using var scope0 = scopes.CreateScope();
+            await scope0.ServiceProvider.GetRequiredService<RoleStageDb>().StageRoles.Where(x => x.StageId == s.Id && x.RoleId == role.Id)
+                .ExecuteUpdateAsync(x => x.SetProperty(y => y.Whispers, ""), Stopping);
+        }
         for (var i = 0; i < res.Messages.Count; i++)
         {
             if (i > 0) await Delay(450 + Math.Min(1400, res.Messages[i].Length * 12));

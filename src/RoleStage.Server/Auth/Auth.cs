@@ -20,6 +20,8 @@ public static class AuthNames
     public const string HostClaim = "rs:host";
     public const string ClientIdClaim = "rs:client";
     public const string HostAccessClaim = "rs:hostaccess";
+    /// <summary>邀請連結進來的人：值是邀請編號（可以有好幾個）。</summary>
+    public const string GuestClaim = "rs:guest";
 }
 
 public static class UserExtensions

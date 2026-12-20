@@ -241,7 +241,8 @@ public sealed class StageService(RoleStageDb db, StageStore store, StageEngine e
         store.Pulse(s.Id);
     }
 
-    private Task SysAsync(int stageId, string text, CancellationToken ct)
+    /// <summary>只有主持人看得到的系統訊息。</summary>
+    public Task SysAsync(int stageId, string text, CancellationToken ct)
         => store.AddMessageAsync(db, new StageMessage { StageId = stageId, Kind = MessageKind.System, HostOnly = true, SpeakerName = "系統", Text = text }, ct);
 
     public async Task<StageHuman> UpsertHumanAsync(Stage s, HumanInput h, CancellationToken ct)

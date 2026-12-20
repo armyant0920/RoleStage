@@ -585,6 +585,55 @@ namespace RoleStage.Data.SqlServer.Migrations
                     b.ToTable("StageImages");
                 });
 
+            modelBuilder.Entity("RoleStage.Data.Entities.StageInvite", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("JoinedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("LastSeenAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTime?>("RevokedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("RoleId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("StageId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StageId");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.ToTable("StageInvites");
+                });
+
             modelBuilder.Entity("RoleStage.Data.Entities.StageMessage", b =>
                 {
                     b.Property<long>("Id")
@@ -729,6 +778,10 @@ namespace RoleStage.Data.SqlServer.Migrations
                     b.Property<int>("StageId")
                         .HasColumnType("int");
 
+                    b.Property<string>("Whispers")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("RoleId");
@@ -737,6 +790,41 @@ namespace RoleStage.Data.SqlServer.Migrations
                         .IsUnique();
 
                     b.ToTable("StageRoles");
+                });
+
+            modelBuilder.Entity("RoleStage.Data.Entities.StageWhisper", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("InviteId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("Once")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("RoleId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("StageId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StageId", "RoleId");
+
+                    b.ToTable("StageWhispers");
                 });
 
             modelBuilder.Entity("RoleStage.Data.Entities.Thought", b =>
@@ -838,6 +926,15 @@ namespace RoleStage.Data.SqlServer.Migrations
                         .OnDelete(DeleteBehavior.Cascade);
                 });
 
+            modelBuilder.Entity("RoleStage.Data.Entities.StageInvite", b =>
+                {
+                    b.HasOne("RoleStage.Data.Entities.Stage", null)
+                        .WithMany()
+                        .HasForeignKey("StageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("RoleStage.Data.Entities.StageMessage", b =>
                 {
                     b.HasOne("RoleStage.Data.Entities.Stage", null)
@@ -871,6 +968,15 @@ namespace RoleStage.Data.SqlServer.Migrations
                         .IsRequired();
 
                     b.Navigation("Role");
+                });
+
+            modelBuilder.Entity("RoleStage.Data.Entities.StageWhisper", b =>
+                {
+                    b.HasOne("RoleStage.Data.Entities.Stage", null)
+                        .WithMany()
+                        .HasForeignKey("StageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("RoleStage.Data.Entities.Thought", b =>

@@ -75,6 +75,7 @@ public static class PromptBuilder
         };
         if (b.Length > 0) o.Add("這個場景中只有你知道的交代：" + b);
         if (sc != null) o.Add("你上次對這份交代的自評：進度 " + sc.P + "%；判斷：" + sc.View + (sc.Need.Length > 0 ? "；還缺：" + sc.Need : ""));
+        if (role.Whispers.Length > 0) o.Add("你此刻特別想做的事（只有你知道，用你自己的方式決定怎麼做）：" + string.Join("；", role.Whispers));
         o.Add("");
         return o;
     }

@@ -18,7 +18,7 @@ namespace RoleStage.Server.Api;
 [ApiController]
 [Route("api/stages/{id:int}/host")]
 [Authorize(AuthenticationSchemes = AuthNames.Cookie + "," + AuthNames.ApiKey)]
-public sealed class HostController(RoleStageDb db, StageService stages, StageEngine engine, MeetingService meeting, StageExport export) : ControllerBase, IAsyncActionFilter
+public sealed class HostController(RoleStageDb db, StageService stages, StageEngine engine, MeetingService meeting, StageExport export, InviteService invites) : ControllerBase, IAsyncActionFilter
 {
     private Stage _s = null!;
 
@@ -318,5 +318,32 @@ public sealed class HostController(RoleStageDb db, StageService stages, StageEng
         var s = await export.CloneAsync(_s.Id, req.Name, ct);
         if (_s.ClientId != null) { s.ClientId = _s.ClientId; await db.SaveChangesAsync(ct); }
         return new CloneResultDto(s.Id, s.Name);
+    }
+
+    // ---------------- 邀請連結 ----------------
+
+    private static InviteDto Map(StageInvite i) => new(i.Id, i.Kind, i.RoleId, i.Name, i.CreatedAt, i.JoinedAt, i.LastSeenAt, i.RevokedAt != null);
+
+    /// <summary>這一場的邀請連結（連結本身只在建立時顯示）。</summary>
+    [HttpGet("invites")]
+    public async Task<List<InviteDto>> Invites(int id, CancellationToken ct)
+        => (await db.StageInvites.AsNoTracking().Where(i => i.StageId == _s.Id).OrderBy(i => i.Id).ToListAsync(ct)).Select(Map).ToList();
+
+    /// <summary>
+    /// 產生邀請連結：參與者以真人身分加入、只看得到公開內容；觀察員代表一個角色，看得到他的私密內容並可以耳語。
+    /// </summary>
+    [HttpPost("invites")]
+    public async Task<InviteCreatedDto> CreateInvite(int id, InviteRequest req, CancellationToken ct)
+    {
+        var (inv, token) = await invites.CreateAsync(_s, req.Kind, req.RoleId, req.Name, ct);
+        return new InviteCreatedDto(Map(inv), $"{Request.Scheme}://{Request.Host}/join?t={Uri.EscapeDataString(token)}");
+    }
+
+    /// <summary>撤銷邀請：對方立刻無法再讀取或發言；參與者標成不在場。</summary>
+    [HttpDelete("invites/{inviteId:long}")]
+    public async Task<IActionResult> RevokeInvite(int id, long inviteId, CancellationToken ct)
+    {
+        await invites.RevokeAsync(_s, inviteId, ct);
+        return NoContent();
     }
 }

@@ -5,7 +5,11 @@ using RoleStage.Data.Entities;
 namespace RoleStage.Server.Engine;
 
 public sealed record SRole(int Id, string Name, string[] Aliases, string Color, string Tier,
-    string Persona, string Skills, string Memory, string Style, string Brief, bool Muted);
+    string Persona, string Skills, string Memory, string Style, string Brief, bool Muted, string[]? PendingWhispers = null)
+{
+    /// <summary>觀察員「只影響下一次發言」的耳語。</summary>
+    public string[] Whispers => PendingWhispers ?? [];
+}
 
 public sealed record SHuman(int Id, string ExternalId, string Name, string Identity, bool Present);
 
@@ -121,7 +125,8 @@ public sealed class StageSnapshot
             HostExternalId = s.HostExternalId,
             UpdatedAt = s.UpdatedAt,
             Roles = s.Roles.OrderBy(r => r.Position).ThenBy(r => r.Id).Select(r => new SRole(r.RoleId, r.Role.Name, r.Role.AliasList().ToArray(),
-                r.Role.Color, r.Role.Tier, r.Role.Persona, r.Role.Skills, r.Role.Memory, r.Role.Style, r.Brief, r.Muted)).ToList(),
+                r.Role.Color, r.Role.Tier, r.Role.Persona, r.Role.Skills, r.Role.Memory, r.Role.Style, r.Brief, r.Muted,
+                r.Whispers.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))).ToList(),
             Humans = s.Humans.OrderBy(h => h.Id).Select(h => new SHuman(h.Id, h.ExternalId, h.Name, h.Identity, h.Present)).ToList(),
             Docs = s.Documents.OrderBy(d => d.Position).ThenBy(d => d.Id).Select(d => new SDoc(d.Title, d.Text, d.VisibleToAll, d.VisibleRoleIdList().ToArray(), ImageIdList.Parse(d.ImageIds))).ToList(),
             Messages = msgs.Select(m => new SMsg(m.Id, m.Seq, m.Kind, m.HumanId, m.RoleId, m.SpeakerName, m.Text, m.HostOnly, m.CreatedAt,

@@ -29,7 +29,7 @@
     @if (User.Identity?.IsAuthenticated == true)
     {
         <div class="me">
-            <span>@(isAdmin ? "管理員 " + User.Identity!.Name : "主持人")</span>
+            <span>@(isAdmin ? "管理員 " + User.Identity!.Name : User.HasClaim(c => c.Type == RoleStage.Server.Auth.AuthNames.HostClaim) ? "主持人" : User.Identity!.Name)</span>
             @if (isAdmin) { <a href="/account" style="color:#c9d3df">帳號</a> }
             <form method="post" action="/login?handler=logout" style="margin:0">@Html.AntiForgeryToken()<button class="sm" style="background:none;color:#c9d3df;border-color:#3b4a5c">登出</button></form>
         </div>

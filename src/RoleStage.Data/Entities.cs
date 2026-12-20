@@ -136,6 +136,49 @@ public class StageRole
     public bool Muted { get; set; }
     public int Position { get; set; }
     public DateTime JoinedAt { get; set; }
+    /// <summary>觀察員「只影響下一次發言」的耳語，以換行分隔；角色發言後清掉。</summary>
+    public string Whispers { get; set; } = "";
+}
+
+public enum InviteKind
+{
+    /// <summary>以真人身分加入，只看得到公開內容。</summary>
+    Participant = 0,
+    /// <summary>觀察員：代表一個角色，看得到他的設定、交代、資料與內心獨白，可以對他耳語。</summary>
+    Observer = 1,
+}
+
+/// <summary>邀請連結（成品受試模式的受試者與觀察員）。連結本身只存雜湊，可以撤銷。</summary>
+public class StageInvite
+{
+    public long Id { get; set; }
+    public int StageId { get; set; }
+    public InviteKind Kind { get; set; }
+    /// <summary>觀察員代表的角色。</summary>
+    public int? RoleId { get; set; }
+    /// <summary>受邀者的稱呼（加入時可以改）。</summary>
+    public string Name { get; set; } = "";
+    public string TokenHash { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public DateTime? JoinedAt { get; set; }
+    public DateTime? LastSeenAt { get; set; }
+    public DateTime? RevokedAt { get; set; }
+
+    /// <summary>以真人身分加入時，在場次裡的真人編號。</summary>
+    public string HumanExternalId => "inv" + Id;
+}
+
+/// <summary>觀察員對角色的耳語（只有那個角色、他的觀察員與主持人知道）。</summary>
+public class StageWhisper
+{
+    public long Id { get; set; }
+    public int StageId { get; set; }
+    public int RoleId { get; set; }
+    public long? InviteId { get; set; }
+    public string Text { get; set; } = "";
+    /// <summary>true：只影響下一次發言；false：寫進私下交代，之後都記得。</summary>
+    public bool Once { get; set; }
+    public DateTime CreatedAt { get; set; }
 }
 
 public class StageHuman

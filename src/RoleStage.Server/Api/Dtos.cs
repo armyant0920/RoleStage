@@ -231,3 +231,28 @@ public sealed class CloneRequest
 }
 
 public sealed record CloneResultDto(int Id, string Name);
+
+public sealed class PostGuestMessageRequest
+{
+    [StringLength(4000)]
+    public string Text { get; set; } = "";
+    [StringLength(100)]
+    public string? ExternalId { get; set; }
+    public List<long>? ImageIds { get; set; }
+}
+
+// ---- 邀請連結 ----
+
+public sealed class InviteRequest
+{
+    /// <summary>Participant（以真人身分加入）或 Observer（代表一個角色的觀察員）。</summary>
+    public InviteKind Kind { get; set; }
+    /// <summary>觀察員代表的角色。</summary>
+    public int? RoleId { get; set; }
+    [StringLength(64)]
+    public string? Name { get; set; }
+}
+
+public sealed record InviteDto(long Id, InviteKind Kind, int? RoleId, string Name, DateTime CreatedAt, DateTime? JoinedAt, DateTime? LastSeenAt, bool Revoked);
+
+public sealed record InviteCreatedDto(InviteDto Invite, string Url);
