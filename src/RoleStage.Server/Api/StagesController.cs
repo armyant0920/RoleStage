@@ -94,6 +94,7 @@ public sealed class StagesController(RoleStageDb db, StageService stages, StageE
         s.HostExternalId = req.HostExternalId;
         if (req.MaxTurns != null) s.MaxTurns = req.MaxTurns.Value;
         if (req.QuietSeconds != null) s.QuietSeconds = req.QuietSeconds.Value;
+        if (req.Pacing != null) s.Pacing = req.Pacing.Value;
         await stages.SaveAsync(s, ct);
         foreach (var h in req.Humans)
         {
@@ -126,6 +127,7 @@ public sealed class StagesController(RoleStageDb db, StageService stages, StageE
         if (req.Topic != null) s.Topic = req.Topic.Trim();
         if (req.MaxTurns != null) s.MaxTurns = req.MaxTurns.Value;
         if (req.QuietSeconds != null) s.QuietSeconds = req.QuietSeconds.Value;
+        if (req.Pacing != null) s.Pacing = req.Pacing.Value;
         if (req.HostExternalId != null) s.HostExternalId = req.HostExternalId.Length > 0 ? req.HostExternalId : null;
         await stages.SaveAsync(s, ct);
         if (req.Status != null) await stages.SetStatusAsync(s, req.Status.Value, ct);

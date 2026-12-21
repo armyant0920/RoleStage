@@ -75,13 +75,15 @@ GET  /api/stages/{id}/messages?after=N&wait=25   取得角色的發言（長輪�
   "humans": [ { "externalId": "u1", "name": "小林", "identity": "專案負責人" } ],
   "hostExternalId": "u1",
   "maxTurns": 8,
-  "quietSeconds": 3
+  "quietSeconds": 3,
+  "pacing": "Fast"
 }
 ```
 
 - `topic`、真人的 `identity` 所有角色都看得到。
 - `maxTurns`（1–40）：真人沒說話時，角色之間最多自動續聊幾輪。
 - `quietSeconds`（0–60）：真人停下來幾秒後角色才接話。
+- `pacing`：角色送出發言的速度。`Fast`（快速，預設：一則接一則，中間短暫停頓）、`Human`（真人速度：依字數模擬打字，每秒約 5 字，第一則扣掉模型思考的時間；接在 ChatNow 的場次預設是這個）、`Instant`（立即：一次全部送出）。`PATCH` 也可以改。
 
 回應裡的 `activity` 是這場目前的狀態：`busy`（正在輪流發言）、`paused`、`waitingHuman`（角色在等真人回答）、`thinking`（正在想的角色編號）、`judging`（正在判定目標）。可以拿來顯示「正在輸入」。
 

@@ -92,7 +92,7 @@ tests/parity/make-fixtures.js      用成品自己的函式產生提示對照資
 - **邀請連結**：參與者與觀察員、耳語、撤銷。
 - **正在輸入時角色先等**、限時倒數。
 
-## 6. 測試（164 個，全綠）
+## 6. 測試（168 個，全綠）
 
 | 檔案 | 驗證什麼 |
 |---|---|
@@ -102,12 +102,13 @@ tests/parity/make-fixtures.js      用成品自己的函式產生提示對照資
 | `MeetingTests` | 記憶草稿只有自己的內容、寫入格式與版本、整理記憶、版本上限與還原、觀察報告的隔離與保存 |
 | `ExportTests`、`SetupPageTests`、`ConversationTests` | 匯出、備份往返、匯入成品格式、另存、場次清單；場景設定頁；從對話紀錄建立 |
 | `ImageTests`、`InviteTests` | 附圖的可見範圍與洩漏、不接受圖片的來源、備份；參與者與觀察員看得到什麼、耳語、撤銷 |
-| `ChatNowTests` | ChatNow 接頭（假的 ChatNow）：綁定群組、Webhook 簽章與去重、角色用機器人回到群組、收回與成員同步、重試與失敗通知、補齊、主持頁的限制與旁白 |
+| `ChatNowTests` | ChatNow 接頭（假的 ChatNow）：綁定群組、Webhook 簽章與去重、角色用機器人回到群組、收回與成員同步、重試與失敗通知、補齊、主持頁的限制與旁白、預設真人速度與正在輸入 |
+| `PacingTests` | 每次最多幾則（合併、拆句、上下限）、真人速度的打字時間、API 設定速度 |
 | `RoleManageTests` | 標籤規則、刪除角色（私密內容一起刪、其他角色與場次照常）、批次、匯出入帶標籤、標籤不進提示也不給用戶端 |
 | `ScenarioImportTests`、`RolePackImportTests` | 引導裡的範例（加上 AI 的說明文字）能匯入；相符的角色先逐一決定（沿用、覆蓋、另外新建），場次指向選的角色；引導頁只附角色名稱 |
 | `WebTests`、`SetupTests`、`BackendTests` | 管理頁、主持連結、精靈；三種 AI 來源（含 effort、附圖的送法） |
 
-- `TestFactory` 對每個測試類別建一個新的資料庫，結束後刪除；AI 換成 `FakeAi`，並關掉發言停頓。
+- `TestFactory` 對每個測試類別建一個新的資料庫，結束後刪除；AI 換成 `FakeAi`，並關掉發言停頓（`Engine:Pacing=false`；`EngineOptions` 在建置完才讀設定，測試的覆寫才會生效）。
 - 對照資料：`node tests/parity/make-fixtures.js <成品的 index.html> tests/RoleStage.Server.Tests/Fixtures/parity.json`（成品 v1.1.0-beta.38）。
 - 前端 JS 沒有自動測試；改完用 `node --check` 檢查語法，再用 Playwright 實際點過（這一輪每個功能都點過）。
 

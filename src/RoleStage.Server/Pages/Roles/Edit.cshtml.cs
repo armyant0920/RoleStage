@@ -56,6 +56,7 @@ public class EditModel(RoleStageDb db, RoleLibrary lib, TagService tags) : PageM
         r.Name = Role.Name ?? "";
         r.Color = string.IsNullOrWhiteSpace(Role.Color) ? "#1673c9" : Role.Color.Trim();
         r.Tier = Role.Tier;
+        r.MaxMessages = RoleStage.Server.Engine.Pacing.Max(Role.MaxMessages);
         r.Persona = Role.Persona ?? "";
         r.Skills = Role.Skills ?? "";
         r.Memory = Role.Memory ?? "";

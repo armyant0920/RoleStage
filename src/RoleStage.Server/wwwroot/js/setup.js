@@ -117,7 +117,11 @@
     } else h.push('<p class="small muted">先勾選參與者。</p>');
 
     h.push('<h2>對話節奏</h2><div class="row"><div><label for="rm-max">自動續聊上限 <span class="small muted">你每說一次話，角色之間最多來回幾輪</span></label><input type="number" id="rm-max" min="1" max="40" value="' + d.maxTurns + '" /></div>' +
-      '<div><label for="rm-quiet">等對方打完字（秒） <span class="small muted">最後一則送出未滿這個秒數時，角色先不開口</span></label><input type="number" id="rm-quiet" min="0" max="60" value="' + d.quietSec + '" /></div></div>' +
+      '<div><label for="rm-quiet">等對方打完字（秒） <span class="small muted">最後一則送出未滿這個秒數時，角色先不開口</span></label><input type="number" id="rm-quiet" min="0" max="60" value="' + d.quietSec + '" /></div>' +
+      // 節奏：0 快速（原本的速度）、1 真人速度、2 立即
+      '<div><label for="rm-pacing">發言速度 <span class="small muted">一次說好幾則時怎麼送出</span></label><select id="rm-pacing">' +
+      [[1, '真人速度：依字數打字，接在聊天群組時顯示「正在輸入」'], [0, '快速：每則之間停一下'], [2, '立即：一次全部送出']].map(([v, t]) => '<option value="' + v + '"' + ((d.pacing || 0) === v ? ' selected' : '') + '>' + t + '</option>').join('') +
+      '</select></div></div>' +
       '<label class="chk"><input type="checkbox" id="rm-lite"' + (d.thinkLite ? ' checked' : '') + ' />角色精簡思考 <span class="small muted">每位角色決定要不要發言前少想一點，省額度；回應可能比較直接（支援的 AI 來源才有作用）</span></label>' +
       '<p class="small muted">用量的基本單位：每一輪會讓每位可以發言的角色各呼叫一次（上一位發言者除外），每次帶他自己的設定、場景和公開面板最近 40 則。下面的選項都是在這之上增加。</p>');
     h.push('<h2>進階設定</h2><p class="small muted" style="margin-top:0">都是選用的，預設只開內心獨白。</p>' +
@@ -158,6 +162,7 @@
     const q = Math.round(+$('#rm-quiet').value);
     d.quietSec = Number.isFinite(q) ? Math.max(0, Math.min(60, q)) : 4;
     d.thinkLite = $('#rm-lite').checked;
+    d.pacing = +$('#rm-pacing').value;
     d.thoughtsOn = $('#rm-th').checked;
     d.limitMin = Math.max(0, Math.min(240, Math.round(+$('#rm-limit').value) || 0));
     d.goal = $('#rm-goal').value.trim();

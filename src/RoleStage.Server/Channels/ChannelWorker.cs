@@ -20,6 +20,8 @@ public interface IStageChannel
 {
     StageChannel Kind { get; }
     Task<ChannelSendResult> SendAsync(Stage s, StageMessage m, CancellationToken ct);
+    /// <summary>讓平台顯示這個角色「正在輸入…」（失敗就算了，不影響發言）。</summary>
+    Task TypingAsync(int stageId, int roleId, CancellationToken ct);
 }
 
 /// <summary>以角色的 ChatNow 機器人發言。旁白由場上第一個角色的機器人送出，前面加「【旁白】」。</summary>
@@ -45,6 +47,16 @@ public sealed class ChatNowChannel(RoleStageDb db, Secrets secrets, ChatNowApi a
             .Select(h => int.TryParse(h.ExternalId.AsSpan(ChatNowService.HumanPrefix.Length), out var v) ? v : 0).Where(v => v > 0).ToList();
         var r = await api.SendAsync(url, token, s.ChannelConversationId.Value, TextUtil.Clip(text, 4000), "rs-" + s.Id + "-" + m.Seq, mentions, ct);
         return new(r.MessageId is long id ? ChatNowService.MessagePrefix + id : null, r.Retry, r.RetryAfter, r.Error);
+    }
+
+    public async Task TypingAsync(int stageId, int roleId, CancellationToken ct)
+    {
+        var st = await db.Stages.AsNoTracking().Where(x => x.Id == stageId).Select(x => new { x.ClientId, x.ChannelConversationId }).FirstOrDefaultAsync(ct);
+        if (st?.ClientId == null || st.ChannelConversationId == null) return;
+        var url = await db.ApiClients.Where(c => c.Id == st.ClientId).Select(c => c.ChatNowUrl).FirstOrDefaultAsync(ct);
+        var bot = await db.ChatNowBots.AsNoTracking().FirstOrDefaultAsync(b => b.ClientId == st.ClientId && b.RoleId == roleId, ct);
+        var token = bot == null ? null : secrets.Unprotect(bot.Token);
+        if (url != null && token != null) await api.TypingAsync(url, token, st.ChannelConversationId.Value, ct);
     }
 }
 

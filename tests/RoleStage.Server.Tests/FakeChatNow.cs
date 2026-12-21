@@ -17,6 +17,8 @@ public sealed class FakeChatNow
 
     public ConcurrentQueue<Sent> Messages { get; } = new();
     public ConcurrentQueue<string> Bodies { get; } = new();
+    /// <summary>機器人送出的「正在輸入」。</summary>
+    public ConcurrentQueue<(int BotUserId, long ConversationId)> Typing { get; } = new();
     /// <summary>對話 → 成員（userId, displayName, isBot）。</summary>
     public ConcurrentDictionary<long, List<(int Id, string Name, bool IsBot)>> Members { get; } = new();
     /// <summary>對話 → 補齊時回傳的訊息（JSON 物件）。</summary>
@@ -53,6 +55,11 @@ public sealed class FakeChatNow
                 var id = old?.MessageId ?? Interlocked.Increment(ref f._nextId);
                 if (old == null) f.Messages.Enqueue(new Sent(bot, conv, j["content"]!.GetValue<string>(), cid, j["mentionedUserIds"]!.AsArray().Select(x => x!.GetValue<int>()).ToArray(), id));
                 return Json(new { id, conversationId = conv, senderId = bot, senderName = "bot", kind = "Text", content = j["content"]!.GetValue<string>(), deleted = false });
+            }
+            if (req.Method == HttpMethod.Post && parts[3] == "typing")
+            {
+                f.Typing.Enqueue((bot, conv));
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
             }
             if (req.Method == HttpMethod.Get && parts[3] == "members")
             {

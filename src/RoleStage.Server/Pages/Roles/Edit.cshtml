@@ -8,6 +8,10 @@
         <div><label>名字</label><input type="text" name="Role.Name" value="@Model.Role.Name" maxlength="40" /></div>
         <div><label>別名（逗號或換行分隔）</label><input type="text" name="AliasText" value="@string.Join("，", Model.Role.AliasList())" /></div>
         <div style="max-width:140px"><label>顏色</label><input type="text" name="Role.Color" value="@Model.Role.Color" /></div>
+        <div style="max-width:170px"><label title="角色覺得要發言時，最多拆成幾則訊息送出">每次最多幾則</label>
+            <select name="Role.MaxMessages">
+                @for (var n = 1; n <= 5; n++) { <option value="@n" selected="@(RoleStage.Server.Engine.Pacing.Max(Model.Role.MaxMessages) == n)">@n 則@(n == 3 ? "（預設）" : "")</option> }
+            </select></div>
         <div style="max-width:160px"><label>等級</label>
             <select name="Role.Tier">
                 <option value="quick" selected="@(Model.Role.Tier == "quick")">快速</option>

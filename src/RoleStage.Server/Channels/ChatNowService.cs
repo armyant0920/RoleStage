@@ -92,6 +92,8 @@ public sealed class ChatNowService(RoleStageDb db, StageService stages, Secrets 
             s = await stages.CreateAsync(clientId, name.Length > 0 ? name : "ChatNow 群組 " + conversationId, null, StageRef(conversationId), [], ct);
             s.Channel = StageChannel.ChatNow;
             s.ChannelConversationId = conversationId;
+            // 聊天群組裡要像真人：依字數模擬打字，並顯示「正在輸入…」
+            s.Pacing = StagePacing.Human;
             await db.SaveChangesAsync(ct);
         }
         else if (s.Status == StageStatus.Ended)

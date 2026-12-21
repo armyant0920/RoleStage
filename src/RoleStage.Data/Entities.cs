@@ -78,6 +78,9 @@ public class ChatNowBot
     public DateTime UpdatedAt { get; set; }
 }
 
+/// <summary>角色發言的節奏。Fast 是原本的速度（多則之間稍微停頓）；Human 依字數模擬打字；Instant 不等。</summary>
+public enum StagePacing { Fast = 0, Human = 1, Instant = 2 }
+
 /// <summary>場次接到哪個外部聊天平台（通道）。</summary>
 public enum StageChannel { None = 0, ChatNow = 1 }
 
@@ -109,6 +112,8 @@ public class Role
 
     /// <summary>貼在這個角色身上的標籤。</summary>
     public List<RoleTag> Tags { get; set; } = [];
+    /// <summary>每次發言最多拆成幾則訊息（1–5）；0 表示預設 3 則（和成品相同）。</summary>
+    public int MaxMessages { get; set; }
 }
 
 /// <summary>
@@ -176,6 +181,8 @@ public class Stage
     public string? HostExternalId { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
+    /// <summary>角色發言的節奏。</summary>
+    public StagePacing Pacing { get; set; }
     /// <summary>綁定的外部平台。</summary>
     public StageChannel Channel { get; set; }
     /// <summary>外部平台的對話編號（ChatNow 的群組編號）。</summary>

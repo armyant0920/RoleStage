@@ -39,6 +39,8 @@ public sealed class CreateStageRequest
     public int? MaxTurns { get; set; }
     [Range(0, 60)]
     public int? QuietSeconds { get; set; }
+    /// <summary>角色發言的節奏：Fast（預設，多則之間稍微停頓）、Human（依字數模擬打字）、Instant（不等）。</summary>
+    public StagePacing? Pacing { get; set; }
 }
 
 public sealed class UpdateStageRequest
@@ -50,6 +52,8 @@ public sealed class UpdateStageRequest
     public int? MaxTurns { get; set; }
     [Range(0, 60)]
     public int? QuietSeconds { get; set; }
+    /// <summary>角色發言的節奏：Fast（預設，多則之間稍微停頓）、Human（依字數模擬打字）、Instant（不等）。</summary>
+    public StagePacing? Pacing { get; set; }
     /// <summary>Open 或 Ended。</summary>
     public StageStatus? Status { get; set; }
     [StringLength(100)]

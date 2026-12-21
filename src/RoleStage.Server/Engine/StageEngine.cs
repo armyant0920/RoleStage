@@ -146,9 +146,32 @@ public sealed class StageEngine(
             await scope0.ServiceProvider.GetRequiredService<RoleStageDb>().StageRoles.Where(x => x.StageId == s.Id && x.RoleId == role.Id)
                 .ExecuteUpdateAsync(x => x.SetProperty(y => y.Whispers, ""), Stopping);
         }
-        for (var i = 0; i < res.Messages.Count; i++)
+        // 節奏：場次的速度與角色「每次最多幾則」（不改提示，只改怎麼送出）
+        StagePacing pacing;
+        StageChannel channel;
+        int maxSetting;
+        using (var scope1 = scopes.CreateScope())
         {
-            if (i > 0) await Delay(450 + Math.Min(1400, res.Messages[i].Length * 12));
+            var db1 = scope1.ServiceProvider.GetRequiredService<RoleStageDb>();
+            var st1 = await db1.Stages.Where(x => x.Id == s.Id).Select(x => new { x.Pacing, x.Channel }).FirstOrDefaultAsync(Stopping);
+            if (st1 == null) return;
+            (pacing, channel) = (st1.Pacing, st1.Channel);
+            maxSetting = await db1.Roles.Where(x => x.Id == role.Id).Select(x => x.MaxMessages).FirstOrDefaultAsync(Stopping);
+        }
+        var messages = Pacing.Shape(res.Messages, Pacing.Max(maxSetting));
+        for (var i = 0; i < messages.Count; i++)
+        {
+            if (pacing == StagePacing.Human)
+            {
+                // 真人速度：依字數打字；第一則扣掉模型思考已經花掉的時間
+                var wait = Pacing.Typing(messages[i], Random.Shared);
+                if (i == 0) wait -= Now - s.Now;
+                await TypeAsync(s.Id, channel, role.Id, wait);
+            }
+            else if (pacing == StagePacing.Fast && i > 0)
+            {
+                await Delay(450 + Math.Min(1400, messages[i].Length * 12));
+            }
             using var scope = scopes.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<RoleStageDb>();
             if (!await db.Stages.AnyAsync(x => x.Id == s.Id && x.Status == StageStatus.Open, Stopping)) return;
@@ -156,8 +179,27 @@ public sealed class StageEngine(
             if (!await db.StageRoles.AnyAsync(x => x.StageId == s.Id && x.RoleId == role.Id, Stopping)) return;
             await store.AddMessageAsync(db, new StageMessage
             {
-                StageId = s.Id, Kind = MessageKind.Role, RoleId = role.Id, SpeakerName = role.Name, Text = res.Messages[i], RoundId = round,
+                StageId = s.Id, Kind = MessageKind.Role, RoleId = role.Id, SpeakerName = role.Name, Text = messages[i], RoundId = round,
             }, Stopping);
+        }
+    }
+
+    /// <summary>真人速度的等待：每三秒讓外部平台顯示一次「正在輸入…」（ChatNow 的顯示會自己消失）。</summary>
+    private async Task TypeAsync(int stageId, StageChannel channel, int roleId, TimeSpan wait)
+    {
+        if (!opt.Pacing || wait <= TimeSpan.Zero) return;
+        var end = Now + wait;
+        while (Now < end && !Stopping.IsCancellationRequested)
+        {
+            if (channel != StageChannel.None)
+            {
+                using var scope = scopes.CreateScope();
+                var ch = scope.ServiceProvider.GetServices<RoleStage.Server.Channels.IStageChannel>().FirstOrDefault(c => c.Kind == channel);
+                if (ch != null) await ch.TypingAsync(stageId, roleId, Stopping);
+            }
+            var left = end - Now;
+            if (left <= TimeSpan.Zero) break;
+            await Task.Delay(left < TimeSpan.FromSeconds(3) ? left : TimeSpan.FromSeconds(3), time, Stopping);
         }
     }
 

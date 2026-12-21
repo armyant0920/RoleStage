@@ -63,6 +63,17 @@ public sealed class ChatNowApi(IHttpClientFactory http)
         }
     }
 
+    /// <summary>讓群組顯示機器人「正在輸入…」（ChatNow 的 POST /api/conversations/{id}/typing）。舊版 ChatNow 沒有這個 API 時略過。</summary>
+    public async Task TypingAsync(string baseUrl, string token, long conversationId, CancellationToken ct)
+    {
+        try
+        {
+            using var c = Client(baseUrl, token);
+            using var r = await c.PostAsync($"api/conversations/{conversationId}/typing", null, ct);
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { }
+    }
+
     public async Task<List<CnMember>?> MembersAsync(string baseUrl, string token, long conversationId, CancellationToken ct)
     {
         try

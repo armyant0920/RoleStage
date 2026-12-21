@@ -308,6 +308,9 @@ namespace RoleStage.Data.SqlServer.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
 
+                    b.Property<int>("MaxMessages")
+                        .HasColumnType("int");
+
                     b.Property<string>("Memory")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -503,6 +506,9 @@ namespace RoleStage.Data.SqlServer.Migrations
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("Pacing")
+                        .HasColumnType("int");
 
                     b.Property<int>("QuietSeconds")
                         .HasColumnType("int");

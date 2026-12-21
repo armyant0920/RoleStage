@@ -30,6 +30,7 @@ public sealed class StageSetup
     public Dictionary<int, string> Briefs { get; set; } = [];
     public int MaxTurns { get; set; } = 8;
     public int QuietSec { get; set; } = 4;
+    public StagePacing Pacing { get; set; }
     public bool ThinkLite { get; set; }
     public bool ThoughtsOn { get; set; } = true;
     public int LimitMin { get; set; }
@@ -144,6 +145,7 @@ public sealed class StageService(RoleStageDb db, StageStore store, StageEngine e
         s.Spectate = d.Spectate;
         s.MaxTurns = Math.Clamp(d.MaxTurns, 1, 40);
         s.QuietSeconds = Math.Clamp(d.QuietSec, 0, 60);
+        s.Pacing = Enum.IsDefined(d.Pacing) ? d.Pacing : StagePacing.Fast;
         s.ThinkLite = d.ThinkLite;
         s.ThoughtsOn = d.ThoughtsOn;
         s.LimitMinutes = Math.Clamp(d.LimitMin, 0, 240);

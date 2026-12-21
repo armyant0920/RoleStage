@@ -73,6 +73,14 @@ public class ChatNowTests(TestFactory f) : IClassFixture<TestFactory>
         Assert.Equal((StageChannel.ChatNow, x.Conv, "專案群組"), (s.Channel, s.ChannelConversationId, s.Name));
         Assert.Equal([x.A.Id, x.B.Id], s.Roles.OrderBy(r => r.Position).Select(r => r.RoleId));
         Assert.Equal("cn-u-1", s.HostExternalId);
+        // 聊天群組的場次預設真人速度；正在輸入用角色自己的機器人送出
+        Assert.Equal(StagePacing.Human, s.Pacing);
+        using (var scope = f.Services.CreateScope())
+        {
+            var ch = scope.ServiceProvider.GetServices<IStageChannel>().Single(c => c.Kind == StageChannel.ChatNow);
+            await ch.TypingAsync(x.StageId, x.B.Id, default);
+        }
+        Assert.Contains((x.BotB, x.Conv), f.ChatNow.Typing);
         Assert.Contains(s.Humans, h => h.ExternalId == "cn-u-1" && h.Name == "小林" && h.Present);
         Assert.Contains(s.Humans, h => h.ExternalId == "cn-bot-2" && !h.Present);
         Assert.DoesNotContain(s.Humans, h => h.ExternalId.EndsWith("-" + x.BotA));

@@ -43,7 +43,8 @@ builder.Services.AddSingleton<IAiBackend, OpenAiCompatibleBackend>();
 builder.Services.AddSingleton<IAiBackend, AnthropicBackend>();
 builder.Services.AddSingleton<IAiBackend, ClaudeCodeBackend>();
 builder.Services.AddSingleton<AiService>();
-builder.Services.AddSingleton(builder.Configuration.GetSection("Engine").Get<EngineOptions>() ?? new EngineOptions());
+// 建置完才讀設定（測試或部署覆寫的值才會生效）
+builder.Services.AddSingleton(sp => sp.GetRequiredService<IConfiguration>().GetSection("Engine").Get<EngineOptions>() ?? new EngineOptions());
 builder.Services.AddSingleton<StageStore>();
 builder.Services.AddSingleton<StageEngine>();
 builder.Services.AddHostedService<EngineHostedService>();

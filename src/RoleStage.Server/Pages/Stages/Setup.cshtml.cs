@@ -59,7 +59,7 @@ public class SetupModel(RoleStageDb db, StageService stages) : PageModel
                 RoleIds = s.Roles.OrderBy(r => r.Position).Select(r => r.RoleId).ToList(),
                 Docs = s.Documents.OrderBy(d => d.Position).Select(d => new SetupDoc { Title = d.Title, Text = d.Text, All = d.VisibleToAll, Vis = d.VisibleRoleIdList().ToList(), Imgs = ImageIdList.Parse(d.ImageIds).ToList() }).ToList(),
                 Briefs = s.Roles.ToDictionary(r => r.RoleId, r => r.Brief),
-                MaxTurns = s.MaxTurns, QuietSec = s.QuietSeconds, ThinkLite = s.ThinkLite, ThoughtsOn = s.ThoughtsOn, LimitMin = s.LimitMinutes,
+                MaxTurns = s.MaxTurns, QuietSec = s.QuietSeconds, Pacing = s.Pacing, ThinkLite = s.ThinkLite, ThoughtsOn = s.ThoughtsOn, LimitMin = s.LimitMinutes,
                 Goal = s.Goal, GoalAuto = s.GoalAuto, ProviderId = s.AiProviderId,
             };
             stage = new { s.Id, s.Name, client = s.ClientId != null, humans = s.Humans.Count, channel = s.Channel.ToString() };
