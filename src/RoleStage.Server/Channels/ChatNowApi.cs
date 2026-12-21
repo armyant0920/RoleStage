@@ -77,6 +77,17 @@ public sealed class ChatNowApi(IHttpClientFactory http)
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { }
     }
 
+    /// <summary>把已讀位置推進到這則訊息（ChatNow 顯示「已讀」）。失敗就算了。</summary>
+    public async Task ReadAsync(string baseUrl, string token, long conversationId, long messageId, CancellationToken ct)
+    {
+        try
+        {
+            using var c = Client(baseUrl, token);
+            using var r = await c.PostAsJsonAsync($"api/conversations/{conversationId}/read", new { messageId }, ct);
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { }
+    }
+
     /// <summary>對話的基本資料（機器人是成員才拿得到）。</summary>
     public async Task<CnConversation?> ConversationAsync(string baseUrl, string token, long conversationId, CancellationToken ct)
     {

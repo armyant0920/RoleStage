@@ -43,6 +43,11 @@
         <a class="btn" href="/roles">返回</a>
         @if (Model.Role.Id != 0)
         {
+            <span class="export-tools" title="匯出已儲存的內容（角色包格式，成品也能匯入）">
+                <a class="btn" id="ex-dl" href="/roles/edit/@Model.Role.Id?handler=export">匯出</a>
+                <button type="button" id="ex-copy">複製設定</button>
+                <label class="chk small" style="display:inline-flex;margin:0"><input type="checkbox" id="ex-mem" />含記憶</label>
+            </span>
             var warn = "刪除「" + Model.Role.Name + "」？\n\n" + (Model.Stages.All > 0 ? "他會從參加過的 " + Model.Stages.All + " 個場次中移除" + (Model.Stages.Open > 0 ? "（其中 " + Model.Stages.Open + " 場進行中）" : "") + "，已發過的訊息保留。\n" : "")
                 + "角色的設定、記憶、版本紀錄，以及在各場次的私下交代、內心獨白、自評與送出紀錄會一起刪除，無法復原。";
             <button class="danger" asp-page-handler="delete" style="margin-left:auto" data-confirm="@warn">刪除角色</button>
@@ -79,5 +84,33 @@
 @section Scripts {
 <script>
 document.querySelectorAll('[data-confirm]').forEach(b => b.addEventListener('click', e => { if (!confirm(b.dataset.confirm)) e.preventDefault(); }));
+(function () {
+  // 匯出／複製設定：用的是已儲存的內容，畫面上有沒儲存的修改時先提醒
+  const dl = document.getElementById('ex-dl'), copy = document.getElementById('ex-copy'), mem = document.getElementById('ex-mem');
+  if (!dl) return;
+  const form = dl.closest('form');
+  let dirty = false;
+  form.addEventListener('input', e => { if (e.target !== mem) dirty = true; });
+  const url = c => dl.getAttribute('href').split('&')[0] + '&memory=' + mem.checked + (c ? '&copy=true' : '');
+  const ok = () => !dirty || confirm('畫面上還有沒儲存的修改，匯出的是上次儲存的內容。要繼續嗎？（要包含修改請先按「儲存」）');
+  dl.addEventListener('click', e => {
+    e.preventDefault();
+    if (!ok()) return;
+    const a = document.createElement('a');
+    a.href = url(false); a.download = ''; document.body.appendChild(a); a.click(); a.remove();
+  });
+  copy.addEventListener('click', async () => {
+    if (!ok()) return;
+    const text = await (await fetch(url(true))).text();
+    try { await navigator.clipboard.writeText(text); }
+    catch {
+      // 不是 https 或 localhost 時瀏覽器不給用剪貼簿：改用選取複製
+      const t = document.createElement('textarea');
+      t.value = text; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove();
+    }
+    const label = copy.textContent;
+    copy.textContent = '已複製'; setTimeout(() => { copy.textContent = label; }, 1500);
+  });
+})();
 </script>
 }

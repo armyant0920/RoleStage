@@ -220,4 +220,25 @@ public class RoleManageTests(TestFactory f) : IClassFixture<TestFactory>
         await WithAsync(sp => sp.GetRequiredService<StageExport>().ImportBackupAsync(backup, default));
         Assert.Equal(2, await f.DbAsync(db => db.RoleTags.CountAsync(x => x.RoleId == role.Id)));
     }
+
+    [Fact]
+    public async Task 編輯頁匯出與複製設定_單一角色的角色包_可選擇含記憶()
+    {
+        var role = await f.AddRoleAsync("匯出測試" + Guid.NewGuid().ToString("N")[..4], persona: "愛喝咖啡的設計師", memory: "上週去了花蓮");
+        var b = Browser();
+        await Html.LoginAsync(b);
+        var copied = JsonNode.Parse(await b.GetStringAsync($"/roles/edit/{role.Id}?handler=export&memory=false&copy=true"))!;
+        Assert.Equal("multi-role-chat-roles", copied["format"]!.GetValue<string>());
+        var only = copied["roles"]!.AsArray().Single()!;
+        Assert.Equal((role.Name, "愛喝咖啡的設計師", ""), (only["name"]!.GetValue<string>(), only["persona"]!.GetValue<string>(), only["memory"]!.GetValue<string>()));
+        var file = await b.GetAsync($"/roles/edit/{role.Id}?handler=export&memory=true");
+        Assert.Equal(role.Name + ".json", file.Content.Headers.ContentDisposition!.FileNameStar);
+        Assert.Equal("上週去了花蓮", JsonNode.Parse(await file.Content.ReadAsStringAsync())!["roles"]![0]!["memory"]!.GetValue<string>());
+        // 編輯頁有這兩個按鈕
+        var html = await b.GetStringAsync($"/roles/edit/{role.Id}");
+        Assert.Contains("id=\"ex-dl\"", html);
+        Assert.Contains("複製設定", html);
+        // 沒有登入不能匯出
+        Assert.NotEqual(HttpStatusCode.OK, (await Browser().GetAsync($"/roles/edit/{role.Id}?handler=export&copy=true")).StatusCode);
+    }
 }

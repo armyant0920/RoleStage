@@ -198,6 +198,14 @@ public sealed class StageEngine(
         }
     }
 
+    /// <summary>呼叫場次所接的外部平台（找不到就略過）。</summary>
+    private async Task ChannelAsync(StageChannel channel, Func<RoleStage.Server.Channels.IStageChannel, Task> work)
+    {
+        using var scope = scopes.CreateScope();
+        var ch = scope.ServiceProvider.GetServices<RoleStage.Server.Channels.IStageChannel>().FirstOrDefault(c => c.Kind == channel);
+        if (ch != null) await work(ch);
+    }
+
     /// <summary>真人速度的等待：每三秒讓外部平台顯示一次「正在輸入…」（ChatNow 的顯示會自己消失）。</summary>
     private async Task TypeAsync(int stageId, StageChannel channel, int roleId, TimeSpan wait)
     {
@@ -414,6 +422,8 @@ public sealed class StageEngine(
                 var round = Guid.NewGuid();
                 lock (st.Sync) foreach (var id in c) st.Thinking.Add(id);
                 store.Pulse(stageId);
+                // 接到聊天群組的場次：被問到的角色讀了這些訊息（平台顯示「已讀」）；回覆時段外、靜音的角色不讀
+                if (s.Channel != StageChannel.None) foreach (var id in c) Fire(() => ChannelAsync(s.Channel, ch => ch.ReadAsync(stageId, id, Stopping)), "已讀");
                 RoleReply[] res;
                 try
                 {

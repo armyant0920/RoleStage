@@ -7,7 +7,7 @@ using RoleStage.Server.Stages;
 
 namespace RoleStage.Server.Pages.Roles;
 
-public class EditModel(RoleStageDb db, RoleLibrary lib, TagService tags) : PageModel
+public class EditModel(RoleStageDb db, RoleLibrary lib, TagService tags, TimeProvider time) : PageModel
 {
     /// <summary>別名與新標籤的分隔字元。用 char[] 而不是集合運算式：.NET 8 SDK 的編譯器會把 [',', …] 當成 Split(string) 與 Split(char[]) 都可以，判定模稜兩可。</summary>
     private static readonly char[] Separators = [',', '，', '、', '\n'];
@@ -88,6 +88,21 @@ public class EditModel(RoleStageDb db, RoleLibrary lib, TagService tags) : PageM
     }
 
     /// <summary>還原到某一版（目前的內容先存成一版）。</summary>
+    /// <summary>
+    /// 這個角色（已儲存的內容）的角色包（multi-role-chat-roles v1，和角色庫的匯出相同，成品也能匯入）。
+    /// copy=true 時直接回 JSON 文字給「複製設定」，否則下載檔案。
+    /// </summary>
+    public async Task<IActionResult> OnGetExportAsync(int id, bool memory, bool copy)
+    {
+        var r = await db.Roles.AsNoTracking().Include(x => x.Tags).FirstOrDefaultAsync(x => x.Id == id);
+        if (r == null) return NotFound();
+        var names = await db.Tags.AsNoTracking().ToDictionaryAsync(t => t.Id, t => t.Name);
+        var json = RoleLibrary.Export([r], memory, time.GetUtcNow().UtcDateTime, x => x.Tags.Select(t => names.GetValueOrDefault(t.TagId, "")).Where(n => n.Length > 0).Order());
+        if (copy) return Content(json, "application/json; charset=utf-8");
+        var file = string.Concat(r.Name.Split(Path.GetInvalidFileNameChars())).Trim();
+        return File(System.Text.Encoding.UTF8.GetBytes(json), "application/json", (file.Length > 0 ? file : "role") + ".json");
+    }
+
     public async Task<IActionResult> OnPostRestoreAsync(int? id, long versionId)
     {
         var r = await db.Roles.FirstOrDefaultAsync(x => x.Id == id);

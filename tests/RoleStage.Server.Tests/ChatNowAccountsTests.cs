@@ -52,8 +52,11 @@ public class ChatNowAccountsTests(TestFactory f) : IClassFixture<TestFactory>
         (await f.CreateClient().SendAsync(req)).EnsureSuccessStatusCode();
     }
 
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<long, long> LastMsg = new();
+    private static long _msgOf(long conv) => LastMsg.GetValueOrDefault(conv);
+
     private static object Msg(long conv, int sender, string name, string text, string kind = "Text")
-        => new { id = Interlocked.Increment(ref _msg), conversationId = conv, senderId = sender, senderName = name, kind, content = text, createdAt = DateTime.UtcNow, deleted = false, attachments = Array.Empty<object>() };
+        => new { id = LastMsg[conv] = Interlocked.Increment(ref _msg), conversationId = conv, senderId = sender, senderName = name, kind, content = text, createdAt = DateTime.UtcNow, deleted = false, attachments = Array.Empty<object>() };
 
     private Task<Stage?> StageAsync(int clientId, long conv)
         => f.DbAsync(db => db.Stages.Include(s => s.Roles).Include(s => s.Humans).FirstOrDefaultAsync(s => s.ClientId == clientId && s.ChannelConversationId == conv));
@@ -111,6 +114,8 @@ public class ChatNowAccountsTests(TestFactory f) : IClassFixture<TestFactory>
         Assert.Equal(("私訊：小美", "cn-u-31"), (s.Name, s.HostExternalId));
         Assert.Equal([x.B.Id], s.Roles.Select(r => r.RoleId));
         Assert.Equal((x.BotB, "在喔，怎麼了？"), (f.ChatNow.Messages.First(m => m.ConversationId == conv).BotUserId, f.ChatNow.Messages.First(m => m.ConversationId == conv).Content));
+        // 角色讀了對方的訊息：ChatNow 顯示已讀
+        await TestFactory.Until(() => Task.FromResult(f.ChatNow.Reads.Any(r => r.BotUserId == x.BotB && r.ConversationId == conv && r.MessageId == _msgOf(conv))), what: "已讀");
 
         // 不認得的對話（ChatNow 查不到）不開場
         await Hook(x.ClientId, x.BotB, "MessageCreated", Msg(conv + 100_000, 31, "小美", "這是哪裡"));
@@ -143,6 +148,8 @@ public class ChatNowAccountsTests(TestFactory f) : IClassFixture<TestFactory>
         await f.IdleAsync(stageId);
         Assert.Equal(0, asked);
         Assert.DoesNotContain(f.ChatNow.Messages, m => m.ConversationId == conv);
+        // 時段外不讀（不會顯示已讀）
+        Assert.DoesNotContain(f.ChatNow.Reads, r => r.ConversationId == conv);
         Assert.False(await f.DbAsync(db => db.StageMessages.AnyAsync(m => m.StageId == stageId && m.Text.Contains("沒有可以發言的角色"))));
 
         // 時段開始：回報在線，接著回還沒回的話

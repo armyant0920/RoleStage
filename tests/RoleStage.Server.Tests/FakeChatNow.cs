@@ -27,6 +27,8 @@ public sealed class FakeChatNow
     public ConcurrentDictionary<long, (string Type, string Name, int? OtherId, string? OtherName)> Conversations { get; } = new();
     /// <summary>群組 → 擁有者。</summary>
     public ConcurrentDictionary<long, int> Owners { get; } = new();
+    /// <summary>機器人推進的已讀位置。</summary>
+    public ConcurrentQueue<(int BotUserId, long ConversationId, long MessageId)> Reads { get; } = new();
     /// <summary>機器人回報的在線狀態（依序）。</summary>
     public ConcurrentQueue<(int BotUserId, bool Online)> Presence { get; } = new();
     /// <summary>接下來送訊息時要回的狀態碼（用完就正常）。</summary>
@@ -73,6 +75,11 @@ public sealed class FakeChatNow
                 var id = old?.MessageId ?? Interlocked.Increment(ref f._nextId);
                 if (old == null) f.Messages.Enqueue(new Sent(bot, conv, j["content"]!.GetValue<string>(), cid, j["mentionedUserIds"]!.AsArray().Select(x => x!.GetValue<int>()).ToArray(), id));
                 return Json(new { id, conversationId = conv, senderId = bot, senderName = "bot", kind = "Text", content = j["content"]!.GetValue<string>(), deleted = false });
+            }
+            if (req.Method == HttpMethod.Post && parts[3] == "read")
+            {
+                f.Reads.Enqueue((bot, conv, JsonNode.Parse(await req.Content!.ReadAsStringAsync(ct))!["messageId"]!.GetValue<long>()));
+                return Json(new { lastReadMessageId = 0 });
             }
             if (req.Method == HttpMethod.Post && parts[3] == "typing")
             {
