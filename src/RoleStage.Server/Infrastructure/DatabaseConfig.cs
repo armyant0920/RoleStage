@@ -32,6 +32,29 @@ public sealed class DatabaseConfig(IConfiguration config, IWebHostEnvironment en
     /// <summary>資料庫已建立並完成遷移。</summary>
     public bool IsReady => _ready;
 
+    /// <summary>最近一次連線或建立資料表失敗的原因（成功後清掉）。</summary>
+    public string? LastError { get; private set; }
+    private DateTime _failedAt;
+
+    /// <summary>
+    /// 確保資料庫可以用：已就緒直接回 true；啟動時的遷移還在進行（例如 LocalDB 剛開機要等幾秒）就等它完成；
+    /// 之前失敗過就再試一次（同一個失敗 10 秒內不重試）。
+    /// </summary>
+    public async Task<bool> EnsureReadyAsync(IServiceProvider services, CancellationToken ct)
+    {
+        if (_ready) return true;
+        if (!IsConfigured) return false;
+        if (LastError != null && DateTime.UtcNow - _failedAt < TimeSpan.FromSeconds(10)) return false;
+        try
+        {
+            await MigrateAsync(services, ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+        }
+        return _ready;
+    }
+
     public string LocalFilePath => Path.Combine(env.ContentRootPath, LocalFileName);
 
     /// <summary>測試能否連線。成功傳回 null，失敗傳回可以顯示的原因。</summary>
@@ -94,7 +117,14 @@ public sealed class DatabaseConfig(IConfiguration config, IWebHostEnvironment en
             var db = scope.ServiceProvider.GetRequiredService<RoleStageDb>();
             await db.Database.MigrateAsync(ct);
             _ready = true;
+            LastError = null;
             log.LogInformation("資料庫已就緒");
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            LastError = e.Message;
+            _failedAt = DateTime.UtcNow;
+            throw;
         }
         finally
         {

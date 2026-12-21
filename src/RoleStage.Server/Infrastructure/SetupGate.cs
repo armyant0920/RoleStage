@@ -6,7 +6,7 @@ namespace RoleStage.Server.Infrastructure;
 /// <summary>
 /// 初次設定還沒完成時，只開放設定精靈：網頁導到 /setup，API 回應 503 setup_required。
 /// </summary>
-public sealed class SetupState(DatabaseConfig db, IServiceScopeFactory scopes)
+public sealed class SetupState(DatabaseConfig db, IServiceScopeFactory scopes, IServiceProvider services)
 {
     private volatile bool _hasAdmin;
 
@@ -21,7 +21,8 @@ public sealed class SetupState(DatabaseConfig db, IServiceScopeFactory scopes)
 
     public void AdminCreated() => _hasAdmin = true;
 
-    public async Task<bool> IsCompleteAsync() => db.IsReady && await HasAdminAsync();
+    /// <summary>設定完成：資料庫就緒（啟動時的遷移還在進行就等它）而且有管理員。</summary>
+    public async Task<bool> IsCompleteAsync(CancellationToken ct = default) => await db.EnsureReadyAsync(services, ct) && await HasAdminAsync();
 }
 
 public sealed class SetupGateMiddleware(RequestDelegate next)
@@ -31,7 +32,7 @@ public sealed class SetupGateMiddleware(RequestDelegate next)
     public async Task InvokeAsync(HttpContext ctx, SetupState state)
     {
         var path = ctx.Request.Path.Value ?? "/";
-        if (Open.Any(p => path.StartsWith(p, StringComparison.OrdinalIgnoreCase)) || await state.IsCompleteAsync())
+        if (Open.Any(p => path.StartsWith(p, StringComparison.OrdinalIgnoreCase)) || await state.IsCompleteAsync(ctx.RequestAborted))
         {
             await next(ctx);
             return;

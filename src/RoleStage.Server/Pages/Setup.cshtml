@@ -15,7 +15,7 @@
         <h1>資料庫</h1>
         @if (Model.StartupError)
         {
-            <div class="alert err">已經設定過資料庫，但現在連不上或無法建立資料表。請確認資料庫伺服器有在執行。</div>
+            <div class="alert err">已經設定過資料庫，但現在連不上或無法建立資料表。請確認資料庫伺服器有在執行。<br /><span class="small">@Model.StartupErrorText</span></div>
         }
         @if (Model.CanEditDb)
         {

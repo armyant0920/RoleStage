@@ -20,7 +20,9 @@ public class SetupModel(DatabaseConfig dbConfig, SetupState state, IServiceProvi
     public string? Error { get; set; }
     public string? Message { get; set; }
     public bool LocalDb => SqlServerSetup.LocalDbAvailable;
-    public bool StartupError => dbConfig.IsConfigured && !dbConfig.IsReady;
+    /// <summary>已經設定過資料庫，但連不上或無法建立資料表（啟動時還在連線的不算）。</summary>
+    public bool StartupError => dbConfig.IsConfigured && !dbConfig.IsReady && dbConfig.LastError != null;
+    public string? StartupErrorText => dbConfig.LastError;
     public bool CanEditDb => !dbConfig.IsConfigured || IsLocal();
     [BindProperty] public string? ConnectionString { get; set; }
     [BindProperty] public string? UserName { get; set; }
@@ -44,6 +46,8 @@ public class SetupModel(DatabaseConfig dbConfig, SetupState state, IServiceProvi
 
     public async Task<IActionResult> OnGetAsync()
     {
+        // 剛啟動時資料庫可能還在連線、建立資料表：等它完成，不要誤報連不上
+        await dbConfig.EnsureReadyAsync(sp, HttpContext.RequestAborted);
         Step = await CurrentStepAsync();
         // 設定完成後只有管理員能進來設定 AI 來源
         if (Step == "ai" && !User.IsAdmin()) return Redirect("/login");
