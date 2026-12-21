@@ -96,6 +96,7 @@ public sealed class TestFactory : WebApplicationFactory<Program>, IAsyncLifetime
         {
             ["ConnectionStrings:Default"] = ConnectionString,
             ["Engine:Pacing"] = "false",
+            ["Engine:PresenceSeconds"] = "0",
         }));
         builder.ConfigureServices(s =>
         {

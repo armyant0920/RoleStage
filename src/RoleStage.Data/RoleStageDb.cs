@@ -83,6 +83,7 @@ public class RoleStageDb(DbContextOptions<RoleStageDb> options) : DbContext(opti
             e.Property(x => x.Color).HasMaxLength(16);
             e.Property(x => x.Tier).HasMaxLength(16);
             e.Property(x => x.Aliases).HasMaxLength(500);
+            e.Property(x => x.ReplyHours).HasMaxLength(300);
             e.HasMany(x => x.Tags).WithOne().HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<Tag>(e =>

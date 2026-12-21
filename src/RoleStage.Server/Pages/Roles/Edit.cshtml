@@ -36,6 +36,8 @@
     <label>記憶</label><textarea name="Role.Memory" rows="3" placeholder="過去對話留下的重點">@Model.Role.Memory</textarea>
     <label>發言習慣</label><textarea name="Role.Style" rows="3" placeholder="話量與語氣；最好附一兩句他的原話">@Model.Role.Style</textarea>
     <div class="small muted">這些都只有這個角色自己看得到（以及管理員與主持人）。用戶端（例如 ChatNow）只拿得到名字與顏色。</div>
+    <label for="reply-hours">回覆時段 <span class="small muted">只用在接到聊天群組（ChatNow）的對話；空白表示隨時都會回。時段外顯示離線、不回話，時段開始時會接著回還沒回的話</span></label>
+    <textarea id="reply-hours" name="Role.ReplyHours" rows="2" maxlength="300" placeholder="一行一段，例如：&#10;一至五 09:00-12:00 13:30-18:00&#10;六日 10:00-22:00">@Model.Role.ReplyHours</textarea>
     <div class="actions">
         <button class="primary">儲存</button>
         <a class="btn" href="/roles">返回</a>

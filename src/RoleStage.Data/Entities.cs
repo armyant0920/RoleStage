@@ -114,6 +114,12 @@ public class Role
     public List<RoleTag> Tags { get; set; } = [];
     /// <summary>每次發言最多拆成幾則訊息（1–5）；0 表示預設 3 則（和成品相同）。</summary>
     public int MaxMessages { get; set; }
+
+    /// <summary>
+    /// 回覆時段（只用在接到聊天群組的場次），例如「一至五 09:00-18:00」；空白表示隨時都會回。
+    /// 時段外角色顯示離線、不回話。格式見 RoleStage.Server 的 ReplyHours。
+    /// </summary>
+    public string ReplyHours { get; set; } = "";
 }
 
 /// <summary>

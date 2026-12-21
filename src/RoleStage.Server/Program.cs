@@ -39,6 +39,8 @@ builder.Services.AddScoped<RoleStage.Server.Channels.ChatNowService>();
 builder.Services.AddScoped<RoleStage.Server.Channels.IStageChannel, RoleStage.Server.Channels.ChatNowChannel>();
 builder.Services.AddSingleton<RoleStage.Server.Channels.ChannelWorker>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RoleStage.Server.Channels.ChannelWorker>());
+builder.Services.AddSingleton<RoleStage.Server.Channels.PresenceWorker>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<RoleStage.Server.Channels.PresenceWorker>());
 builder.Services.AddSingleton<IAiBackend, OpenAiCompatibleBackend>();
 builder.Services.AddSingleton<IAiBackend, AnthropicBackend>();
 builder.Services.AddSingleton<IAiBackend, ClaudeCodeBackend>();

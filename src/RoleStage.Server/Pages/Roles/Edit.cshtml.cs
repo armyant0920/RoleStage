@@ -62,9 +62,13 @@ public class EditModel(RoleStageDb db, RoleLibrary lib, TagService tags) : PageM
         r.Memory = Role.Memory ?? "";
         r.Style = Role.Style ?? "";
         r.Aliases = string.Join("\n", (AliasText ?? "").Split(Separators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        r.ReplyHours = (Role.ReplyHours ?? "").Trim();
         var ct = HttpContext.RequestAborted;
         try
         {
+            if (r.ReplyHours.Length > RoleStage.Server.Engine.ReplyHours.MaxLength) throw new StageException(400, "reply_hours_invalid", "回覆時段最多 300 個字");
+            RoleStage.Server.Engine.ReplyHours.Parse(r.ReplyHours, out var hoursError);
+            if (hoursError != null) throw new StageException(400, "reply_hours_invalid", "回覆時段：" + hoursError);
             // 先處理新標籤（名稱重複或超過上限時，角色也不儲存，讓使用者改正）
             var skipped = new List<string>();
             var extra = await tags.EnsureByNamesAsync((NewTags ?? "").Split(Separators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), skipped, ct);

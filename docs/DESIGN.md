@@ -150,8 +150,11 @@ RoleStage 這邊先做「通道」介面（通用），ChatNow 是第一個實�
 重新啟動時重送 Pending 的發言，並以 `GET /api/conversations/{id}/messages?after=ChannelCursor` 補齊錯過的訊息。
 
 **ChatNow 那邊**：系統設定填 RoleStage 網址與金鑰（金鑰加密存放，未設定時整個功能隱藏）；
-群組的擁有者與管理員可以「加入 AI 角色」：沒有機器人就由 ChatNow 建立（帳號 `rs-角色key`、顯示名稱＝角色名稱、Webhook 指向 RoleStage），
-把權杖與密鑰交給 RoleStage，再把機器人加入群組並綁定；也可以移出角色、打開 RoleStage 的主持頁。
+~~群組的擁有者與管理員可以「加入 AI 角色」：沒有機器人就由 ChatNow 建立（帳號 `rs-角色key`）~~（2026-12-21 改成下面的做法，見 decisions）。
+系統管理員替角色建立帳號（帳號名稱、顯示名稱自訂，Webhook 指向 RoleStage），帳號是「以一般使用者呈現的機器人」：
+只有系統管理員知道是 AI，其他人把它當一般使用者搜尋、加聯絡人、邀進群組、私訊。帳號所在的對話第一次送來事件時 RoleStage 自動開場；
+角色的進出以群組成員為準。系統管理員另外可以在群組的「AI 角色」加入、移出角色或打開主持頁。
+在線狀態由 RoleStage 依角色的回覆時段回報（`PUT /api/me/presence`）。
 
 ## 5. 通用 API（給 ChatNow 以外的用戶端）
 

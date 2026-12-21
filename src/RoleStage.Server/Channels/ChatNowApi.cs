@@ -16,6 +16,9 @@ public sealed record CnUser(int Id, string UserName, string DisplayName, bool Is
 
 public sealed record CnMember(CnUser User, string Role);
 
+/// <summary>對話（Type 是 Direct 或 Group；私訊的 OtherUser 是對方）。</summary>
+public sealed record CnConversation(long Id, string Type, string Name, CnUser? OtherUser);
+
 public sealed record CnMessagePage(List<CnMessage> Items, bool HasMore);
 
 /// <summary>送出結果：成功時有訊息編號；失敗時 Retry 表示稍後可以重試（連不上、429、5xx），否則是永久失敗。</summary>
@@ -72,6 +75,36 @@ public sealed class ChatNowApi(IHttpClientFactory http)
             using var r = await c.PostAsync($"api/conversations/{conversationId}/typing", null, ct);
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { }
+    }
+
+    /// <summary>對話的基本資料（機器人是成員才拿得到）。</summary>
+    public async Task<CnConversation?> ConversationAsync(string baseUrl, string token, long conversationId, CancellationToken ct)
+    {
+        try
+        {
+            using var c = Client(baseUrl, token);
+            using var r = await c.GetAsync($"api/conversations/{conversationId}", ct);
+            return r.IsSuccessStatusCode ? await r.Content.ReadFromJsonAsync<CnConversation>(Json, ct) : null;
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>機器人回報在線或離線（ChatNow 維持在線 3 分鐘，要持續在線就在期限內再回報）。失敗就算了。</summary>
+    public async Task<bool> PresenceAsync(string baseUrl, string token, bool online, CancellationToken ct)
+    {
+        try
+        {
+            using var c = Client(baseUrl, token);
+            using var r = await c.PutAsJsonAsync("api/me/presence", new { online }, ct);
+            return r.IsSuccessStatusCode;
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+        {
+            return false;
+        }
     }
 
     public async Task<List<CnMember>?> MembersAsync(string baseUrl, string token, long conversationId, CancellationToken ct)

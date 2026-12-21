@@ -116,6 +116,49 @@ public sealed class ChatNowService(RoleStageDb db, StageService stages, Secrets 
         if (s != null && s.Roles.Any(r => r.RoleId == roleId)) await stages.RemoveRoleAsync(s, roleId, ct);
     }
 
+    private static readonly SemaphoreSlim OpenGate = new(1, 1);
+
+    /// <summary>
+    /// 角色帳號所在、但還沒有場次的對話：開一場並綁定。群組的主持人是群組擁有者（沒有就是第一位真人），
+    /// 私訊的主持人是對方。其他在群組裡的角色帳號跟著加入。
+    /// </summary>
+    public async Task<Stage?> AutoOpenAsync(ChatNowBot bot, long conversationId, CancellationToken ct)
+    {
+        await OpenGate.WaitAsync(ct);
+        try
+        {
+            var s = await FindStageAsync(bot.ClientId, conversationId, ct);
+            if (s != null) return s;
+            var url = await UrlAsync(bot.ClientId, ct);
+            var token = secrets.Unprotect(bot.Token);
+            if (url == null || token == null) return null;
+            var conv = await api.ConversationAsync(url, token, conversationId, ct);
+            if (conv == null) return null;
+            var roleBots = (await BotsAsync(bot.ClientId, ct)).Select(b => b.BotUserId).ToHashSet();
+            CnUser? host;
+            string name;
+            if (conv.Type == "Direct")
+            {
+                host = conv.OtherUser;
+                // 和另一個機器人的私訊不開場
+                if (host == null || host.IsBot || roleBots.Contains(host.Id)) return null;
+                name = "私訊：" + host.DisplayName;
+            }
+            else
+            {
+                var members = await api.MembersAsync(url, token, conversationId, ct);
+                if (members == null) return null;
+                var humans = members.Where(m => !m.User.IsBot && !roleBots.Contains(m.User.Id)).ToList();
+                host = (humans.FirstOrDefault(m => m.Role == "Owner") ?? humans.FirstOrDefault())?.User;
+                name = conv.Name;
+            }
+            log.LogInformation("ChatNow 對話 {Conversation} 有角色帳號，自動開場", conversationId);
+            await AddRoleAsync(bot.ClientId, conversationId, bot.RoleId, name, host?.Id, host?.DisplayName, ct);
+            return await FindStageAsync(bot.ClientId, conversationId, ct);
+        }
+        finally { OpenGate.Release(); }
+    }
+
     /// <summary>主持人換成這個 ChatNow 使用者，回傳場次（給主持連結用）。</summary>
     public async Task<Stage> HostAsync(int clientId, long conversationId, int userId, string? name, CancellationToken ct)
     {
@@ -126,7 +169,10 @@ public sealed class ChatNowService(RoleStageDb db, StageService stages, Secrets 
         return s;
     }
 
-    /// <summary>依 ChatNow 的成員名單更新真人（名字、是否在群組裡），不在群組裡的角色機器人代表的角色離開這場。</summary>
+    /// <summary>
+    /// 依 ChatNow 的成員名單更新真人（名字、是否在群組裡）；在群組裡的角色帳號代表的角色加入這場，
+    /// 不在群組裡的離開這場（角色的進出以群組成員為準）。
+    /// </summary>
     public async Task SyncMembersAsync(Stage s, ChatNowBot via, CancellationToken ct)
     {
         var url = await UrlAsync(s.ClientId!.Value, ct);
@@ -163,6 +209,10 @@ public sealed class ChatNowService(RoleStageDb db, StageService stages, Secrets 
             var b = bots.FirstOrDefault(x => x.RoleId == r.RoleId);
             if (b != null && !memberIds.Contains(b.BotUserId)) await stages.RemoveRoleAsync(s, r.RoleId, ct);
         }
+        foreach (var b in bots.Where(b => memberIds.Contains(b.BotUserId) && s.Roles.All(r => r.RoleId != b.RoleId)))
+        {
+            await stages.AddRoleAsync(s, b.RoleId, announce: true, ct);
+        }
     }
 
     private async Task<string?> UrlAsync(int clientId, CancellationToken ct)
@@ -178,6 +228,8 @@ public sealed class ChatNowService(RoleStageDb db, StageService stages, Secrets 
         long conv = data.TryGetProperty("conversationId", out var cv) && cv.TryGetInt64(out var c1) ? c1 : 0;
         if (conv == 0) return;
         var s = await FindStageAsync(clientId, conv, ct);
+        // 角色帳號被當成一般使用者邀進群組、或有人私訊他：自動開一場
+        if (s == null && eventName is "MessageCreated" or "ConversationUpdated") s = await AutoOpenAsync(bot, conv, ct);
         if (s == null) return;
         switch (eventName)
         {

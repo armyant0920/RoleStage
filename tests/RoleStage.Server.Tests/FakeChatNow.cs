@@ -23,6 +23,12 @@ public sealed class FakeChatNow
     public ConcurrentDictionary<long, List<(int Id, string Name, bool IsBot)>> Members { get; } = new();
     /// <summary>對話 → 補齊時回傳的訊息（JSON 物件）。</summary>
     public ConcurrentDictionary<long, List<JsonObject>> History { get; } = new();
+    /// <summary>對話的類型與名稱（自動開場時讀）；私訊另外記對方。</summary>
+    public ConcurrentDictionary<long, (string Type, string Name, int? OtherId, string? OtherName)> Conversations { get; } = new();
+    /// <summary>群組 → 擁有者。</summary>
+    public ConcurrentDictionary<long, int> Owners { get; } = new();
+    /// <summary>機器人回報的在線狀態（依序）。</summary>
+    public ConcurrentQueue<(int BotUserId, bool Online)> Presence { get; } = new();
     /// <summary>接下來送訊息時要回的狀態碼（用完就正常）。</summary>
     public ConcurrentQueue<HttpStatusCode> NextSendStatus { get; } = new();
     private long _nextId = 9000;
@@ -38,7 +44,19 @@ public sealed class FakeChatNow
             var bot = int.Parse(req.Headers.Authorization!.Parameter!["cnb_".Length..]);
             var path = req.RequestUri!.AbsolutePath;
             var parts = path.Trim('/').Split('/');
+            if (parts[1] == "me" && parts[2] == "presence")
+            {
+                var online = JsonNode.Parse(await req.Content!.ReadAsStringAsync(ct))!["online"]!.GetValue<bool>();
+                f.Presence.Enqueue((bot, online));
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            }
             var conv = long.Parse(parts[2]);
+            if (req.Method == HttpMethod.Get && parts.Length == 3)
+            {
+                if (!f.Conversations.TryGetValue(conv, out var c)) return new HttpResponseMessage(HttpStatusCode.NotFound);
+                var other = c.OtherId is int oid ? new { id = oid, userName = "u" + oid, displayName = c.OtherName, isBot = false } : null;
+                return Json(new { id = conv, type = c.Type, name = c.Name, otherUser = other });
+            }
             if (req.Method == HttpMethod.Post && parts[3] == "messages")
             {
                 var body = await req.Content!.ReadAsStringAsync(ct);
@@ -64,7 +82,7 @@ public sealed class FakeChatNow
             if (req.Method == HttpMethod.Get && parts[3] == "members")
             {
                 var ms = f.Members.GetValueOrDefault(conv) ?? [];
-                return Json(ms.Select(m => new { user = new { id = m.Id, userName = "u" + m.Id, displayName = m.Name, isBot = m.IsBot, online = false }, role = "Member" }));
+                return Json(ms.Select(m => new { user = new { id = m.Id, userName = "u" + m.Id, displayName = m.Name, isBot = m.IsBot, online = false }, role = f.Owners.TryGetValue(conv, out var o) && o == m.Id ? "Owner" : "Member" }));
             }
             if (req.Method == HttpMethod.Get && parts[3] == "messages")
             {

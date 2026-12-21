@@ -14,6 +14,10 @@ public sealed class EngineOptions
     public bool Pacing { get; set; } = true;
     /// <summary>同時問幾個角色（成品是 3）。</summary>
     public int Parallel { get; set; } = 3;
+    /// <summary>角色回覆時段用的時區（例如 Asia/Taipei）；空白或找不到時用伺服器的時區。</summary>
+    public string TimeZone { get; set; } = "";
+    /// <summary>每隔幾秒回報角色帳號的在線狀態、檢查回覆時段；0 表示不自動檢查（測試用）。</summary>
+    public int PresenceSeconds { get; set; } = 60;
 }
 
 /// <summary>每場的執行期狀態（成品的 RS(r)）。伺服器重啟後歸零。</summary>
@@ -64,7 +68,14 @@ public sealed class StageEngine(
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<RoleStageDb>();
         var s = await StageSnapshot.LoadAsync(db, stageId, Now, Stopping);
-        if (s != null) s.Hands = State(stageId).Hands.ToList();
+        if (s == null) return null;
+        s.Hands = State(stageId).Hands.ToList();
+        // 接到聊天群組的場次：回覆時段外的角色不在（不問他、不等他）
+        if (s.Channel != StageChannel.None && s.Roles.Any(r => r.Hours.Length > 0))
+        {
+            var zone = ReplyHours.Zone(opt.TimeZone);
+            s.Roles = s.Roles.Select(r => r.Hours.Length > 0 && !ReplyHours.IsOpen(r.Hours, Now, zone) ? r with { Away = true } : r).ToList();
+        }
         return s;
     }
 
@@ -89,6 +100,9 @@ public sealed class StageEngine(
         lock (st.Sync) { st.AiTurns = 0; st.Paused = false; st.Hands = []; }
         Fire(() => RunFloorAsync(stageId), "輪流發言");
     }
+
+    /// <summary>角色的回覆時段開始了：最後一則是真人的話就接著回（暫停中不動）。</summary>
+    public void Wake(int stageId) => Fire(() => RunFloorAsync(stageId), "輪流發言");
 
     public void Pause(int stageId)
     {
@@ -361,9 +375,11 @@ public sealed class StageEngine(
             {
                 s = await SnapAsync(stageId);
                 if (s == null || st.Paused || s.Status != StageStatus.Open || st.AiTurns >= s.MaxTurns) break;
-                var c = s.Roles.Where(r => !r.Muted).Select(r => r.Id).ToList();
+                var c = s.Roles.Where(r => !r.Muted && !r.Away).Select(r => r.Id).ToList();
                 var last = s.Messages.LastOrDefault(m => !m.IsSys);
                 if (c.Count > 1 && last is { Kind: MessageKind.Role }) c = c.Where(id => id != last.RoleId).ToList();
+                // 角色都在回覆時段外：安靜等時段開始（開始時會接著回）
+                if (c.Count == 0 && s.Roles.Any(r => r.Away && !r.Muted)) break;
                 if (c.Count == 0) { await AddSysAsync(stageId, "目前沒有可以發言的角色。"); break; }
                 {
                     // 連續三輪選擇沉默的角色隔輪才問，除非最後一句提到他，或請大家回應而他還沒回應
@@ -391,7 +407,7 @@ public sealed class StageEngine(
                 await WaitQuietAsync(stageId);
                 s = await SnapAsync(stageId);
                 if (s == null || st.Paused || s.Status != StageStatus.Open) break;
-                c = c.Where(id => s.Role(id) is { Muted: false }).ToList();
+                c = c.Where(id => s.Role(id) is { Muted: false, Away: false }).ToList();
                 if (c.Count == 0) continue;
                 var ver = PubCount(s) + "/" + s.UpdatedAt.Ticks;
                 st.ExtSeen = ExtCount(s);
@@ -418,7 +434,7 @@ public sealed class StageEngine(
                 if (s.Spectate)
                 {
                     foreach (var x in res) if (x.Error == null && !x.Bad) st.Wrap[x.RoleId] = x.WrapUp;
-                    var present = s.Roles.Where(r => !r.Muted).Select(r => r.Id).ToList();
+                    var present = s.Roles.Where(r => !r.Muted && !r.Away).Select(r => r.Id).ToList();
                     if (present.Count > 0 && present.All(id => st.Wrap.GetValueOrDefault(id)) && st.WrapStop != PubCount(s))
                     {
                         st.WrapStop = PubCount(s);
@@ -513,7 +529,7 @@ public sealed class StageEngine(
                 {
                     var s4 = await SnapAsync(stageId);
                     var lh = s4 == null ? null : PromptBuilder.LastHumanMsg(s4);
-                    var pending = s4 != null && PromptBuilder.ToAllMsg(lh) && s4.Roles.Any(r => !r.Muted && !PromptBuilder.SpokeSince(s4, lh!, r.Id));
+                    var pending = s4 != null && PromptBuilder.ToAllMsg(lh) && s4.Roles.Any(r => !r.Muted && !r.Away && !PromptBuilder.SpokeSince(s4, lh!, r.Id));
                     if (!pending) break;
                 }
                 if (errs.Any(x => x.ErrorCode == "rate_limited"))
