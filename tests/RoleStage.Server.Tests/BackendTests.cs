@@ -199,12 +199,13 @@ public class BackendTests : IDisposable
         if (OperatingSystem.IsWindows()) return; // 假的 claude 是 shell 腳本
         var script = Path.Combine(_dir, "fake-claude");
         var log = Path.Combine(_dir, "args.txt");
-        await File.WriteAllTextAsync(script, "#!/bin/sh\nfor a in \"$@\"; do printf '[%s]' \"$a\"; done > '" + log + "'\npwd >> '" + log + "'\nIN=$(cat)\nprintf '{\"type\":\"result\",\"is_error\":false,\"result\":\"收到 %s 字\",\"usage\":{\"input_tokens\":7,\"output_tokens\":2}}' \"${#IN}\"\n");
+        await File.WriteAllTextAsync(script, "#!/bin/sh\nfor a in \"$@\"; do printf '[%s]' \"$a\"; done > '" + log + "'\npwd >> '" + log + "'\nIN=$(cat)\nprintf '{\"type\":\"result\",\"is_error\":false,\"result\":\"收到 %s 字\",\"usage\":{\"input_tokens\":7,\"cache_creation_input_tokens\":100,\"cache_read_input_tokens\":900,\"output_tokens\":2}}' \"${#IN}\"\n");
         File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         var p = new AiProvider { Id = 6, Kind = AiProviderKind.ClaudeCode, Endpoint = script, ModelDefault = "sonnet", TimeoutSeconds = 30 };
         var r = await Ai.CompleteWithAsync(p, new AiRequest("一二三四五"), default);
         Assert.StartsWith("收到", r.Text);
-        Assert.Equal(7, r.InputTokens);
+        // input_tokens 只是沒用到快取的部分，加上快取的部分才是整份提示
+        Assert.Equal(1007, r.InputTokens);
         var args = await File.ReadAllTextAsync(log);
         Assert.Contains("[-p][--output-format][json][--tools][][--system-prompt][" + ClaudeCodeBackend.SystemPrompt + "][--model][sonnet]", args);
         Assert.Contains(Path.Combine(_dir, "data", "cli-sandbox"), args);

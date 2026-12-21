@@ -24,7 +24,17 @@ public class IndexModel(RoleStageDb db) : PageModel
         PromptPurpose.Analyze => "分析對話", PromptPurpose.Merge => "整合角色", _ => "測試",
     };
 
-    public async Task OnGetAsync()
+    /// <summary>自動更新：比 after 新的紀錄（同樣的篩選條件），只回傳表格的列。</summary>
+    public async Task<IActionResult> OnGetRowsAsync(long after)
+    {
+        Before = null;
+        await LoadAsync(after);
+        return Partial("_LogRows", this);
+    }
+
+    public Task OnGetAsync() => LoadAsync(null);
+
+    private async Task LoadAsync(long? after)
     {
         var q = db.PromptLogs.AsNoTracking();
         if (Stage != null) q = q.Where(l => l.StageId == Stage);
@@ -32,6 +42,7 @@ public class IndexModel(RoleStageDb db) : PageModel
         if (Errors) q = q.Where(l => l.Error != null);
         if (LeaksOnly) q = q.Where(l => l.Leaks != "");
         if (Before != null) q = q.Where(l => l.Id < Before);
+        if (after != null) q = q.Where(l => l.Id > after);
         Items = await q.OrderByDescending(l => l.Id).Take(PageSize).ToListAsync();
         RoleNames = await db.Roles.ToDictionaryAsync(r => r.Id, r => r.Name);
     }

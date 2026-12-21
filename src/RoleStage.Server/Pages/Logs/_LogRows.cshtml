@@ -1,0 +1,16 @@
+@model RoleStage.Server.Pages.Logs.IndexModel
+@* 送出紀錄的列（整頁與自動更新共用） *@
+@foreach (var l in Model.Items)
+{
+    <tr data-log="@l.Id" style="@(l.Leaks != "" ? "background:#fdecec" : "")">
+        <td><a href="/logs/detail/@l.Id">@l.Id</a></td>
+        <td class="small"><span data-utc="@l.CreatedAt.ToString("o")">@l.CreatedAt.ToString("MM-dd HH:mm:ss")</span></td>
+        <td>@if (l.StageId != null) { <a href="/host/@l.StageId">@l.StageId</a> }</td>
+        <td class="small">@RoleStage.Server.Pages.Logs.IndexModel.PurposeName(l.Purpose)</td>
+        <td class="small">@(l.RoleId is int rid && Model.RoleNames.TryGetValue(rid, out var rn) ? rn : "")</td>
+        <td class="small @(l.Error != null ? "bad" : "")">@(l.Error ?? l.Summary)@(l.Leaks != "" ? "；洩漏：" + l.Leaks.Replace("\n", "、") : "")</td>
+        <td class="small">@(string.IsNullOrWhiteSpace(l.Model) ? "（預設）" : l.Model)</td>
+        <td>@((l.DurationMs / 1000.0).ToString("0.0"))</td>
+        <td class="small">@(l.InputTokens != null ? l.InputTokens + "／" + l.OutputTokens : "")</td>
+    </tr>
+}

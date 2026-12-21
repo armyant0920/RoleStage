@@ -14,25 +14,45 @@
         <label class="chk"><input type="checkbox" name="leaks" value="true" checked="@Model.LeaksOnly" />只看洩漏檢查有找到的</label></div>
     <div style="flex:0"><button>篩選</button></div>
 </form>
+<div class="actions" style="justify-content:flex-end;margin:0 0 6px"><label class="chk small" style="margin:0"><input type="checkbox" id="lg-live" checked="@(Model.Before == null)" disabled="@(Model.Before != null)" />自動更新（每 3 秒）</label><span class="small muted" id="lg-status"></span></div>
 <table>
-    <tr><th>#</th><th>時間（UTC）</th><th>場次</th><th>種類</th><th>角色</th><th>結果</th><th>模型</th><th>秒數</th><th>tokens</th></tr>
-    @foreach (var l in Model.Items)
-    {
-        <tr style="@(l.Leaks != "" ? "background:#fdecec" : "")">
-            <td><a href="/logs/detail/@l.Id">@l.Id</a></td>
-            <td class="small">@l.CreatedAt.ToString("MM-dd HH:mm:ss")</td>
-            <td>@if (l.StageId != null) { <a href="/host/@l.StageId">@l.StageId</a> }</td>
-            <td class="small">@RoleStage.Server.Pages.Logs.IndexModel.PurposeName(l.Purpose)</td>
-            <td class="small">@(l.RoleId is int rid && Model.RoleNames.TryGetValue(rid, out var rn) ? rn : "")</td>
-            <td class="small @(l.Error != null ? "bad" : "")">@(l.Error ?? l.Summary)@(l.Leaks != "" ? "；洩漏：" + l.Leaks.Replace("\n", "、") : "")</td>
-            <td class="small">@l.Model</td>
-            <td>@((l.DurationMs / 1000.0).ToString("0.0"))</td>
-            <td class="small">@(l.InputTokens != null ? l.InputTokens + "／" + l.OutputTokens : "")</td>
-        </tr>
-    }
-    @if (Model.Items.Count == 0) { <tr><td colspan="9" class="muted">沒有紀錄。</td></tr> }
+    <tr><th>#</th><th>時間</th><th>場次</th><th>種類</th><th>角色</th><th>結果</th><th>模型</th><th>秒數</th><th>tokens</th></tr>
+    <tbody id="lg-rows"><partial name="_LogRows" model="Model" /></tbody>
+    @if (Model.Items.Count == 0) { <tr class="empty"><td colspan="9" class="muted">沒有紀錄。</td></tr> }
 </table>
 @if (Model.Items.Count == IndexModel.PageSize)
 {
     <div class="actions"><a class="btn" href="?stage=@Model.Stage&purpose=@Model.Purpose&errors=@Model.Errors&leaks=@Model.LeaksOnly&before=@Model.Items[^1].Id">更早的</a></div>
+}
+
+@section Scripts {
+<script>
+// 自動更新：每 3 秒取比目前最新一筆還新的紀錄（同樣的篩選條件），加在最上面。看較早的頁面時不更新。
+(function () {
+  const live = document.getElementById('lg-live'), rows = document.getElementById('lg-rows'), status = document.getElementById('lg-status');
+  if (!live || live.disabled) return;
+  const maxId = () => Math.max(0, ...[...rows.querySelectorAll('tr[data-log]')].map(r => +r.dataset.log));
+  async function tick() {
+    if (!live.checked || document.hidden) return;
+    const q = new URLSearchParams(location.search);
+    q.set('handler', 'rows'); q.set('after', maxId());
+    try {
+      const r = await fetch('?' + q.toString(), { credentials: 'same-origin' });
+      if (!r.ok) { status.textContent = '　更新失敗（' + r.status + '）'; return; }
+      const html = (await r.text()).trim();
+      status.textContent = '';
+      if (!html) return;
+      const t = document.createElement('tbody');
+      t.innerHTML = html;
+      const fresh = [...t.querySelectorAll('tr[data-log]')];
+      rows.querySelector('tr.empty')?.remove();
+      for (const tr of fresh.reverse()) { tr.classList.add('fresh'); rows.prepend(tr); }
+      // 剛出現的列短暫標示；時間改成這台電腦的當地時間
+      rows.querySelectorAll('[data-utc]').forEach(e => { const d = new Date(e.dataset.utc); if (!isNaN(d)) e.textContent = d.toLocaleString('zh-TW', { hour12: false }); });
+      setTimeout(() => fresh.forEach(tr => tr.classList.remove('fresh')), 2500);
+    } catch (e) { status.textContent = '　更新失敗，稍後再試'; }
+  }
+  setInterval(tick, 3000);
+})();
+</script>
 }

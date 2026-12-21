@@ -99,3 +99,4 @@ label.tagpick{display:inline-flex;align-items:center;gap:5px;font-weight:normal;
 .pkitem{display:inline-flex;align-items:center;gap:2px}
 button.ri{border:none;background:none;color:var(--acc);padding:0 4px;font-size:14px;line-height:1;cursor:pointer}
 button.ri:hover{color:#0b4f8f}
+tr.fresh td{background:#e8f6ee;transition:background 1s}

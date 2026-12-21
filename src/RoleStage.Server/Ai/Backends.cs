@@ -144,7 +144,9 @@ public sealed class AnthropicBackend(IHttpClientFactory http) : IAiBackend
                 .Where(x => x?["type"]?.GetValue<string>() == "text")
                 .Select(x => x?["text"]?.GetValue<string>() ?? "");
             var u = j?["usage"];
-            return (string.Concat(parts).Trim(), u?["input_tokens"]?.GetValue<int>(), u?["output_tokens"]?.GetValue<int>());
+            // 有用到提示快取時，input_tokens 不含快取的部分，要加回來
+            var input = u?["input_tokens"]?.GetValue<int>() is int i ? i + (u?["cache_creation_input_tokens"]?.GetValue<int>() ?? 0) + (u?["cache_read_input_tokens"]?.GetValue<int>() ?? 0) : (int?)null;
+            return (string.Concat(parts).Trim(), input, u?["output_tokens"]?.GetValue<int>());
         }
         catch (JsonException)
         {
@@ -239,6 +241,8 @@ public sealed class ClaudeCodeBackend(IWebHostEnvironment env) : IAiBackend
         }
         var u = j?["usage"];
         int? Num(string k) => u?[k] is JsonValue v && v.TryGetValue<int>(out var n) ? n : null;
-        return (result.Trim(), Num("input_tokens"), Num("output_tokens"));
+        // input_tokens 只算沒有用到快取的部分（常常只有個位數）；加上寫入與讀取快取的部分才是整份提示的大小
+        int? input = Num("input_tokens") is int i ? i + (Num("cache_creation_input_tokens") ?? 0) + (Num("cache_read_input_tokens") ?? 0) : null;
+        return (result.Trim(), input, Num("output_tokens"));
     }
 }
