@@ -32,6 +32,13 @@ builder.Services.AddDbContext<RoleStageDb>((sp, o) => sp.GetRequiredService<Data
 builder.Services.AddSingleton<Secrets>();
 builder.Services.AddSingleton<HostLinks>();
 builder.Services.AddHttpClient("ai");
+// ChatNow 接頭（DESIGN 4.5）：以角色機器人呼叫 ChatNow；通道的背景工作送出發言、處理 Webhook、補齊訊息
+builder.Services.AddHttpClient("chatnow", c => c.Timeout = TimeSpan.FromSeconds(15));
+builder.Services.AddSingleton<RoleStage.Server.Channels.ChatNowApi>();
+builder.Services.AddScoped<RoleStage.Server.Channels.ChatNowService>();
+builder.Services.AddScoped<RoleStage.Server.Channels.IStageChannel, RoleStage.Server.Channels.ChatNowChannel>();
+builder.Services.AddSingleton<RoleStage.Server.Channels.ChannelWorker>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<RoleStage.Server.Channels.ChannelWorker>());
 builder.Services.AddSingleton<IAiBackend, OpenAiCompatibleBackend>();
 builder.Services.AddSingleton<IAiBackend, AnthropicBackend>();
 builder.Services.AddSingleton<IAiBackend, ClaudeCodeBackend>();

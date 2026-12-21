@@ -17,7 +17,7 @@ namespace RoleStage.Data.SqlServer.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "8.0.34")
+                .HasAnnotation("ProductVersion", "8.0.11")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -128,6 +128,10 @@ namespace RoleStage.Data.SqlServer.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("ChatNowUrl")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
@@ -161,6 +165,52 @@ namespace RoleStage.Data.SqlServer.Migrations
                         .IsUnique();
 
                     b.ToTable("ApiClients");
+                });
+
+            modelBuilder.Entity("RoleStage.Data.Entities.ChatNowBot", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("BotUserId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ClientId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("RoleId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Token")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("WebhookSecret")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RoleId");
+
+                    b.HasIndex("ClientId", "BotUserId")
+                        .IsUnique();
+
+                    b.HasIndex("ClientId", "RoleId")
+                        .IsUnique();
+
+                    b.ToTable("ChatNowBots");
                 });
 
             modelBuilder.Entity("RoleStage.Data.Entities.PromptLog", b =>
@@ -410,6 +460,15 @@ namespace RoleStage.Data.SqlServer.Migrations
                     b.Property<bool>("Archived")
                         .HasColumnType("bit");
 
+                    b.Property<int>("Channel")
+                        .HasColumnType("int");
+
+                    b.Property<long?>("ChannelConversationId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("ChannelCursor")
+                        .HasColumnType("bigint");
+
                     b.Property<int?>("ClientId")
                         .HasColumnType("int");
 
@@ -479,6 +538,8 @@ namespace RoleStage.Data.SqlServer.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("AiProviderId");
+
+                    b.HasIndex("Channel", "ChannelConversationId");
 
                     b.HasIndex("ClientId", "ExternalRef")
                         .IsUnique()
@@ -677,6 +738,13 @@ namespace RoleStage.Data.SqlServer.Migrations
                     b.Property<int>("Kind")
                         .HasColumnType("int");
 
+                    b.Property<string>("OutboundError")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<int>("OutboundState")
+                        .HasColumnType("int");
+
                     b.Property<bool>("Puppet")
                         .HasColumnType("bit");
 
@@ -709,6 +777,8 @@ namespace RoleStage.Data.SqlServer.Migrations
                         .HasColumnType("nvarchar(max)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("OutboundState");
 
                     b.HasIndex("StageId", "ExternalId");
 
@@ -909,6 +979,21 @@ namespace RoleStage.Data.SqlServer.Migrations
                     b.HasIndex("StageId", "RoleId");
 
                     b.ToTable("Thoughts");
+                });
+
+            modelBuilder.Entity("RoleStage.Data.Entities.ChatNowBot", b =>
+                {
+                    b.HasOne("RoleStage.Data.Entities.ApiClient", null)
+                        .WithMany()
+                        .HasForeignKey("ClientId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("RoleStage.Data.Entities.Role", null)
+                        .WithMany()
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("RoleStage.Data.Entities.PromptLog", b =>

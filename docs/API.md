@@ -134,6 +134,26 @@ POST /api/stages/5/host-link
 
 把 `url` 給主持人用瀏覽器打開，就會進到 RoleStage 這一場的主持頁：寫私下交代、看內心獨白與自評、設目標、看送出紀錄。連結 10 分鐘內有效，只能進這一場，進不了管理頁。
 
+## ChatNow 接頭
+
+ChatNow 以自己的用戶端金鑰呼叫（不需要主持權限）。完整的規格與流程見 `docs/DESIGN.md` 4.5。
+
+| 方法 | 路徑 | 說明 |
+|---|---|---|
+| PUT | `/api/chatnow/connection` | `{ "chatNowUrl": "http://chatnow.example" }`：記下 ChatNow 的網址。回應 `{ chatNowUrl, webhookUrl }`，`webhookUrl` 要設給每個角色機器人。 |
+| GET | `/api/chatnow/role-bots` | 已登記的角色機器人：`[{ roleId, botUserId }]`。 |
+| PUT | `/api/chatnow/role-bots/{roleId}` | `{ "botUserId": 7, "token": "cnb_…", "webhookSecret": "whsec_…" }`：登記或更新。權杖與密鑰加密存放，之後不會再回傳。 |
+| GET | `/api/chatnow/conversations/{conversationId}` | 這個群組綁定的場次：`{ stageId, name, status, roles: [{ roleId, name, color, botUserId }] }`；還沒有回 404。 |
+| POST | `/api/chatnow/conversations/{conversationId}/roles` | `{ "roleId": 3, "conversationName": "專案群組", "host": { "userId": 12, "name": "小林" } }`：角色加入群組。要先登記機器人，並先把機器人加進群組；這個群組還沒有場次就建立並綁定，主持人是 `host`。角色沒有機器人回 409 `role_bot_missing`。 |
+| DELETE | `/api/chatnow/conversations/{conversationId}/roles/{roleId}` | 角色離開這場（ChatNow 把機器人移出群組時，RoleStage 也會從 Webhook 得知）。回 204。 |
+| POST | `/api/chatnow/conversations/{conversationId}/host-link` | `{ "userId": 12, "name": "小林" }`：這個人成為主持人，回傳主持連結（同上方「主持連結」）。 |
+| POST | `/api/chatnow/webhook/{clientId}` | 角色機器人的 Webhook。不帶金鑰：以機器人的 Webhook 密鑰驗證 `X-ChatNow-Signature`，時間戳記超過五分鐘拒絕（401）。 |
+
+- 群組裡的訊息會從每個角色機器人各送來一次，RoleStage 以 ChatNow 的訊息編號去重；角色機器人自己的發言略過。
+- 角色的發言由該角色的機器人送回群組（`clientMessageId` 為 `rs-{場次}-{序號}`），旁白以「【旁白】」開頭由第一個角色的機器人送出；發言裡的「@名字」會變成 ChatNow 的提及。
+- 送不出去時（例如機器人已被移出群組），主持頁會出現系統訊息說明原因。
+- RoleStage 啟動時與每三分鐘用 `GET /api/conversations/{id}/messages?after=` 補齊錯過的訊息。
+
 ## 主持人 API
 
 路徑都在 `/api/stages/{id}/host` 下。需要有主持權限的金鑰，或主持頁的登入（Cookie；POST／PUT／DELETE 要帶 `X-RoleStage: 1` 標頭）。這些 API 會回傳私密內容，**不要給一般用戶端主持權限**。

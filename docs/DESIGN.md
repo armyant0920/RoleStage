@@ -113,6 +113,46 @@ ChatNow 的機器人只有管理員能建立（`api/admin/bots`）。RoleStage *
 | Webhook 佇列在記憶體 | 啟動時與定期用 `after=` 補齊 |
 | 訊息最多 4000 字 | 角色每則上限沿用成品版的 1500 字 |
 
+### 4.5 實作規格（2026-12-21 確定）
+
+擁有者確認：先在 ChatNow 一般版（`claude/trusting-cerf-u25ct3`）跑通，功能正常後再同步到 ERP 分支。
+RoleStage 這邊先做「通道」介面（通用），ChatNow 是第一個實作；之後接 Telegram 等平台時只加新的實作。
+
+**RoleStage 的資料**
+
+| 實體 | 欄位 | 說明 |
+|---|---|---|
+| `ApiClient` | `ChatNowUrl` | 這個用戶端是 ChatNow 時，RoleStage 呼叫 ChatNow API 的網址 |
+| `ChatNowBot`（新） | `ClientId`、`RoleId`、`BotUserId`、`Token`、`WebhookSecret` | 角色在某個 ChatNow 站台的機器人；權杖與密鑰以 Data Protection 加密。角色刪除時一起刪除 |
+| `Stage` | `Channel`（None／ChatNow）、`ChannelConversationId`、`ChannelCursor` | 綁定的 ChatNow 群組；`ChannelCursor` 是已處理到的 ChatNow 訊息編號（補齊用） |
+| `StageMessage` | `OutboundState`（None／Pending／Sent／Failed）、`OutboundError` | 要送到 ChatNow 的發言與結果；送出後 `ExternalId` 記 ChatNow 的訊息編號 |
+
+**RoleStage 給 ChatNow 的 API**（ChatNow 用自己的用戶端金鑰呼叫）
+
+| 方法 | 路徑 | 說明 |
+|---|---|---|
+| PUT | `/api/chatnow/connection` | `{ chatNowUrl }`：記下 ChatNow 的網址；回傳 ChatNow 要設給機器人的 `webhookUrl`（`/api/chatnow/webhook/{用戶端編號}`） |
+| GET | `/api/chatnow/role-bots` | 已登記的角色機器人（`roleId`、`botUserId`） |
+| PUT | `/api/chatnow/role-bots/{roleId}` | `{ botUserId, token, webhookSecret }`：登記或更新角色的機器人 |
+| GET | `/api/chatnow/conversations/{conversationId}` | 這個群組綁定的場次與在場角色 |
+| POST | `/api/chatnow/conversations/{conversationId}/roles` | `{ roleId, conversationName, host: { userId, name } }`：沒有場次就建立並綁定，再加入角色 |
+| DELETE | `/api/chatnow/conversations/{conversationId}/roles/{roleId}` | 角色離開這場 |
+| POST | `/api/chatnow/conversations/{conversationId}/host-link` | `{ userId, name }`：主持連結（主持人換成這個人） |
+| POST | `/api/chatnow/webhook/{clientId}` | 機器人的 Webhook（不帶金鑰，以簽章驗證） |
+
+**事件進來**：依 `botUserId` 找到機器人密鑰驗證簽章（時間戳記超過五分鐘拒絕）；收下就回 200，處理放背景。
+同一則訊息會從每個角色機器人各來一次，以 `ExternalId = "cn-msg-{訊息編號}"` 去重。
+發送者是這個站台的角色機器人就略過；是其他機器人（成員名單的 `isBot`）就記成不在場的真人，不會讓角色等他。
+`MessageUpdated` 的 `deleted` 同步收回，內容變更同步編輯；`ConversationUpdated` 重新取得成員；`ConversationRemoved` 讓那個角色離開這場。
+
+**發言回去**：角色的發言寫入時標成 Pending，背景依序以該角色的機器人送出（`clientMessageId = "rs-{場次}-{序號}"`，重送不會重複）；
+429 依 `Retry-After`、連不上或 5xx 稍後重試；403／404 代表角色已不在群組，標成 Failed。旁白以「【旁白】」開頭，由場上第一個角色的機器人送出。
+重新啟動時重送 Pending 的發言，並以 `GET /api/conversations/{id}/messages?after=ChannelCursor` 補齊錯過的訊息。
+
+**ChatNow 那邊**：系統設定填 RoleStage 網址與金鑰（金鑰加密存放，未設定時整個功能隱藏）；
+群組的擁有者與管理員可以「加入 AI 角色」：沒有機器人就由 ChatNow 建立（帳號 `rs-角色key`、顯示名稱＝角色名稱、Webhook 指向 RoleStage），
+把權杖與密鑰交給 RoleStage，再把機器人加入群組並綁定；也可以移出角色、打開 RoleStage 的主持頁。
+
 ## 5. 通用 API（給 ChatNow 以外的用戶端）
 
 用戶端以 RoleStage 發的金鑰（`Authorization: Bearer rsk_…`）呼叫。初步範圍：

@@ -58,7 +58,31 @@ public class ApiClient
     public bool IsDisabled { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? LastUsedAt { get; set; }
+    /// <summary>這個用戶端是 ChatNow 時，RoleStage 呼叫 ChatNow API 的網址（由 ChatNow 透過 PUT /api/chatnow/connection 告知）。</summary>
+    public string? ChatNowUrl { get; set; }
 }
+
+/// <summary>角色在某個 ChatNow 站台（用戶端）的機器人帳號。權杖與 Webhook 密鑰加密存放。</summary>
+public class ChatNowBot
+{
+    public int Id { get; set; }
+    public int ClientId { get; set; }
+    public int RoleId { get; set; }
+    /// <summary>ChatNow 那邊機器人的使用者編號。</summary>
+    public int BotUserId { get; set; }
+    /// <summary>機器人的 API 權杖（cnb_…），以 Data Protection 加密。</summary>
+    public string Token { get; set; } = "";
+    /// <summary>Webhook 密鑰（whsec_…），以 Data Protection 加密。</summary>
+    public string WebhookSecret { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+}
+
+/// <summary>場次接到哪個外部聊天平台（通道）。</summary>
+public enum StageChannel { None = 0, ChatNow = 1 }
+
+/// <summary>要送到外部平台的發言狀態。</summary>
+public enum OutboundState { None = 0, Pending = 1, Sent = 2, Failed = 3 }
 
 /// <summary>角色庫中的角色。</summary>
 public class Role
@@ -152,6 +176,12 @@ public class Stage
     public string? HostExternalId { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
+    /// <summary>綁定的外部平台。</summary>
+    public StageChannel Channel { get; set; }
+    /// <summary>外部平台的對話編號（ChatNow 的群組編號）。</summary>
+    public long? ChannelConversationId { get; set; }
+    /// <summary>已處理到的外部訊息編號（重新啟動後從這裡補齊）。</summary>
+    public long ChannelCursor { get; set; }
 
     public List<StageRole> Roles { get; set; } = [];
     public List<StageHuman> Humans { get; set; } = [];
@@ -273,6 +303,10 @@ public class StageMessage
     public bool Puppet { get; set; }
     /// <summary>用戶端那邊的訊息編號，用來去重與收回。</summary>
     public string? ExternalId { get; set; }
+    /// <summary>場次接到外部平台時，這則發言要不要、有沒有送出去。</summary>
+    public OutboundState OutboundState { get; set; }
+    /// <summary>送出失敗的原因（給主持人看）。</summary>
+    public string? OutboundError { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? RetractedAt { get; set; }
     /// <summary>收回前已經被問過的角色編號（逗號分隔）：他們記得原文。</summary>

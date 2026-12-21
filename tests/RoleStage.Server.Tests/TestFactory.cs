@@ -86,6 +86,9 @@ public sealed class TestFactory : WebApplicationFactory<Program>, IAsyncLifetime
         ConnectionString = b.ConnectionString;
     }
 
+    /// <summary>假的 ChatNow（ChatNow 接頭的測試用）。</summary>
+    public FakeChatNow ChatNow { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
@@ -98,6 +101,7 @@ public sealed class TestFactory : WebApplicationFactory<Program>, IAsyncLifetime
         {
             s.RemoveAll<IAiBackend>();
             s.AddSingleton<IAiBackend>(Ai);
+            s.AddHttpClient("chatnow").ConfigurePrimaryHttpMessageHandler(() => ChatNow.Handler());
         });
     }
 

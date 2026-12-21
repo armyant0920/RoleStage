@@ -10,6 +10,7 @@ public class RoleStageDb(DbContextOptions<RoleStageDb> options) : DbContext(opti
     public DbSet<ApiClient> ApiClients => Set<ApiClient>();
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<Tag> Tags => Set<Tag>();
+    public DbSet<ChatNowBot> ChatNowBots => Set<ChatNowBot>();
     public DbSet<RoleTag> RoleTags => Set<RoleTag>();
     public DbSet<Stage> Stages => Set<Stage>();
     public DbSet<RoleVersion> RoleVersions => Set<RoleVersion>();
@@ -61,6 +62,16 @@ public class RoleStageDb(DbContextOptions<RoleStageDb> options) : DbContext(opti
             e.Property(x => x.KeyHash).HasMaxLength(64);
             e.HasIndex(x => x.KeyHash).IsUnique();
             e.Property(x => x.KeyHint).HasMaxLength(16);
+            e.Property(x => x.ChatNowUrl).HasMaxLength(300);
+        });
+        b.Entity<ChatNowBot>(e =>
+        {
+            e.HasIndex(x => new { x.ClientId, x.RoleId }).IsUnique();
+            e.HasIndex(x => new { x.ClientId, x.BotUserId }).IsUnique();
+            e.Property(x => x.Token).HasMaxLength(1000);
+            e.Property(x => x.WebhookSecret).HasMaxLength(1000);
+            e.HasOne<ApiClient>().WithMany().HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Role>().WithMany().HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<Role>(e =>
         {
@@ -98,6 +109,7 @@ public class RoleStageDb(DbContextOptions<RoleStageDb> options) : DbContext(opti
             e.HasMany(x => x.Documents).WithOne().HasForeignKey(x => x.StageId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<ApiClient>().WithMany().HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne<AiProvider>().WithMany().HasForeignKey(x => x.AiProviderId).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(x => new { x.Channel, x.ChannelConversationId });
         });
         b.Entity<StageRole>(e =>
         {
@@ -125,6 +137,8 @@ public class RoleStageDb(DbContextOptions<RoleStageDb> options) : DbContext(opti
             e.HasIndex(x => new { x.StageId, x.ExternalId });
             e.Property(x => x.RetractSeenBy).HasMaxLength(500);
             e.Property(x => x.ImageIds).HasMaxLength(200);
+            e.Property(x => x.OutboundError).HasMaxLength(300);
+            e.HasIndex(x => x.OutboundState);
             e.HasOne<Stage>().WithMany().HasForeignKey(x => x.StageId).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<RoleVersion>(e =>
