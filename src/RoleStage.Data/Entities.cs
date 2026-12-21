@@ -120,6 +120,12 @@ public class Role
     /// 時段外角色顯示離線、不回話。格式見 RoleStage.Server 的 ReplyHours。
     /// </summary>
     public string ReplyHours { get; set; } = "";
+
+    /// <summary>
+    /// 自動累積記憶（只用在接到聊天群組的場次）：對話安靜下來後，角色自己把新的對話寫進記憶，
+    /// 用的是散會寫記憶的同一套提示。寫入前自動存一版。
+    /// </summary>
+    public bool AutoMemory { get; set; }
 }
 
 /// <summary>
@@ -214,6 +220,8 @@ public class StageRole
     public DateTime JoinedAt { get; set; }
     /// <summary>觀察員「只影響下一次發言」的耳語，以換行分隔；角色發言後清掉。</summary>
     public string Whispers { get; set; } = "";
+    /// <summary>這個角色在這場的記憶寫到哪一則（訊息的 Seq）；自動累積記憶只寫之後的對話。</summary>
+    public int MemorySeq { get; set; }
 }
 
 public enum InviteKind

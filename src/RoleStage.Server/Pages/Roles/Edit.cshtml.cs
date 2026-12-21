@@ -63,6 +63,7 @@ public class EditModel(RoleStageDb db, RoleLibrary lib, TagService tags, TimePro
         r.Style = Role.Style ?? "";
         r.Aliases = string.Join("\n", (AliasText ?? "").Split(Separators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
         r.ReplyHours = (Role.ReplyHours ?? "").Trim();
+        r.AutoMemory = Role.AutoMemory;
         var ct = HttpContext.RequestAborted;
         try
         {

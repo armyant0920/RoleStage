@@ -38,6 +38,8 @@
     <div class="small muted">這些都只有這個角色自己看得到（以及管理員與主持人）。用戶端（例如 ChatNow）只拿得到名字與顏色。</div>
     <label for="reply-hours">回覆時段 <span class="small muted">只用在接到聊天群組（ChatNow）的對話；空白表示隨時都會回。時段外顯示離線、不回話，時段開始時會接著回還沒回的話</span></label>
     <textarea id="reply-hours" name="Role.ReplyHours" rows="2" maxlength="300" placeholder="一行一段，例如：&#10;一至五 09:00-12:00 13:30-18:00&#10;六日 10:00-22:00">@Model.Role.ReplyHours</textarea>
+    <label class="chk"><input type="checkbox" name="Role.AutoMemory" value="true" checked="@Model.Role.AutoMemory" /><span style="white-space:nowrap">自動累積記憶</span>
+        <span class="small muted">只用在接到聊天群組（ChatNow）的對話：對話安靜 30 分鐘、而且有足夠的新對話時，他自己把這段對話寫進記憶（和散會寫記憶相同；寫入前自動存一版，可以在下方版本紀錄還原）。每次多一次 AI 呼叫。記憶是他在所有對話共用的</span></label>
     <div class="actions">
         <button class="primary">儲存</button>
         <a class="btn" href="/roles">返回</a>

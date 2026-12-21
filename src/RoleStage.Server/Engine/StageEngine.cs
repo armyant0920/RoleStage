@@ -18,6 +18,12 @@ public sealed class EngineOptions
     public string TimeZone { get; set; } = "";
     /// <summary>每隔幾秒回報角色帳號的在線狀態、檢查回覆時段；0 表示不自動檢查（測試用）。</summary>
     public int PresenceSeconds { get; set; } = 60;
+    /// <summary>每隔幾秒檢查要不要自動累積記憶；0 表示不自動檢查（測試用）。</summary>
+    public int AutoMemorySeconds { get; set; } = 300;
+    /// <summary>對話安靜多久（分鐘）之後才自動累積記憶。</summary>
+    public int AutoMemoryQuietMinutes { get; set; } = 30;
+    /// <summary>上次寫記憶之後至少有幾則新對話才寫。</summary>
+    public int AutoMemoryMinMessages { get; set; } = 6;
 }
 
 /// <summary>每場的執行期狀態（成品的 RS(r)）。伺服器重啟後歸零。</summary>

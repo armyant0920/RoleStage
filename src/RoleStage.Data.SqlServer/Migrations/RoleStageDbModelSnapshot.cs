@@ -295,6 +295,9 @@ namespace RoleStage.Data.SqlServer.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
+                    b.Property<bool>("AutoMemory")
+                        .HasColumnType("bit");
+
                     b.Property<string>("Color")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -861,6 +864,9 @@ namespace RoleStage.Data.SqlServer.Migrations
 
                     b.Property<DateTime>("JoinedAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<int>("MemorySeq")
+                        .HasColumnType("int");
 
                     b.Property<bool>("Muted")
                         .HasColumnType("bit");

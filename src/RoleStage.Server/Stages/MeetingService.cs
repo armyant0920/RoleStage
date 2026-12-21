@@ -105,26 +105,58 @@ public sealed class MeetingService(IServiceScopeFactory scopes, AiService ai, Ti
     {
         var s = await SnapAsync(stageId, ct);
         var todo = new List<int>();
-        using (var scope = scopes.CreateScope())
+        var upTo = s.Messages.Count > 0 ? s.Messages.Max(m => m.Seq) : 0;
+        foreach (var it in items)
         {
-            var db = scope.ServiceProvider.GetRequiredService<RoleStageDb>();
-            var lib = scope.ServiceProvider.GetRequiredService<RoleLibrary>();
-            foreach (var it in items)
-            {
-                var text = (it.Text ?? "").Trim();
-                if (text.Length == 0 || s.Role(it.RoleId) == null || todo.Contains(it.RoleId)) continue;
-                var role = await db.Roles.FirstOrDefaultAsync(r => r.Id == it.RoleId, ct);
-                if (role == null) continue;
-                await lib.SnapshotAsync(role, "散會寫入記憶前（" + s.Name + "）", ct);
-                var d = time.GetLocalNow();
-                role.Memory = (role.Memory.Length > 0 ? role.Memory + "\n" : "") + "【" + d.Year + "/" + d.Month + "/" + d.Day + " " + s.Name + "】" + TextUtil.Clip(text, 400);
-                role.UpdatedAt = Now;
-                todo.Add(role.Id);
-            }
-            await db.SaveChangesAsync(ct);
+            var text = (it.Text ?? "").Trim();
+            if (text.Length == 0 || s.Role(it.RoleId) == null || todo.Contains(it.RoleId)) continue;
+            if (await AppendMemoryAsync(s, it.RoleId, text, "散會寫入記憶前（" + s.Name + "）", upTo, ct)) todo.Add(it.RoleId);
         }
         var condensed = await PoolAsync(todo.Select(id => (Func<Task<bool>>)(() => CondenseAsync(s, id, ct))).ToList(), Parallel);
         return new MemorySaveResult(todo.Count, condensed.Count(x => x));
+    }
+
+    /// <summary>
+    /// 「【日期 場次名稱】內文」接在角色原本的記憶後面（寫入前存一版），並記下這場的記憶寫到哪一則，
+    /// 之後自動累積記憶就從那裡接著寫。
+    /// </summary>
+    private async Task<bool> AppendMemoryAsync(StageSnapshot s, int roleId, string text, string reason, int upToSeq, CancellationToken ct)
+    {
+        using var scope = scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<RoleStageDb>();
+        var role = await db.Roles.FirstOrDefaultAsync(r => r.Id == roleId, ct);
+        if (role == null) return false;
+        await scope.ServiceProvider.GetRequiredService<RoleLibrary>().SnapshotAsync(role, reason, ct);
+        var d = time.GetLocalNow();
+        role.Memory = (role.Memory.Length > 0 ? role.Memory + "\n" : "") + "【" + d.Year + "/" + d.Month + "/" + d.Day + " " + s.Name + "】" + TextUtil.Clip(text, 400);
+        role.UpdatedAt = Now;
+        await db.SaveChangesAsync(ct);
+        await db.StageRoles.Where(x => x.StageId == s.Id && x.RoleId == roleId && x.MemorySeq < upToSeq)
+            .ExecuteUpdateAsync(x => x.SetProperty(y => y.MemorySeq, upToSeq), ct);
+        return true;
+    }
+
+    // ---------------- 自動累積記憶 ----------------
+
+    /// <summary>
+    /// 角色把這場上次寫記憶之後的對話寫進記憶（散會記憶的同一套提示，只帶之後的訊息與內心想法）。
+    /// 傳回 null 表示成功或沒有新對話；否則是失敗的原因。
+    /// </summary>
+    public async Task<string?> AutoMemoryAsync(int stageId, int roleId, int fromSeq, CancellationToken ct)
+    {
+        var s = await SnapAsync(stageId, ct);
+        var p = s.Role(roleId);
+        if (p == null) return null;
+        var since = s.Messages.FirstOrDefault(m => m.Seq > fromSeq)?.At;
+        if (since == null) return null;
+        var upTo = s.Messages.Max(m => m.Seq);
+        // 只帶上次寫記憶之後的對話；更早的已經在記憶裡
+        s.Messages.RemoveAll(m => m.Seq <= fromSeq);
+        s.Thoughts.RemoveAll(t => t.At < since);
+        var (text, err, _, _) = await AskAsync(s, p.Id, PromptPurpose.Memory, PromptBuilder.MemoryPrompt(s, p), "quick", ct);
+        if (string.IsNullOrEmpty(text)) return err ?? "回覆是空的";
+        if (await AppendMemoryAsync(s, roleId, text, "自動累積記憶前（" + s.Name + "）", upTo, ct)) await CondenseAsync(s, roleId, ct);
+        return null;
     }
 
     private async Task<bool> CondenseAsync(StageSnapshot s, int roleId, CancellationToken ct)
