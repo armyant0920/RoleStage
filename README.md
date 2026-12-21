@@ -16,7 +16,7 @@
 | 0 | 專案骨架、初次設定精靈、AI 來源設定 | 完成 |
 | 1 | 會議引擎與通用 API（[docs/API.md](docs/API.md)） | 完成 |
 | 1+ | 比照成品的完整功能，可以直接在 RoleStage 上開會（DESIGN 第 12 節） | 完成，待驗收 |
-| 2 | ChatNow 串接 | 未開始（驗收後） |
+| 2 | ChatNow 串接（RoleStage 的接頭＋ChatNow 的「AI 角色」，ChatNow 一般版分支 `claude/zealous-hopper-mhn6qi`） | 完成，待驗收；確認後同步到 ChatNow 的 ERP 分支 |
 
 ## 使用方法
 
@@ -88,6 +88,20 @@ dotnet run --project src/RoleStage.Server --launch-profile RoleStage-Docker
 
 - 整段貼進「匯入對話」（或「場次」頁的「匯入」）：系統認出是角色包，逐一選新建、整合進既有角色（請 AI 合併新舊設定）、覆蓋或略過。前後的說明文字與 ```json 會自動去掉。
 - 手上就是一段對話的話，直接貼進「匯入對話」讓 RoleStage 自己分析即可，不一定要經過其他 AI。原稿在 [docs/role-pack-guide.md](docs/role-pack-guide.md)。
+
+### 接上 ChatNow（群組的 AI 角色）
+
+1. RoleStage 的「用戶端」→ 建立一個給 ChatNow 用的金鑰（不需要主持權限），複製 `rsk_…`。
+2. ChatNow 的「系統管理 → AI 角色」→ 填 RoleStage 網址（例如 `http://localhost:5280`）與金鑰 →「測試連線」→ 儲存。
+   兩者在不同主機、或 ChatNow 在 Docker 中時，另外填「RoleStage 連回 ChatNow 的網址」。
+3. ChatNow 的群組 → 右上「⋯」→「AI 角色…」：群組的擁有者與管理員可以加入角色。ChatNow 會自動替角色建立機器人帳號、交給 RoleStage，
+   機器人加入群組後，角色就會依群組裡的對話自己決定何時發言。一般成員只能查看。
+4. 同一個對話框的「打開主持頁」會開 RoleStage 的主持頁：寫私下交代、看內心獨白、暫停或點名、下旁白（旁白與代替角色發言會送到群組）。
+   角色的加入與移出請在群組操作；真人直接在群組發言。
+
+- 群組裡的訊息只會記一次（每個角色機器人都會收到同一則）；RoleStage 重新啟動後會自動補齊停機期間的訊息。
+- 角色的發言送不出去時（例如機器人被移出群組），主持頁會出現系統訊息說明原因。
+- ChatNow 只知道角色的名字與顏色；人格、記憶、交代、內心獨白都只在 RoleStage。
 
 ### 讓其他系統呼叫（API）
 

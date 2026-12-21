@@ -9,12 +9,13 @@
 程式已合併進 `main`（2026-12-20），**等擁有者驗收**。
 之後加了「匯入引導」（請其他 AI 寫場景檔）、「角色包引導」（請其他 AI 寫角色包），以及匯入時相符的角色先逐一決定，也已合併進 `main`（2026-12-20）。
 角色刪除與角色標籤（含遷移 `RoleTags`）、場景設定看角色設定與暫存沒送出的內容，也已合併進 `main`（2026-12-20）。
+**階段 2（ChatNow 串接）已做完、待驗收**（2026-12-21）：RoleStage 這邊在工作分支，ChatNow 那邊在 ChatNow repo 的 `claude/zealous-hopper-mhn6qi`（從一般版 `claude/trusting-cerf-u25ct3` 開出）。擁有者確認一般版正常後，再同步到 ChatNow 的 `ERP` 分支（照 ChatNow 的 docs/ERP.md；ChatNow 這次沒有新增資料表與套件）。
 
 ## 2. 擁有者的要求
 
 - 第一輪：先把 RoleStage 的 API 與管理介面做完、自己測試通過後通知驗收，附使用方法。（完成）
 - 第二輪（2026-12-20）：「乾脆比照原版成品內容全部完成，變成可以直接在上面多角色開會，只是提供 API 服務就好」。（完成，待驗收）
-- **驗收通過之前不要動 ChatNow。** ChatNow 的串接（DESIGN 第 4 節、階段 2）等驗收後再做。
+- ~~驗收通過之前不要動 ChatNow。~~ 擁有者在 2026-12-21 確認開始 ChatNow 串接（階段 2），先在 ChatNow 一般版跑通，再同步到 ERP 分支。
 - 不要改動 `claudeartifactrepo`（成品版）的任何程式，也不要發布或修改 claude.ai 上的成品。只讀它（對照資料用它的分支 `multi-role/examinee-mode` 的 `apps/multi-role-chat/index.html` 產生）。
 - 一律用繁體中文回覆。
 
@@ -91,7 +92,7 @@ tests/parity/make-fixtures.js      用成品自己的函式產生提示對照資
 - **邀請連結**：參與者與觀察員、耳語、撤銷。
 - **正在輸入時角色先等**、限時倒數。
 
-## 6. 測試（156 個，全綠）
+## 6. 測試（164 個，全綠）
 
 | 檔案 | 驗證什麼 |
 |---|---|
@@ -101,6 +102,7 @@ tests/parity/make-fixtures.js      用成品自己的函式產生提示對照資
 | `MeetingTests` | 記憶草稿只有自己的內容、寫入格式與版本、整理記憶、版本上限與還原、觀察報告的隔離與保存 |
 | `ExportTests`、`SetupPageTests`、`ConversationTests` | 匯出、備份往返、匯入成品格式、另存、場次清單；場景設定頁；從對話紀錄建立 |
 | `ImageTests`、`InviteTests` | 附圖的可見範圍與洩漏、不接受圖片的來源、備份；參與者與觀察員看得到什麼、耳語、撤銷 |
+| `ChatNowTests` | ChatNow 接頭（假的 ChatNow）：綁定群組、Webhook 簽章與去重、角色用機器人回到群組、收回與成員同步、重試與失敗通知、補齊、主持頁的限制與旁白 |
 | `RoleManageTests` | 標籤規則、刪除角色（私密內容一起刪、其他角色與場次照常）、批次、匯出入帶標籤、標籤不進提示也不給用戶端 |
 | `ScenarioImportTests`、`RolePackImportTests` | 引導裡的範例（加上 AI 的說明文字）能匯入；相符的角色先逐一決定（沿用、覆蓋、另外新建），場次指向選的角色；引導頁只附角色名稱 |
 | `WebTests`、`SetupTests`、`BackendTests` | 管理頁、主持連結、精靈；三種 AI 來源（含 effort、附圖的送法） |
@@ -123,7 +125,7 @@ tests/parity/make-fixtures.js      用成品自己的函式產生提示對照資
 
 ## 8. 刻意還沒做（不要當成漏掉）
 
-- ChatNow 轉接層：階段 2，等擁有者驗收後才開始。
+- ChatNow 轉接層：階段 2 已完成（DESIGN 4.5），待擁有者驗收；之後同步 ChatNow 的 ERP 分支。
 - 成品裡因為 claude.ai 平台才需要的部分：連線診斷、主持心跳、平台身分確認、受試大廳與指派、受試複本、舊紀錄搬到私人空間（見 `decisions.md`「受試模式改成邀請連結」）。
 - 側欄「選擇顯示誰的內心獨白」（成品 beta.8）：主持頁只有全部顯示或全部隱藏。
 - 送出紀錄的保留期限設定：目前紀錄永久保留，刪除場次時一起刪。

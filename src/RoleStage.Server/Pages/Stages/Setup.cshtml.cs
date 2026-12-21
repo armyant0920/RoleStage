@@ -62,7 +62,7 @@ public class SetupModel(RoleStageDb db, StageService stages) : PageModel
                 MaxTurns = s.MaxTurns, QuietSec = s.QuietSeconds, ThinkLite = s.ThinkLite, ThoughtsOn = s.ThoughtsOn, LimitMin = s.LimitMinutes,
                 Goal = s.Goal, GoalAuto = s.GoalAuto, ProviderId = s.AiProviderId,
             };
-            stage = new { s.Id, s.Name, client = s.ClientId != null, humans = s.Humans.Count };
+            stage = new { s.Id, s.Name, client = s.ClientId != null, humans = s.Humans.Count, channel = s.Channel.ToString() };
         }
         draft ??= new StageSetup { Name = "新的討論", RoleIds = roles.Select(r => r.Id).ToList() };
         BootJson = JsonSerializer.Serialize(new

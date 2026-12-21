@@ -88,6 +88,8 @@
       '<input type="text" id="rm-hn" maxlength="64" value="' + esc(d.hostName) + '" placeholder="例如：應徵者、新同事" /></div>' +
       '<div><label for="rm-ha">你的身分 <span class="small muted">所有參與者都看得到</span></label><input type="text" id="rm-ha" maxlength="300" value="' + esc(d.hostAs) + '" placeholder="例如：剛到職的新同事、來應徵的候選人" /></div></div>' +
       (boot.stage && boot.stage.humans > 1 ? '<p class="small muted" style="margin:4px 0 0">這場還有其他真人，在主持頁的「真人」區修改。</p>' : '') + '</div>');
+    const linked = boot.stage && boot.stage.channel && boot.stage.channel !== 'None';
+    if (linked) h.push('<p class="small muted" style="margin:10px 0 0">這一場接在 ChatNow 群組：角色的加入與移出請在群組選單的「AI 角色」操作，這裡的變更不會套用。</p>');
     h.push('<label>誰參與' + (boot.mode === 'edit' ? ' <span class="small muted">加入或移出的角色會記在系統訊息；移出的人之前說過的話會留著</span>' : '') + '</label>' +
       picker('part', boot.roles, id => d.roleIds.includes(id), '角色庫是空的，先到「角色庫」新增或匯入角色。'));
 

@@ -136,3 +136,12 @@
 - **事情**：角色標籤的程式用了 `Split([',', '，', '、', '\n'], …)`，開發環境用 .NET 10 SDK 建置沒問題，擁有者的 Visual Studio（.NET 8 SDK）判定 `Split(char[])` 與 `Split(string)` 模稜兩可（CS0121），整個方案無法建置。
 - **決定**：改用 `char[]` 欄位；之後推送前一律用 .NET 8 SDK 建置並跑測試（作法寫在 CLAUDE.md）。也試過最新的 C# 編譯器（5.13）不會出錯，問題只出在 .NET 8 SDK 的編譯器。
 
+## 2026-12-21 ChatNow 串接的做法
+
+- **通道介面**：RoleStage 的引擎只認得「有人說了一句話」與「某個角色要說一句話」。ChatNow 是 `IStageChannel` 的第一個實作；之後接 Telegram 等平台只加新的實作，引擎與隔離不動（擁有者問過能不能通用）。
+- **角色與機器人的對應存在 RoleStage**（`ChatNowBot`，權杖與密鑰加密），ChatNow 不新增資料表：ChatNow 以帳號 `rs-角色key` 認得自己建的角色機器人，RoleStage 遺失登記時沿用同名帳號並重新產生權杖。這樣 ChatNow 不用遷移，同步到 ERP 分支也比較單純。
+- **RoleStage 的設定不放進 ChatNow 的 `SiteSettings`**：另外用 `RoleStage.*` 鍵與獨立的 `/api/rolestage/status`，因為 ERP 分支的 `SiteSettings` 和 `/api/config` 已經和一般版不同（拿掉了 Google 登入），放在一起合併時容易衝突。
+- **去重以 ChatNow 的訊息編號為準**：同一則訊息會從每個角色機器人各來一次（事件 id 不同），只有訊息編號相同。Webhook 與補齊同時處理同一則時，以每場一把鎖確保只記一次。
+- **接在 ChatNow 的場次，主持頁不能加入／移出角色或以真人發言**（回 409 `channel_managed`），場景設定也不會改角色：角色要跟著機器人進出群組，真人的話要真的出現在群組裡，否則兩邊會對不起來。旁白與代替角色發言會送到群組（旁白由第一個角色的機器人以「【旁白】」送出）。
+- **驗證**：RoleStage 的假 ChatNow 測試 8 項、ChatNow 的假 RoleStage 測試 4 項與 e2e；再把實際的 ChatNow 與 RoleStage 一起跑（AI 用假的）：群組裡真人說話 → 角色以機器人在群組回覆；兩個機器人收到同一則只記一次；RoleStage 停機期間的訊息在重新啟動後 5 秒內補齊並回覆，ChatNow 之後的重送也沒有重複。
+

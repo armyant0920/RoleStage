@@ -102,9 +102,11 @@
 
   function renderAs() {
     const sel = $('#h-as'), cur = sel.value;
-    const humans = V.spectate ? [] : V.stage.humans.filter(h => h.present);
+    // 接在 ChatNow 的場次：真人直接在群組發言；這裡只能下旁白或代替角色發言（會送到群組）
+    const linked = V.channel && V.channel !== 'None';
+    const humans = V.spectate || linked ? [] : V.stage.humans.filter(h => h.present);
     const opts = humans.map(h => ['h:' + h.externalId, '以「' + h.name + '」發言']);
-    if (!humans.length && !V.spectate) opts.push(['h:host', '以「主持人」發言']);
+    if (!humans.length && !V.spectate && !linked) opts.push(['h:host', '以「主持人」發言']);
     opts.push(['narr', '旁白']);
     for (const r of V.roles) opts.push(['p:' + r.id, '代替 ' + r.name + ' 發言']);
     const html = opts.map(o => '<option value="' + esc(o[0]) + '">' + esc(o[1]) + '</option>').join('');
@@ -120,18 +122,20 @@
     sideKey = key;
     const s = V.stage;
     const notIn = boot.library.filter(r => !V.roles.some(x => x.id === r.id));
+    const linked = V.channel && V.channel !== 'None';
     const h = [];
     h.push('<details open class="card"><summary>角色（' + V.roles.length + '）</summary>');
     for (const r of V.roles) {
       h.push('<div class="rolecard" data-role="' + r.id + '"><div class="head"><span class="dot" style="background:' + esc(r.color) + '"></span><b>' + esc(r.name) + '</b>' +
         '<label class="chk small" style="margin:0 0 0 auto"><input type="checkbox" data-mute="' + r.id + '"' + (r.muted ? ' checked' : '') + ' />靜音</label>' +
-        '<button class="sm" data-nudge="' + r.id + '">點名</button><button class="sm danger" data-remove="' + r.id + '">移出</button></div>' +
+        '<button class="sm" data-nudge="' + r.id + '">點名</button>' + (linked ? '' : '<button class="sm danger" data-remove="' + r.id + '">移出</button>') + '</div>' +
         '<label class="small" style="font-weight:normal;margin:6px 0 2px">私下交代（只有這個角色看得到）</label>' +
         '<textarea data-brief="' + r.id + '" rows="3">' + esc(r.brief) + '</textarea>' +
         '<div class="actions" style="margin-top:4px"><button class="sm" data-savebrief="' + r.id + '">儲存交代</button></div>' +
         '<div class="sc" data-sc="' + r.id + '"></div></div>');
     }
-    if (notIn.length) h.push('<div class="actions"><select id="h-addrole" style="width:auto">' + notIn.map(r => '<option value="' + r.id + '">' + esc(r.name) + '</option>').join('') + '</select><button class="sm" id="h-addrole-btn">加入角色</button></div>');
+    if (linked) h.push('<p class="small muted" style="margin:6px 0 0">這一場接在 ChatNow 群組：角色的加入與移出請在群組選單的「AI 角色」操作；真人直接在群組裡發言。這裡的旁白與代替角色發言會送到群組。</p>');
+    else if (notIn.length) h.push('<div class="actions"><select id="h-addrole" style="width:auto">' + notIn.map(r => '<option value="' + r.id + '">' + esc(r.name) + '</option>').join('') + '</select><button class="sm" id="h-addrole-btn">加入角色</button></div>');
     h.push('</details>');
 
     h.push('<details open class="card"><summary>場景</summary>' +

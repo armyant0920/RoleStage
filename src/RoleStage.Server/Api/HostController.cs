@@ -77,7 +77,7 @@ public sealed class HostController(RoleStageDb db, StageService stages, StageEng
             msgs.Select(m => new HostMessageDto(m.Seq, m.Id, m.Kind, StageMapper.Speaker(m, humans), m.Text, m.HostOnly, m.Puppet, m.RetractedAt != null, m.CreatedAt, m.RoundId, ImageIdList.Parse(m.ImageIds))).ToList(),
             thoughts.Select(t => new ThoughtDto(t.Id, t.RoleId, t.Text, t.AfterMessageId, t.CreatedAt)).ToList(),
             selfs.Select(x => new SelfCheckDto(x.RoleId, x.Progress, x.View, x.Need, x.CreatedAt)).ToList(),
-            engine.State(s.Id).LastError, s.Spectate, s.ThinkLite);
+            engine.State(s.Id).LastError, s.Spectate, s.ThinkLite, s.Channel.ToString());
     }
 
     /// <summary>某一輪每個角色的送出紀錄（編號、結果、洩漏檢查）。</summary>
@@ -125,9 +125,17 @@ public sealed class HostController(RoleStageDb db, StageService stages, StageEng
     }
 
     /// <summary>加入角色。</summary>
+    /// <summary>接在外部平台（ChatNow）的場次：角色的加入與移出在平台上做，主持頁不能直接改，以免機器人和角色對不起來。</summary>
+    private void RequireNoChannel(string what)
+    {
+        if (_s.Channel != StageChannel.None)
+            throw new StageException(409, "channel_managed", "這一場接在 ChatNow 群組：" + what);
+    }
+
     [HttpPost("roles")]
     public async Task<IActionResult> AddRole(int id, AddRoleRequest req, CancellationToken ct)
     {
+        RequireNoChannel("請在群組的「AI 角色」加入角色");
         await stages.AddRoleAsync(_s, req.RoleId, announce: true, ct);
         return NoContent();
     }
@@ -136,6 +144,7 @@ public sealed class HostController(RoleStageDb db, StageService stages, StageEng
     [HttpDelete("roles/{roleId:int}")]
     public async Task<IActionResult> RemoveRole(int id, int roleId, CancellationToken ct)
     {
+        RequireNoChannel("請在群組的「AI 角色」移出角色");
         await stages.RemoveRoleAsync(_s, roleId, ct);
         return NoContent();
     }
@@ -196,6 +205,7 @@ public sealed class HostController(RoleStageDb db, StageService stages, StageEng
     [HttpPost("as-human")]
     public async Task<IActionResult> AsHuman(int id, PostMessageRequest req, CancellationToken ct)
     {
+        RequireNoChannel("真人請直接在群組裡發言（這裡只能下旁白或代替角色發言，會送到群組）");
         await stages.PostHumanAsync(_s, new HumanInput(req.Human.ExternalId, req.Human.Name ?? "", req.Human.Identity), req.Text, req.ExternalId, ct, req.ImageIds);
         return NoContent();
     }

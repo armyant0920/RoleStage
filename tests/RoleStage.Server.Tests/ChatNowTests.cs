@@ -219,4 +219,31 @@ public class ChatNowTests(TestFactory f) : IClassFixture<TestFactory>
         Assert.Equal("cn-u-7", await f.DbAsync(db => db.Stages.Where(y => y.Id == x.StageId).Select(y => y.HostExternalId).SingleAsync()));
         Assert.Equal(HttpStatusCode.NotFound, (await x.C.PostAsJsonAsync("/api/chatnow/conversations/987654/host-link", new { userId = 7 })).StatusCode);
     }
+
+    [Fact]
+    public async Task 主持頁不能直接加入移出角色或以真人發言_旁白由第一個角色的機器人送到群組()
+    {
+        var x = await SetupAsync();
+        f.Ai.Respond = _ => FakeAi.Silent();
+        var web = f.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await Html.LoginAsync(web);
+        web.DefaultRequestHeaders.Add("X-RoleStage", "1");
+        var other = await f.AddRoleAsync("場外" + Guid.NewGuid().ToString("N")[..4]);
+        foreach (var r in new[]
+        {
+            await web.PostAsJsonAsync($"/api/stages/{x.StageId}/host/roles", new { roleId = other.Id }),
+            await web.DeleteAsync($"/api/stages/{x.StageId}/host/roles/{x.A.Id}"),
+            await web.PostAsJsonAsync($"/api/stages/{x.StageId}/host/as-human", new { human = new { externalId = "cn-u-1", name = "小林" }, text = "主持頁冒充真人" }),
+        })
+        {
+            Assert.Equal(HttpStatusCode.Conflict, r.StatusCode);
+            Assert.Equal("channel_managed", JsonNode.Parse(await r.Content.ReadAsStringAsync())!["code"]!.GetValue<string>());
+        }
+        Assert.Equal("ChatNow", (await web.GetJson($"/api/stages/{x.StageId}/host"))["channel"]!.GetValue<string>());
+
+        (await web.PostAsJsonAsync($"/api/stages/{x.StageId}/host/narrate", new { text = "會議室的投影機突然壞了" })).EnsureSuccessStatusCode();
+        await TestFactory.Until(() => Task.FromResult(f.ChatNow.Messages.Any(m => m.ConversationId == x.Conv && m.Content == "【旁白】會議室的投影機突然壞了")), what: "旁白送到群組");
+        Assert.Equal(x.BotA, f.ChatNow.Messages.Single(m => m.ConversationId == x.Conv && m.Content.StartsWith("【旁白】", StringComparison.Ordinal)).BotUserId);
+    }
 }
+

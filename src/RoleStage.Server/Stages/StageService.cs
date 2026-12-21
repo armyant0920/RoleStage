@@ -104,6 +104,8 @@ public sealed class StageService(RoleStageDb db, StageStore store, StageEngine e
     {
         var name = TextUtil.Clip((d.Name ?? "").Trim(), 100);
         if (name.Length == 0) throw new StageException(400, "name_required", "請輸入名稱");
+        // 接在外部平台的場次：角色的加入與移出在平台上做（機器人要跟著進出群組），這裡維持原本的角色
+        if (s != null && s.Channel != StageChannel.None) d.RoleIds = s.Roles.OrderBy(r => r.Position).Select(r => r.RoleId).ToList();
         var want = d.RoleIds.Distinct().ToList();
         var known = await db.Roles.Where(r => want.Contains(r.Id)).Select(r => r.Id).ToListAsync(ct);
         want = want.Where(known.Contains).ToList();
