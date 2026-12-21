@@ -9,6 +9,9 @@ namespace RoleStage.Server.Pages.Roles;
 
 public class EditModel(RoleStageDb db, RoleLibrary lib, TagService tags) : PageModel
 {
+    /// <summary>別名與新標籤的分隔字元。用 char[] 而不是集合運算式：.NET 8 SDK 的編譯器會把 [',', …] 當成 Split(string) 與 Split(char[]) 都可以，判定模稜兩可。</summary>
+    private static readonly char[] Separators = [',', '，', '、', '\n'];
+
     [BindProperty] public Role Role { get; set; } = new();
     [BindProperty] public string? AliasText { get; set; }
     /// <summary>勾選的標籤。</summary>
@@ -57,13 +60,13 @@ public class EditModel(RoleStageDb db, RoleLibrary lib, TagService tags) : PageM
         r.Skills = Role.Skills ?? "";
         r.Memory = Role.Memory ?? "";
         r.Style = Role.Style ?? "";
-        r.Aliases = string.Join("\n", (AliasText ?? "").Split([',', '，', '、', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        r.Aliases = string.Join("\n", (AliasText ?? "").Split(Separators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
         var ct = HttpContext.RequestAborted;
         try
         {
             // 先處理新標籤（名稱重複或超過上限時，角色也不儲存，讓使用者改正）
             var skipped = new List<string>();
-            var extra = await tags.EnsureByNamesAsync((NewTags ?? "").Split([',', '，', '、', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), skipped, ct);
+            var extra = await tags.EnsureByNamesAsync((NewTags ?? "").Split(Separators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), skipped, ct);
             if (skipped.Count > 0) throw new StageException(400, "tag_invalid", string.Join("；", skipped));
             await lib.SaveAsync(r, ct);
             await tags.SetRoleTagsAsync(r.Id, TagIds.Concat(extra), ct);

@@ -15,6 +15,8 @@
 
 - .NET 8（`net8.0`、8.0.x 套件、C# 12），ASP.NET Core、EF Core 8、SQL Server（預設 LocalDB）。和 ChatNow 一致。
 - 擁有者用 Windows + Visual Studio，打開 `RoleStage.sln` 按 F5 就要能跑，不需要額外步驟。
+- 擁有者的 Visual Studio 用 **.NET 8 SDK** 建置。`global.json` 允許換成較新的 SDK，開發環境有 .NET 10 SDK 時會用 10，抓不到只有 .NET 8 編譯器才有的錯誤（例如 `Split([',', …])` 在 .NET 8 會判定模稜兩可）。
+  推送前在副本把 `global.json` 改成 `{ "sdk": { "version": "8.0.x", "rollForward": "disable" } }`（x 換成機器上的 8.0 SDK 版本），建置整個方案並跑一次測試。
 - 管理頁用 Razor Pages，不引入 npm／Node 工具鏈。
 - 套件越少越好：擁有者公司的電腦連不到 nuget.org，只能用公司鏡像。新增套件前先想有沒有內建的作法。
 - 不要加 repo 層級的 `nuget.config` 去清除或鎖定套件來源（ChatNow 試過，會讓只能連公司鏡像的機器無法還原）。
