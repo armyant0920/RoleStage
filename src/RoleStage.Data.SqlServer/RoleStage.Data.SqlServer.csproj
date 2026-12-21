@@ -1,6 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
+  </ItemGroup>
+  <!--
+    EF Core 的設計工具只有「新增遷移」時需要（dotnet ef），平常建置與執行都用不到。
+    它會帶進 Roslyn、Humanizer 等一串套件，公司內部套件來源不一定有，所以預設不引用；
+    新增遷移時設定環境變數 RoleStageEfTools=true 再執行 dotnet ef（見 CLAUDE.md）。
+  -->
+  <ItemGroup Condition="'$(RoleStageEfTools)' == 'true'">
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>

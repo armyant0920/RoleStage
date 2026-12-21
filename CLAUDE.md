@@ -18,6 +18,8 @@
 - 管理頁用 Razor Pages，不引入 npm／Node 工具鏈。
 - 套件越少越好：擁有者公司的電腦連不到 nuget.org，只能用公司鏡像。新增套件前先想有沒有內建的作法。
 - 不要加 repo 層級的 `nuget.config` 去清除或鎖定套件來源（ChatNow 試過，會讓只能連公司鏡像的機器無法還原）。
+- 套件版本只能用公司內部來源（Weberp）有的版本：EF Core 與 Mvc.Testing 8.0.11、Swashbuckle 6.8.0、Test.Sdk 18.11.0、xunit 2.9.2、xunit.runner.visualstudio 4.0.1（和 ChatNow 的 `ERP` 分支相同）。完整清單在 `docs/packages.md`，升級前先確認內部來源有。
+- `Microsoft.EntityFrameworkCore.Design` 平常不引用（會帶進內部來源不一定有的一串套件）。新增遷移時要設環境變數：`RoleStageEfTools=true dotnet ef migrations add 名稱 --project src/RoleStage.Data.SqlServer --startup-project src/RoleStage.Data.SqlServer`。
 - 呼叫 AI 用 `HttpClient` 直接打 API，不用各家 SDK。
 
 ## 慣例（沿用 ChatNow）

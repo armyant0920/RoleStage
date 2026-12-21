@@ -3,15 +3,18 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
   <ItemGroup>
-    <!-- 版本與 ChatNow 相同，公司鏡像有的版本才能還原 -->
-    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="8.0.34" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="8.0.34" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="8.0.34" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="8.0.34" />
-    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="8.0.34" />
-    <PackageVersion Include="Swashbuckle.AspNetCore" Version="10.3.1" />
-    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
-    <PackageVersion Include="xunit" Version="2.9.3" />
-    <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.4" />
+    <!--
+      擁有者公司的電腦連不到 nuget.org，只能用內部套件來源（Weberp）。
+      版本一律用內部來源有的（和 ChatNow 的 ERP 分支相同），升級前先確認內部來源有那個版本。
+    -->
+    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="8.0.11" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="8.0.11" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="8.0.11" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="8.0.11" />
+    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="8.0.11" />
+    <PackageVersion Include="Swashbuckle.AspNetCore" Version="6.8.0" />
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
+    <PackageVersion Include="xunit" Version="2.9.2" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.1" />
   </ItemGroup>
 </Project>

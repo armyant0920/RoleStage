@@ -25,7 +25,7 @@
 - **建置**：修了 5 個編譯錯誤（設計時工廠、PromptBuilder 的方法群組、HostController 的變數名稱、兩個 xUnit 分析器規則）。
 - **遷移**：`Initial` 已產生。注意啟動專案要用 SqlServer 專案本身（用 Server 專案的話，DI 會因為還沒設定資料庫而丟例外）：
   ```bash
-  dotnet ef migrations add 名稱 --project src/RoleStage.Data.SqlServer --startup-project src/RoleStage.Data.SqlServer
+  RoleStageEfTools=true dotnet ef migrations add 名稱 --project src/RoleStage.Data.SqlServer --startup-project src/RoleStage.Data.SqlServer
   ```
 - **測試發現並修好的問題**：
   - HostController 的篩選器方法被當成動作（加 `[NonAction]`）；場次編號改從路由取，因為不是每個動作都有 `id` 參數。

@@ -231,6 +231,10 @@ public class IsolationTests(TestFactory f) : IClassFixture<TestFactory>
         var before = f.Ai.Prompts.Count;
         (await c.PostAsJsonAsync($"/api/stages/{id}/host/narrate", new { text = "面試開始" })).EnsureSuccessStatusCode();
         await f.IdleAsync(id, 30000);
+        // 第一段公開說過的話：第二段每個角色的第一份提示都要看得到（誰發言、發言幾次每次不一定，這樣比對才穩定）
+        var said = await f.DbAsync(db => db.StageMessages.Where(m => m.StageId == id && m.Kind == MessageKind.Role).Select(m => new { m.RoleId, m.Text }).ToListAsync());
+        Assert.NotEmpty(said);
+        var mid = f.Ai.Prompts.Count;
         (await c.PostAsJsonAsync($"/api/stages/{id}/host/narrate", new { text = "請繼續追問" })).EnsureSuccessStatusCode();
         await f.IdleAsync(id, 30000);
 
@@ -245,9 +249,10 @@ public class IsolationTests(TestFactory f) : IClassFixture<TestFactory>
                 var secrets = new[] { o.Persona, o.Style, o.Memory, o.Skills, o.AliasList().Single(), briefs[o.Name] }.Concat(made.GetValueOrDefault(o.Name) ?? []);
                 foreach (var secret in secrets)
                     Assert.DoesNotContain(mine, p => p.Contains(secret, StringComparison.Ordinal));
-                // 公開發言看得到
-                Assert.Contains(mine, p => p.Contains(o.Name + "公開說", StringComparison.Ordinal));
             }
+            // 公開發言看得到：第一段別人說過的話，都在第二段的第一份提示裡
+            var next = f.Ai.Prompts.Skip(mid).First(p => FakeAi.For(p, r.Name));
+            foreach (var m in said.Where(m => m.RoleId != r.Id)) Assert.Contains(m.Text, next);
             if (r.Id != roles[0].Id) Assert.DoesNotContain(mine, p => p.Contains(doc, StringComparison.Ordinal));
             // 自己的設定與交代有送到（不是因為什麼都沒送才沒外洩）
             Assert.Contains(r.Persona, mine.Last());

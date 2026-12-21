@@ -23,6 +23,7 @@
 ### 啟動
 
 - **Windows**：Visual Studio 打開 `RoleStage.sln`，按 F5（profile `RoleStage`，http://localhost:5280）。資料庫預設用 LocalDB；第一次啟動會自動建立，之後更新版本時也會自動套用新的資料表變更。
+- **只能用公司內部套件來源的電腦**：套件版本已經配合內部來源（Weberp），不用另外設定。還原時若出現 NU1101／NU1102（內部來源缺某個套件或版本），對照 [docs/packages.md](docs/packages.md) 的清單請 IT 補上。
 - **命令列**：`dotnet run --project src/RoleStage.Server`。
 - **Linux／macOS**：沒有 LocalDB，先用 Docker 起一個 SQL Server，再用 `RoleStage-Docker` profile（連線字串已寫在 profile 裡）：
 

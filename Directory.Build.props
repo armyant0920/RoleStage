@@ -18,8 +18,10 @@
     <!--
       較新的 SDK 會對已終止支援的目標框架，以及有已知弱點的套件提出警告。
       這些警告仍會顯示，但不讓它們使建置失敗。
+      NU1603、NU1608：公司內部套件來源缺少某個相依套件的指定版本時，NuGet 會改用較新的版本並提出警告（和 ChatNow 的 ERP 分支相同），
+      這種情況多半仍可正常執行，所以也不讓建置失敗。
     -->
     <CheckEolTargetFramework>false</CheckEolTargetFramework>
-    <WarningsNotAsErrors>NU1901;NU1902;NU1903;NU1904</WarningsNotAsErrors>
+    <WarningsNotAsErrors>NU1901;NU1902;NU1903;NU1904;NU1603;NU1608</WarningsNotAsErrors>
   </PropertyGroup>
 </Project>

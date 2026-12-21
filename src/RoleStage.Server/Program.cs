@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Configuration.Json;
-using Microsoft.OpenApi;
+using Microsoft.OpenApi.Models;
 using RoleStage.Data;
 using RoleStage.Server.Ai;
 using RoleStage.Server.Auth;
@@ -120,9 +120,9 @@ builder.Services.AddSwaggerGen(o =>
     var xml = Path.Combine(AppContext.BaseDirectory, "RoleStage.Server.xml");
     if (File.Exists(xml)) o.IncludeXmlComments(xml);
     o.AddSecurityDefinition("bearer", new OpenApiSecurityScheme { Type = SecuritySchemeType.Http, Scheme = "bearer", Description = "用戶端金鑰 rsk_…" });
-    o.AddSecurityRequirement(document => new OpenApiSecurityRequirement
+    o.AddSecurityRequirement(new OpenApiSecurityRequirement
     {
-        [new OpenApiSecuritySchemeReference("bearer", document)] = [],
+        [new OpenApiSecurityScheme { Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "bearer" } }] = Array.Empty<string>(),
     });
 });
 

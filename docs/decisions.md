@@ -122,3 +122,12 @@
 - **決定**：沒送出的場景設定暫存在瀏覽器分頁的 sessionStorage（新場次與每一場分開），回到這一頁時提示「還原」或「不用了」，不自動蓋掉畫面；送出後清掉。用 sessionStorage 而不是 localStorage，是因為內容可能有私下交代，關掉分頁就不留。
 - **理由**：擁有者挑角色時常不知道角色設定，切到角色庫查看會讓剛打的內容消失。
 
+## 2026-12-21 套件版本配合公司內部來源
+
+- **決定**：主線直接使用公司內部套件來源（Weberp）有的版本，和 ChatNow 的 `ERP` 分支相同：EF Core 與 Mvc.Testing 8.0.11、Swashbuckle 6.8.0、Microsoft.NET.Test.Sdk 18.11.0、xunit 2.9.2、xunit.runner.visualstudio 4.0.1。
+  - 不像 ChatNow 另開分支：RoleStage 沒有 npm、Google 登入這些內部環境做不到的東西，同一份程式就能兩邊用，CLAUDE.md 也要求擁有者按 F5 就能跑。
+  - Swashbuckle 6.8 用 Microsoft.OpenApi 1.x，安全性設定改用 `OpenApiReference` 的寫法；`/openapi` 與 `/openapi/v1.json` 不變。
+  - `Microsoft.EntityFrameworkCore.Design` 只在環境變數 `RoleStageEfTools=true` 時引用（新增遷移用），平常的建置與執行不需要它和它帶進的 Roslyn、Humanizer 等套件。設計階段的 `IDesignTimeDbContextFactory` 在 EF Core 本體裡，不受影響。
+  - NU1603、NU1608（內部來源缺指定版本、改用較新版本）只顯示警告，不讓建置失敗，和 ChatNow 相同。
+- **驗證**：執行用的 61 個套件全部在 ChatNow `ERP` 分支已經從內部來源還原過的清單裡；測試專案另外需要的 37 個中，直接引用的 4 個從擁有者提供的錯誤訊息確認內部來源有。156 個測試全綠；`dotnet ef` 在設定環境變數時可用，模型與遷移一致。清單在 `docs/packages.md`。
+
