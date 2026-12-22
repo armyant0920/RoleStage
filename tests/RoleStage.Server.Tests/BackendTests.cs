@@ -125,6 +125,28 @@ public class BackendTests : IDisposable
     }
 
     [Fact]
+    public async Task 存了金鑰但解不開_不送出並說明要重新輸入()
+    {
+        // 換了電腦或重新下載程式到別的資料夾：資料庫裡的金鑰是用別台電腦的加密金鑰加密的
+        var other = new ServiceCollection().AddDataProtection().UseEphemeralDataProtectionProvider().Services.BuildServiceProvider();
+        var foreign = new Secrets(other.GetRequiredService<IDataProtectionProvider>()).Protect("sk-別台電腦");
+        var before = Requests.Count;
+        foreach (var bad in new[] { foreign, "不是加密過的值" })
+        {
+            var p = new AiProvider { Id = 9, Name = "公司閘道", Kind = AiProviderKind.OpenAiCompatible, Endpoint = _url + "v1", ModelDefault = "m", ProtectedApiKey = bad, TimeoutSeconds = 30 };
+            var e = await Assert.ThrowsAsync<AiException>(() => Ai.CompleteWithAsync(p, new AiRequest("x"), default));
+            Assert.Equal("key_unreadable", e.Code);
+            Assert.Contains("「公司閘道」的金鑰無法解密", e.Message);
+            Assert.Contains("重新輸入金鑰", e.Message);
+            var (ok, msg) = await Ai.TestAsync(p, default);
+            Assert.False(ok);
+            Assert.Contains("無法解密", msg);
+        }
+        // 沒有送出不帶金鑰的請求
+        Assert.Equal(before, Requests.Count);
+    }
+
+    [Fact]
     public async Task Anthropic_標頭與回覆()
     {
         Reply = _ => (200, """{"content":[{"type":"text","text":"OK"}],"usage":{"input_tokens":20,"output_tokens":1}}""");

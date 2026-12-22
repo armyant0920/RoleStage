@@ -7,9 +7,11 @@ using RoleStage.Server.Ai;
 
 namespace RoleStage.Server.Pages.Providers;
 
-public class IndexModel(RoleStageDb db, AiService ai) : PageModel
+public class IndexModel(RoleStageDb db, AiService ai, RoleStage.Server.Infrastructure.Secrets secrets) : PageModel
 {
     public List<AiProvider> List = [];
+    /// <summary>這個來源存了金鑰，但這台電腦解不開，要重新輸入。</summary>
+    public bool KeyUnreadable(AiProvider p) => secrets.Unreadable(p.ProtectedApiKey);
     public string? TestResult;
     public bool TestOk;
 

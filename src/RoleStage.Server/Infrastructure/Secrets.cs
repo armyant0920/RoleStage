@@ -18,12 +18,18 @@ public sealed class Secrets(IDataProtectionProvider dp)
         {
             return _protector.Unprotect(protectedValue);
         }
-        catch (CryptographicException)
+        catch (Exception e) when (e is CryptographicException or FormatException)
         {
             // 加密金鑰遺失（例如換了機器、刪了 data/keys）：視同沒有設定
             return null;
         }
     }
+
+    /// <summary>有存加密值，但這台電腦解不開（換了電腦、重新下載程式到別的資料夾、或刪了 data/keys）。</summary>
+    public bool Unreadable(string? protectedValue) => !string.IsNullOrEmpty(protectedValue) && Unprotect(protectedValue) == null;
+
+    /// <summary>解不開時給人看的說明。</summary>
+    public const string UnreadableHelp = "這台電腦的加密金鑰（程式資料夾的 data/keys）和當初儲存時不同，例如換了電腦、把程式重新下載到別的資料夾，或刪了 data 資料夾";
 
     /// <summary>只顯示末四碼。</summary>
     public static string Hint(string secret) => secret.Length <= 4 ? "****" : "…" + secret[^4..];

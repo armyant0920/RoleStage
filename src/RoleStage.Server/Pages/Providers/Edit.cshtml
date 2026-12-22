@@ -3,6 +3,7 @@
 @{ ViewData["Title"] = Model.Id == null ? "新增 AI 來源" : "編輯 AI 來源"; ViewData["KeyHint"] = Model.KeyHint; }
 <h1>@ViewData["Title"]</h1>
 @if (Model.Error != null) { <div class="alert err">@Model.Error</div> }
+@if (Model.KeyUnreadable) { <div class="alert err">已存的金鑰（@Model.KeyHint）無法解密：@RoleStage.Server.Infrastructure.Secrets.UnreadableHelp。請在下方重新輸入金鑰後儲存。</div> }
 @if (Model.Message != null) { <div class="alert ok">@Model.Message</div> }
 <form method="post" class="card" style="max-width:760px">
     <partial name="_ProviderForm" model="Model.Form" view-data="ViewData" />

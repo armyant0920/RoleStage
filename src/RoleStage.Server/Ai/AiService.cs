@@ -74,6 +74,9 @@ public sealed class AiService(IServiceScopeFactory scopes, IEnumerable<IAiBacken
     public async Task<AiResult> CompleteWithAsync(AiProvider p, AiRequest req, CancellationToken ct)
     {
         var backend = backends.FirstOrDefault(b => b.Kind == p.Kind) ?? throw new AiException("no_provider", "不支援的 AI 來源類型");
+        // 存了金鑰卻解不開：不要不帶金鑰就送出（對方只會回「沒有金鑰」，看不出原因）
+        if (secrets.Unreadable(p.ProtectedApiKey))
+            throw new AiException("key_unreadable", "AI 來源「" + p.Name + "」的金鑰無法解密：" + Secrets.UnreadableHelp + "。請到「AI 來源」重新輸入金鑰。");
         var gate = Gate(p);
         await gate.WaitAsync(ct);
         var sw = Stopwatch.StartNew();

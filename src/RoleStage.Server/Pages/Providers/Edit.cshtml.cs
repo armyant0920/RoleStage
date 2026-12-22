@@ -14,6 +14,8 @@ public class EditModel(RoleStageDb db, Secrets secrets, AiService ai, TimeProvid
     [BindProperty] public string? Action { get; set; }
     public int? Id;
     public string? KeyHint, Error, Message;
+    /// <summary>存了金鑰但這台電腦解不開。</summary>
+    public bool KeyUnreadable;
 
     public async Task<IActionResult> OnGetAsync(int? id)
     {
@@ -27,6 +29,7 @@ public class EditModel(RoleStageDb db, Secrets secrets, AiService ai, TimeProvid
         if (p == null) return NotFound();
         Form = ProviderForm.From(p);
         KeyHint = p.ApiKeyHint;
+        KeyUnreadable = secrets.Unreadable(p.ProtectedApiKey);
         return Page();
     }
 

@@ -41,7 +41,7 @@ public sealed class ChatNowChannel(RoleStageDb db, Secrets secrets, ChatNowApi a
         var bot = await db.ChatNowBots.AsNoTracking().FirstOrDefaultAsync(b => b.ClientId == s.ClientId && b.RoleId == roleId, ct);
         if (bot == null) return new(null, false, null, "這個角色沒有 ChatNow 機器人");
         var token = secrets.Unprotect(bot.Token);
-        if (token == null) return new(null, false, null, "機器人的權杖無法解密，請在 ChatNow 重新加入這個角色");
+        if (token == null) return new(null, false, null, "角色帳號的權杖無法解密（" + Secrets.UnreadableHelp + "）。請到 ChatNow 的「系統管理 → AI 角色」，對這個角色按「建立帳號」並輸入原本的帳號名稱，會沿用原帳號並重新產生權杖");
         var text = m.Kind == MessageKind.Narration ? "【旁白】" + m.Text : m.Text;
         // 發言裡提到「@名字」的真人，用 ChatNow 的提及通知他
         var mentions = s.Humans.Where(h => h.ExternalId.StartsWith(ChatNowService.HumanPrefix, StringComparison.Ordinal) && h.Name.Length > 0

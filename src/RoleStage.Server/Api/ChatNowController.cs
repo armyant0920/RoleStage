@@ -52,10 +52,14 @@ public sealed class ChatNowController(RoleStageDb db, ChatNowService chatnow, Ch
         return new CnConnectionDto(c.ChatNowUrl!, WebhookUrl(cid));
     });
 
-    /// <summary>已登記的角色機器人。</summary>
+    /// <summary>
+    /// 已登記的角色機器人。權杖或密鑰在這台電腦解不開的（換了電腦、重新下載程式到別的資料夾）不列出：
+    /// ChatNow 會把它當成還沒有帳號，管理員用原本的帳號名稱「建立帳號」時，ChatNow 沿用那個帳號並重新產生權杖交過來。
+    /// </summary>
     [HttpGet("role-bots")]
     public Task<ActionResult<List<CnBotDto>>> Bots(CancellationToken ct) => Run(async cid =>
-        (await chatnow.BotsAsync(cid, ct)).Select(b => new CnBotDto(b.RoleId, b.BotUserId)).ToList());
+        (await chatnow.BotsAsync(cid, ct)).Where(b => !secrets.Unreadable(b.Token) && !secrets.Unreadable(b.WebhookSecret))
+            .Select(b => new CnBotDto(b.RoleId, b.BotUserId)).ToList());
 
     /// <summary>登記或更新角色的機器人（權杖與 Webhook 密鑰加密存放，之後不會再回傳）。</summary>
     [HttpPut("role-bots/{roleId:int}")]

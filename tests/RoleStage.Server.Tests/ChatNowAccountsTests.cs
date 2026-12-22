@@ -76,6 +76,8 @@ public class ChatNowAccountsTests(TestFactory f) : IClassFixture<TestFactory>
             Hook(x.ClientId, x.BotA, "ConversationUpdated", new { conversationId = conv }));
         await TestFactory.Until(async () => await StageAsync(x.ClientId, conv) != null, what: "自動開場");
         await TestFactory.Until(async () => (await StageAsync(x.ClientId, conv))!.Roles.Count == 1, what: "角色加入");
+        // 角色加入之後才同步成員名單
+        await TestFactory.Until(async () => (await StageAsync(x.ClientId, conv))!.Humans.Any(h => h.ExternalId == "cn-u-22"), what: "成員同步");
         Assert.Equal(1, await f.DbAsync(db => db.Stages.CountAsync(s => s.ClientId == x.ClientId && s.ChannelConversationId == conv)));
         var s = (await StageAsync(x.ClientId, conv))!;
         Assert.Equal(("週末出遊", "cn-u-21", StageChannel.ChatNow, StagePacing.Human), (s.Name, s.HostExternalId, s.Channel, s.Pacing));
