@@ -9,7 +9,7 @@
 程式已合併進 `main`（2026-12-20），**等擁有者驗收**。
 之後加了「匯入引導」（請其他 AI 寫場景檔）、「角色包引導」（請其他 AI 寫角色包），以及匯入時相符的角色先逐一決定，也已合併進 `main`（2026-12-20）。
 角色刪除與角色標籤（含遷移 `RoleTags`）、場景設定看角色設定與暫存沒送出的內容，也已合併進 `main`（2026-12-20）。
-**階段 2（ChatNow 串接）已做完、待驗收**（2026-12-21）：RoleStage 這邊在工作分支，ChatNow 那邊在 ChatNow repo 的 `claude/zealous-hopper-mhn6qi`（從一般版 `claude/trusting-cerf-u25ct3` 開出）。擁有者確認一般版正常後，再同步到 ChatNow 的 `ERP` 分支（照 ChatNow 的 docs/ERP.md；ChatNow 這次沒有新增資料表與套件）。
+**階段 2（ChatNow 串接）已做完、待驗收**（2026-12-21）：RoleStage 這邊在工作分支，ChatNow 那邊在 ChatNow repo 的 `claude/zealous-hopper-mhn6qi`（從一般版 `claude/trusting-cerf-u25ct3` 開出）。2026-12-22 依擁有者要求用 ChatNow 的 `scripts/erp-sync.sh` 同步到 `ERP` 分支（沒有衝突、沒有新套件；多一個只新增欄位的遷移 `RoleAccountsAppearAsUsers`；後端與端對端測試通過）。之後 ChatNow 一般版再有改動，照 ChatNow 的 docs/ERP.md 再同步一次。
 
 ## 2. 擁有者的要求
 
@@ -128,7 +128,7 @@ tests/parity/make-fixtures.js      用成品自己的函式產生提示對照資
 
 ## 8. 刻意還沒做（不要當成漏掉）
 
-- ChatNow 轉接層：階段 2 已完成（DESIGN 4.5），待擁有者驗收；之後同步 ChatNow 的 ERP 分支。
+- ChatNow 轉接層：階段 2 已完成（DESIGN 4.5），待擁有者驗收；已同步到 ChatNow 的 ERP 分支（2026-12-22）。
 - 成品裡因為 claude.ai 平台才需要的部分：連線診斷、主持心跳、平台身分確認、受試大廳與指派、受試複本、舊紀錄搬到私人空間（見 `decisions.md`「受試模式改成邀請連結」）。
 - 側欄「選擇顯示誰的內心獨白」（成品 beta.8）：主持頁只有全部顯示或全部隱藏。
 - 送出紀錄的保留期限設定：目前紀錄永久保留，刪除場次時一起刪。

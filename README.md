@@ -16,7 +16,7 @@
 | 0 | 專案骨架、初次設定精靈、AI 來源設定 | 完成 |
 | 1 | 會議引擎與通用 API（[docs/API.md](docs/API.md)） | 完成 |
 | 1+ | 比照成品的完整功能，可以直接在 RoleStage 上開會（DESIGN 第 12 節） | 完成，待驗收 |
-| 2 | ChatNow 串接（RoleStage 的接頭＋ChatNow 的「AI 角色」，ChatNow 一般版分支 `claude/zealous-hopper-mhn6qi`） | 完成，待驗收；確認後同步到 ChatNow 的 ERP 分支 |
+| 2 | ChatNow 串接（RoleStage 的接頭＋ChatNow 的「AI 角色」，ChatNow 一般版分支 `claude/zealous-hopper-mhn6qi`） | 完成，待驗收；已同步到 ChatNow 的 ERP 分支（2026-12-22） |
 
 ## 使用方法
 
