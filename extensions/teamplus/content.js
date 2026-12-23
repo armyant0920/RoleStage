@@ -89,8 +89,13 @@
       return same.length === 1 ? same[0] : null;
     },
 
-    /** 訊息的傳送者（別人的訊息）。Team+ 的結構沒有固定的欄位，依常見的寫法找。 */
+    /**
+     * 訊息的傳送者（別人的訊息）。Team+ 別人的訊息是 .yourMsg，名字在 .chatMsgUserInfo .chatMsgUserName；
+     * 找不到時（改版）退回找名字像 name 的元素或頭像的 title。
+     */
     senderOf(part) {
+      const exact = part.querySelector('.chatMsgUserInfo .chatMsgUserName, .chatMsgUserName');
+      if (exact && exact.textContent.trim()) return exact.textContent.trim();
       const named = [...part.querySelectorAll('[class]')].find(e =>
         /(^|\s)\S*(name|Name)\S*(\s|$)/.test(e.className) && !e.closest('.chatMsgContent') && !e.closest('.chatInfo')
         && e.children.length === 0 && e.textContent.trim());
@@ -110,7 +115,9 @@
       for (const part of p.querySelectorAll('.chatMsgList .chatMsgPart')) {
         if (part.closest('.chatMessageTypingView')) continue;
         if (part.classList.contains('systemMessage')) {
-          if (part.classList.contains('date')) date = part.textContent.trim();
+          // 日期分隔：有 date class，或內容像日期（2026-12-23、今天、昨天）；「以下為未讀訊息」等其他系統訊息略過
+          const t = part.textContent.trim();
+          if (part.classList.contains('date') || /^(\d{4}[-/]\d{1,2}[-/]\d{1,2}|今天|昨天)/.test(t)) date = t;
           continue;
         }
         const mine = !!part.querySelector('.myMsg');

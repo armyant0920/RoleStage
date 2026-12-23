@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <!--
   假的 Team+ 網頁版：照真實頁面的結構（class 名稱、層次）做的最小版本，內容全是虛構的，
-  用來在沒有 Team+ 的環境測試擴充功能。別人傳來的訊息的結構是推測的（真實樣本只有自己的訊息），
-  拿到真實結構後要一起更新。測試用：window.fakeIncoming(key, sender, text)。
+  用來在沒有 Team+ 的環境測試擴充功能。別人傳來的訊息（.yourMsg、.chatMsgUserInfo .chatMsgUserName）與
+  「以下為未讀訊息」照 2026-12-23 擁有者用「複製畫面結構」提供的真實結構。測試用：window.fakeIncoming(key, sender, text)。
 -->
 <html lang="zh-Hant">
 <head><meta charset="utf-8" /><title>team+（測試）</title>
@@ -68,11 +68,13 @@
     const html = [];
     for (const m of c.msgs) {
       if (m.date !== date) { date = m.date; html.push('<div class="date chatMsgPart systemMessage ignorePart"><div>' + date + '</div></div>'); }
+      if (m.unreadMark) html.push('<div class="unReadNotice systemMessage ignorePart chatMsgPart"><div>以下為未讀訊息</div></div>');
       const body = '<div class="chatMsgContentPart"><div class="chatMsgContentHorm text"><div class="chatMsgContent"><div class="messageContentPane"><div class="textTruncateBox">' +
         esc(m.text).replace(/\n/g, '<br>') + '</div></div></div><div class="chatInfo"><div class="chatRead"></div><div class="chatFlag"><div class="chatTime">' + m.time + '</div></div></div></div></div>';
       html.push(m.mine
         ? '<div class="chatMsgPart hasOption"><div class="myMsg">' + body + '</div></div>'
-        : '<div class="chatMsgPart hasOption"><div class="otherMsg"><div class="chatMsgUserIcon"><img title="' + m.who + '" alt=""></div><div class="chatMsgUserName">' + esc(m.who) + '</div>' + body + '</div></div>');
+        : '<div class="chatMsgPart hasOption"><div class="disabledOverlay"></div><div class="chatMsgCheckBox"></div><div class="yourMsg"><div class="chatMsgPhoto cirthumb"><img class="mthumb circle popupCard"></div>' +
+          body.replace('<div class="chatMsgContentPart">', '<div class="chatMsgContentPart"><div class="chatMsgUserInfo"><div class="chatMsgUserName">' + esc(m.who) + '</div><div class="chatMsgDeptName"></div></div>') + '</div></div>');
     }
     document.getElementById('msgs').innerHTML = html.join('');
   }
@@ -104,7 +106,7 @@
   window.fakeIncoming = (key, who, text) => {
     const c = chats.find(x => x.key === key);
     c.msgs.push({ date: today(), time: now(), who, text });
-    if (openKey !== key) c.unread = (c.unread || 0) + 1;
+    if (openKey !== key) { if (!c.unread) c.msgs[c.msgs.length - 1].unreadMark = true; c.unread = (c.unread || 0) + 1; }
     chats.splice(chats.indexOf(c), 1); chats.splice(1, 0, c);
     renderList(); if (openKey === key) renderMsgs();
   };
