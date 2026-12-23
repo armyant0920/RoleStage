@@ -15,8 +15,13 @@ public sealed record RelayChatInput(string Key, string Name, bool IsGroup, strin
 /// <summary>擴充功能定期送來的對話列表。Me 是頁面上自己的名字；Agent 是擴充功能的狀態說明。</summary>
 public sealed record RelaySnapshotRequest(string? Platform, string? Me, string? Agent, List<RelayChatInput>? Chats);
 
-/// <summary>Read：要打開讀完整訊息的對話（依列表順序）；Paused：代答暫停中。</summary>
-public sealed record RelaySnapshotResult(List<string> Read, bool Paused);
+/// <summary>
+/// Read：要打開讀完整訊息的對話（依列表順序）；Paused：代答暫停中；HasPersona：選好分身了；
+/// Modes：列表上每個對話的處理方式（面板顯示、讓使用者直接在 Team+ 裡設定）。
+/// </summary>
+public sealed record RelaySnapshotResult(List<string> Read, bool Paused, bool HasPersona, Dictionary<string, RelayMode> Modes);
+
+public sealed record RelayModeRequest(string? Platform, string Key, RelayMode Mode);
 
 /// <summary>畫面上的一則訊息。Date 是畫面上的日期分隔，Time 是訊息旁的時間；平台沒有訊息編號，用這些加上內容辨認同一則。</summary>
 public sealed record RelayMsgInput(string? Date, string? Time, string? Sender, string? Text, bool Mine);
@@ -95,7 +100,21 @@ public sealed partial class RelayService(RoleStageDb db, StageService stages, St
             if (conv.Mode != RelayMode.Record && !p.Paused && (conv.FirstReadAt == null || conv.ReadMark != Mark(conv.Preview, conv.PreviewTime))) read.Add(key);
         }
         await db.SaveChangesAsync(ct);
-        return new RelaySnapshotResult(read, p.Paused);
+        var hasPersona = p.RoleId is int rid && await db.Roles.AnyAsync(r => r.Id == rid, ct);
+        return new RelaySnapshotResult(read, p.Paused, hasPersona, existing.Values.ToDictionary(c => c.Key, c => c.Mode));
+    }
+
+    /// <summary>在面板直接設定一個對話的處理方式（對話要先出現在列表上）。</summary>
+    public async Task<RelayMode> SetModeAsync(int clientId, RelayModeRequest req, CancellationToken ct)
+    {
+        var platform = Platform(req.Platform);
+        var key = (req.Key ?? "").Trim();
+        var conv = await db.RelayConversations.FirstOrDefaultAsync(x => x.ClientId == clientId && x.Platform == platform && x.Key == key, ct)
+            ?? throw new StageException(404, "conversation_not_found", "RoleStage 還沒看到這個對話，請稍等幾秒再試");
+        conv.Mode = Enum.IsDefined(req.Mode) ? req.Mode : RelayMode.Record;
+        conv.UpdatedAt = Now;
+        await db.SaveChangesAsync(ct);
+        return conv.Mode;
     }
 
     // ---------------- 訊息 ----------------

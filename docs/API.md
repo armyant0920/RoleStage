@@ -167,7 +167,8 @@ Team+ 代答的擴充功能以自己的用戶端金鑰呼叫。每個用戶端�
 
 | 方法 | 路徑 | 說明 |
 |---|---|---|
-| POST | `/api/relay/snapshot` | `{ platform, me, agent, chats: [{ key, name, isGroup, preview, time, unread }] }`：對話列表。回應 `{ read: [key…], paused }`：要打開讀完整訊息的對話（處理方式不是「只記錄」、列表上有變動或還沒讀過）。 |
+| POST | `/api/relay/snapshot` | `{ platform, me, agent, chats: [{ key, name, isGroup, preview, time, unread }] }`：對話列表。回應 `{ read: [key…], paused, hasPersona, modes: { key: mode } }`：要打開讀完整訊息的對話（處理方式不是「只記錄」、列表上有變動或還沒讀過）、是否選好分身、每個對話的處理方式。 |
+| POST | `/api/relay/mode` | `{ platform, key, mode }`：設定一個對話的處理方式（`Record`、`Draft`、`Auto`；面板用）。對話要先出現在列表上，否則 404。 |
 | POST | `/api/relay/messages` | `{ platform, key, name, isGroup, preview, time, messages: [{ date, time, sender, text, mine }] }`：打開的對話裡看得到的訊息（由舊到新）。平台沒有訊息編號，以日期、時間、傳送者與內容辨認，重送不會重複；第一次讀到的只當背景（回應 `history: true`）；`mine` 的訊息對到我們送出的那則，或記成分身說過的。 |
 | GET | `/api/relay/outbox` | `{ paused, send: [{ id, key, name, text, sendAfter }], drafts: [{ id, conversationId, key, name, text, createdAt, note }] }`。`sendAfter` 之後送出。自動回覆在這裡把關：草稿模式、暫停、超過每小時上限、超過 10 分鐘沒送的改成草稿。 |
 | POST | `/api/relay/outbox/{id}/ack` | `{ ok, error }`：送出的結果；失敗的原因會出現在主持頁。 |

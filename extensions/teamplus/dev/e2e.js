@@ -74,9 +74,14 @@ async function until(f, ms, what) { const end = Date.now() + ms; while (Date.now
   ok(roleRows === 1, '回覆只記一次（' + roleRows + '）');
   await tp.screenshot({ path: out + '1-auto.png' });
 
-  // 群組：寫草稿，在面板按送出
+  // 群組：在 Team+ 裡打開它，直接在面板設成「寫草稿」
+  await tp.evaluate(() => window.fakeOpen('3f2a9c10-0b1d-4e5f-9a7b-1c2d3e4f5a6b'));
+  ok(await until(async () => (await tp.locator('#rs-relay-panel [data-mode]').count()) > 0 && (await tp.textContent('#rs-relay-panel [data-here]')).includes('專案群組'), 15000, '面板顯示目前的對話'), '面板顯示「這個對話：專案群組」');
+  await tp.selectOption('#rs-relay-panel [data-mode]', 'Draft');
+  ok(await until(async () => (await tp.textContent('#rs-relay-panel [data-summary]')).includes('1 個寫草稿'), 15000, '面板的摘要'), '面板：' + await tp.textContent('#rs-relay-panel [data-summary]'));
+  await tp.screenshot({ path: out + '0-panel.png' });
   await rs.goto(RS + '/relay');
-  await Promise.all([rs.waitForLoadState(), rs.selectOption('tr[data-name="專案群組"] select[name=mode]', 'Draft')]);
+  ok(await rs.inputValue('tr[data-name="專案群組"] select[name=mode]') === 'Draft', 'RoleStage 的代答頁也是「寫草稿」');
   const gid = (await rs.getAttribute('tr[data-name="專案群組"] a', 'href')).split('/').pop();
   ok(await until(async () => { await rs.goto(RS + '/relay/conv/' + gid); return (await rs.locator('td', { hasText: '大家辛苦了' }).count()) > 0; }, 20000, '群組第一次讀'), '群組讀到舊訊息');
   await tp.evaluate(() => window.fakeIncoming('3f2a9c10-0b1d-4e5f-9a7b-1c2d3e4f5a6b', '陳美玲', '@王小明 報表幫我看一下'));

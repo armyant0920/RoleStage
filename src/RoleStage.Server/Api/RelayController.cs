@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using RoleStage.Data.Entities;
 using RoleStage.Server.Auth;
 using RoleStage.Server.Infrastructure;
 using RoleStage.Server.Relay;
@@ -37,6 +38,10 @@ public sealed class RelayController(RelayService relay) : ControllerBase
     /// <summary>對話列表（每隔幾秒）。回應要打開讀完整訊息的對話（規則不是「只記錄」、而且列表上有變動的）。</summary>
     [HttpPost("snapshot")]
     public Task<ActionResult<RelaySnapshotResult>> Snapshot(RelaySnapshotRequest req, CancellationToken ct) => Run(cid => relay.SnapshotAsync(cid, req, ct));
+
+    /// <summary>設定一個對話的處理方式（擴充功能的面板用）。回應設定後的值。</summary>
+    [HttpPost("mode")]
+    public Task<ActionResult<RelayMode>> Mode(RelayModeRequest req, CancellationToken ct) => Run(cid => relay.SetModeAsync(cid, req, ct));
 
     /// <summary>打開的對話裡看得到的訊息（由舊到新）。重複送沒關係，以日期、時間、傳送者與內容辨認。第一次讀到的只當背景、不回覆。</summary>
     [HttpPost("messages")]

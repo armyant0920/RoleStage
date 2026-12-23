@@ -223,11 +223,16 @@
       '#rs-relay-panel .bd{padding:8px 10px}#rs-relay-panel.min .bd{display:none}#rs-relay-panel .st{color:#52606d;font-size:12px}' +
       '#rs-relay-panel .it{border:1px solid #e3e7ee;border-radius:8px;padding:6px 8px;margin-top:6px}#rs-relay-panel .it b{font-size:12px}' +
       '#rs-relay-panel .tx{white-space:pre-wrap;margin:2px 0 4px}#rs-relay-panel button{font:inherit;font-size:12px;padding:2px 8px;border:1px solid #c8d0da;border-radius:6px;background:#fff;cursor:pointer;margin-right:4px}' +
-      '#rs-relay-panel button.pri{background:#1673c9;border-color:#1673c9;color:#fff}#rs-relay-panel .ft{margin-top:8px;display:flex;flex-wrap:wrap;gap:4px}' +
+      '#rs-relay-panel button.pri{background:#1673c9;border-color:#1673c9;color:#fff}#rs-relay-panel .ft{margin-top:8px;display:flex;flex-wrap:wrap;gap:4px;align-items:center}' +
+      '#rs-relay-panel .sec{margin-top:8px;padding-top:8px;border-top:1px solid #eef1f5}#rs-relay-panel .warn{color:#b54708}' +
+      '#rs-relay-panel select{font:inherit;font-size:12px;padding:2px 4px;border:1px solid #c8d0da;border-radius:6px;width:100%;margin:4px 0}' +
+      '#rs-relay-panel a{color:#1673c9}' +
       '</style>' +
       '<div class="hd"><span class="dot"></span><span>RoleStage 代答</span><span class="st" data-count style="margin-left:auto"></span></div>' +
-      '<div class="bd"><div class="st" data-status>啟動中…</div><div data-items></div>' +
-      '<div class="ft"><button data-pause></button><button data-copy title="複製目前畫面的結構（文字、名字、網址都會換掉），用來調整擴充功能">複製畫面結構</button></div></div>';
+      '<div class="bd"><div class="st" data-status>啟動中…</div><div data-guide></div><div class="sec" data-here></div>' +
+      '<div class="st" data-summary></div><div data-items></div>' +
+      '<div class="ft"><button data-pause></button><button data-copy title="複製目前畫面的結構（文字、名字、網址都會換掉），用來調整擴充功能">複製畫面結構</button>' +
+      '<a data-manage target="_blank" rel="noopener">在 RoleStage 管理</a></div></div>';
     document.body.appendChild(panel);
     const $p = s => panel.querySelector(s);
     $p('.hd').addEventListener('click', () => panel.classList.toggle('min'));
@@ -241,6 +246,48 @@
       renderPause();
       status(localPause ? '這個視窗暫停中（不讀、不送）' : '繼續中…', localPause ? '' : 'on');
     });
+
+    try { chrome.storage.local.get(['rsUrl'], v => { if (v && v.rsUrl) $p('[data-manage]').href = v.rsUrl.replace(/\/+$/, '') + '/relay'; }); } catch (e) { /* 擴充功能已重新載入 */ }
+
+    const MODES = [
+      ['Record', '只記錄', '不打開、不回覆（對方不會看到已讀）'],
+      ['Draft', '寫草稿', '有新訊息時分身寫好回覆，等你在這裡按「送出」'],
+      ['Auto', '自動送出', '分身寫好就送（送出前會倒數，可以取消）'],
+    ];
+    let hereSig = '';
+
+    /** 目前打開的對話：在這裡直接設定要不要代答。 */
+    function renderHere(chat, modes, hasPersona) {
+      const guide = hasPersona ? '' : '<div class="st warn sec">還沒選分身：到 RoleStage 的「代答」頁選一個代表你的角色，分身才會寫回覆。</div>';
+      if ($p('[data-guide]').innerHTML !== guide) $p('[data-guide]').innerHTML = guide;
+      const mode = chat ? (modes[chat.key] || 'Record') : '';
+      const sig = chat ? chat.key + '|' + mode : '';
+      if (sig === hereSig) return;
+      hereSig = sig;
+      if (!chat) {
+        $p('[data-here]').innerHTML = '<div class="st">在 Team+ 打開一個對話，就可以在這裡設定要不要代答。</div>';
+        return;
+      }
+      const info = MODES.find(m => m[0] === mode) || MODES[0];
+      $p('[data-here]').innerHTML = '這個對話：<b>' + esc(chat.name) + '</b>' + (chat.isGroup ? '（群組）' : '') +
+        '<select data-mode>' + MODES.map(m => '<option value="' + m[0] + '"' + (m[0] === mode ? ' selected' : '') + '>' + m[1] + '</option>').join('') + '</select>' +
+        '<div class="st">' + esc(info[2]) + (mode !== 'Record' ? '。關鍵字、只在被 @ 時、時段等規則在 RoleStage 設定。' : '') + '</div>';
+      $p('[data-mode]').addEventListener('change', async e => {
+        const r = await api('POST', '/api/relay/mode', { platform: 'teamplus', key: chat.key, mode: e.target.value });
+        if (!r.ok) { status(r.error, 'err'); hereSig = ''; return; }
+        modes[chat.key] = r.data;
+        hereSig = '';
+        status(e.target.value === 'Record' ? '已改成只記錄' : '已設定。之前的訊息只當背景，之後的新訊息才會處理', 'on');
+        kick();
+      });
+    }
+
+    /** 有幾個對話在代答。 */
+    function renderSummary(modes) {
+      const v = Object.values(modes);
+      const draft = v.filter(m => m === 'Draft').length, auto = v.filter(m => m === 'Auto').length;
+      $p('[data-summary]').textContent = draft + auto === 0 ? '目前沒有對話在代答（都是只記錄）。' : '代答中：' + (draft ? draft + ' 個寫草稿' : '') + (draft && auto ? '、' : '') + (auto ? auto + ' 個自動送出' : '');
+    }
 
     function status(text, kind) {
       $p('[data-status]').textContent = text;
@@ -392,6 +439,9 @@
 
       const fresh = await api('GET', '/api/relay/outbox');
       if (fresh.ok) renderItems(fresh.data, waiting);
+      const modes = snap.data.modes || {};
+      renderHere(TP.openChat(TP.chats()), modes, !!snap.data.hasPersona);
+      renderSummary(modes);
       const paused = snap.data.paused ? '（RoleStage 設定為暫停）' : '';
       status('已連線 ' + new Date().toLocaleTimeString() + paused + (pendingOpen ? '　有 ' + pendingOpen + ' 個對話有新訊息，打開後才會讀' : ''), 'on');
     }

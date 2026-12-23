@@ -252,4 +252,24 @@ public class RelayTests(TestFactory f) : IClassFixture<TestFactory>
         });
         Assert.Equal("等我一下", (await x.C.GetJson("/api/relay/outbox"))["send"]![0]!["text"]!.GetValue<string>());
     }
+
+    [Fact]
+    public async Task 面板_列表回應每個對話的處理方式與有沒有分身_可以直接設定()
+    {
+        var x = await SetupAsync();
+        var snap = await Snapshot(x.C, [Chat("1010", "吳佳穎", false, "午安"), Chat("g-10", "羽球社", true, "陳建宏：週六打球")]);
+        Assert.True(snap["hasPersona"]!.GetValue<bool>());
+        Assert.Equal("Record", snap["modes"]!["1010"]!.GetValue<string>());
+
+        var r = await x.C.PostAsJsonAsync("/api/relay/mode", new { platform = "teamplus", key = "g-10", mode = "Draft" });
+        Assert.Equal("Draft", (await r.Content.ReadFromJsonAsync<JsonNode>())!.GetValue<string>());
+        snap = await Snapshot(x.C, [Chat("1010", "吳佳穎", false, "午安"), Chat("g-10", "羽球社", true, "陳建宏：週六打球")]);
+        Assert.Equal("Draft", snap["modes"]!["g-10"]!.GetValue<string>());
+        Assert.Equal(["g-10"], snap["read"]!.AsArray().Select(k => k!.GetValue<string>()));
+        Assert.Equal(HttpStatusCode.NotFound, (await x.C.PostAsJsonAsync("/api/relay/mode", new { platform = "teamplus", key = "沒有這個", mode = "Auto" })).StatusCode);
+
+        // 沒選分身：告訴面板
+        await f.DbAsync(async db => { (await db.RelayProfiles.FirstAsync(p => p.ClientId == x.ClientId)).RoleId = null; return await db.SaveChangesAsync(); });
+        Assert.False((await Snapshot(x.C, []))["hasPersona"]!.GetValue<bool>());
+    }
 }
