@@ -8,7 +8,7 @@
   window.__rsRelay = true;
 
   // 和 manifest.json 的 version 相同；RoleStage 的「代答」頁會比對，太舊時提醒重新載入
-  const VERSION = '0.2.0';
+  const VERSION = '0.3.0';
   const TICK_MS = 3000;
   const MAX_MESSAGES = 40;
 
@@ -250,10 +250,13 @@
 
     try { chrome.storage.local.get(['rsUrl'], v => { if (v && v.rsUrl) $p('[data-manage]').href = v.rsUrl.replace(/\/+$/, '') + '/relay'; }); } catch (e) { /* 擴充功能已重新載入 */ }
 
+    // 和 RoleStage 的 RelayModes 同一套說法（完整的說明表在 RoleStage 的「代答」頁）
     const MODES = [
-      ['Record', '只記錄', '不打開、不回覆（對方不會看到已讀）'],
-      ['Draft', '寫草稿', '有新訊息時分身寫好回覆，等你在這裡按「送出」'],
-      ['Auto', '自動送出', '分身寫好就送（送出前會倒數，可以取消）'],
+      ['Ignore', '忽略', '什麼都不做，連列表上的預覽都不存（只留對話名稱）'],
+      ['Record', '不代答', '不打開、不回覆，只存列表上那一行預覽；對方不會看到已讀'],
+      ['ReadOnly', '只讀不回', '有新訊息時打開讀完整訊息、存起來當學習材料，從不回覆；對方會看到已讀'],
+      ['Draft', '寫草稿', '打開讀完整訊息，分身寫好回覆，等你在這裡按「送出」；對方會看到已讀'],
+      ['Auto', '自動送出', '打開讀完整訊息，分身寫好就送（送出前倒數，可以取消）；對方會看到已讀'],
     ];
     let hereSig = '';
 
@@ -272,13 +275,14 @@
       const info = MODES.find(m => m[0] === mode) || MODES[0];
       $p('[data-here]').innerHTML = '這個對話：<b>' + esc(chat.name) + '</b>' + (chat.isGroup ? '（群組）' : '') +
         '<select data-mode>' + MODES.map(m => '<option value="' + m[0] + '"' + (m[0] === mode ? ' selected' : '') + '>' + m[1] + '</option>').join('') + '</select>' +
-        '<div class="st">' + esc(info[2]) + (mode !== 'Record' ? '。關鍵字、只在被 @ 時、時段等規則在 RoleStage 設定。' : '') + '</div>';
+        '<div class="st">' + esc(info[2]) + '。' + (mode === 'Draft' || mode === 'Auto' ? '關鍵字、只在被 @ 時、時段、不寫進記憶等規則在 RoleStage 設定。' : '') + '</div>';
       $p('[data-mode]').addEventListener('change', async e => {
         const r = await api('POST', '/api/relay/mode', { platform: 'teamplus', key: chat.key, mode: e.target.value });
         if (!r.ok) { status(r.error, 'err'); hereSig = ''; return; }
         modes[chat.key] = r.data;
         hereSig = '';
-        status(e.target.value === 'Record' ? '已改成只記錄' : '已設定。之前的訊息只當背景，之後的新訊息才會處理', 'on');
+        const name = (MODES.find(m => m[0] === e.target.value) || MODES[1])[1];
+        status('已改成「' + name + '」' + (e.target.value === 'Draft' || e.target.value === 'Auto' ? '。之前的訊息只當背景，之後的新訊息才會回覆' : ''), 'on');
         kick();
       });
     }
@@ -287,7 +291,12 @@
     function renderSummary(modes) {
       const v = Object.values(modes);
       const draft = v.filter(m => m === 'Draft').length, auto = v.filter(m => m === 'Auto').length;
-      $p('[data-summary]').textContent = draft + auto === 0 ? '目前沒有對話在代答（都是只記錄）。' : '代答中：' + (draft ? draft + ' 個寫草稿' : '') + (draft && auto ? '、' : '') + (auto ? auto + ' 個自動送出' : '');
+      const read = v.filter(m => m === 'ReadOnly').length;
+      const parts = [];
+      if (read) parts.push(read + ' 個只讀不回');
+      if (draft) parts.push(draft + ' 個寫草稿');
+      if (auto) parts.push(auto + ' 個自動送出');
+      $p('[data-summary]').textContent = parts.length === 0 ? '目前沒有對話在讀或代答（都是不代答或忽略）。' : '處理中：' + parts.join('、');
     }
 
     function status(text, kind) {

@@ -295,4 +295,89 @@ public class RelayTests(TestFactory f) : IClassFixture<TestFactory>
         while (d != null && !File.Exists(Path.Combine(d.FullName, "RoleStage.sln"))) d = d.Parent;
         return d!.FullName;
     }
+
+    [Fact]
+    public async Task 只讀不回會讀但不回_忽略連預覽都不存_不代答與忽略不存訊息()
+    {
+        var x = await SetupAsync();
+        var asked = 0;
+        f.Ai.Respond = p => { if (FakeAi.For(p, x.Me.Name)) { Interlocked.Increment(ref asked); return FakeAi.Reply(["不該出現"], urgency: 9); } return FakeAi.Silent(); };
+        await Snapshot(x.C, [Chat("1011", "蔡宗翰", false, "早"), Chat("1012", "許雅琪", false, "私事"), Chat("1013", "鄭凱文", false, "嗨")]);
+        await SetAsync(x.ClientId, "1011", c => c.Mode = RelayMode.ReadOnly);
+        (await x.C.PostAsJsonAsync("/api/relay/mode", new { platform = "teamplus", key = "1012", mode = "Ignore" })).EnsureSuccessStatusCode();
+        var snap = await Snapshot(x.C, [Chat("1011", "蔡宗翰", false, "早"), Chat("1012", "許雅琪", false, "私事"), Chat("1013", "鄭凱文", false, "嗨")]);
+        Assert.Equal(["1011"], snap["read"]!.AsArray().Select(k => k!.GetValue<string>()));
+        var ignored = await f.DbAsync(db => db.RelayConversations.FirstAsync(c => c.ClientId == x.ClientId && c.Key == "1012"));
+        Assert.Equal(("", "", 0, "許雅琪"), (ignored.Preview, ignored.PreviewTime, ignored.Unread, ignored.Name));
+
+        // 只讀不回：存下訊息，新訊息也不回
+        await Read(x.C, "1011", "蔡宗翰", false, "早", "上午 08:00", M("蔡宗翰", "早", "上午 08:00"));
+        var sid = await StageOf(x.ClientId, "1011");
+        await Read(x.C, "1011", "蔡宗翰", false, "今天要加班嗎", "上午 08:01", M("蔡宗翰", "早", "上午 08:00"), M("蔡宗翰", "今天要加班嗎", "上午 08:01"));
+        await f.IdleAsync(sid);
+        Assert.Equal(2, await f.DbAsync(db => db.StageMessages.CountAsync(m => m.StageId == sid && m.Kind == MessageKind.Human)));
+        Assert.Equal(0, asked);
+
+        // 不代答與忽略：擴充功能送來的訊息也不存
+        Assert.Equal(0, (await Read(x.C, "1013", "鄭凱文", false, "嗨", "上午 09:00", M("鄭凱文", "嗨")))["added"]!.GetValue<int>());
+        Assert.Equal(0, (await Read(x.C, "1012", "許雅琪", false, "私事", "上午 09:00", M("許雅琪", "私事")))["added"]!.GetValue<int>());
+        Assert.Null(await f.DbAsync(db => db.RelayConversations.Where(c => c.ClientId == x.ClientId && c.Key == "1013").Select(c => c.StageId).FirstAsync()));
+    }
+
+    [Fact]
+    public async Task 不寫進記憶的對話_自動累積記憶略過()
+    {
+        var x = await SetupAsync();
+        var opt = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<RoleStage.Server.Engine.EngineOptions>(f.Services);
+        var worker = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<RoleStage.Server.Stages.AutoMemoryWorker>(f.Services);
+        await f.DbAsync(async db => { (await db.Roles.FirstAsync(r => r.Id == x.Me.Id)).AutoMemory = true; return await db.SaveChangesAsync(); });
+        f.Ai.Respond = p => p.Contains("之後還想記得的重點") ? "記得他說下個月要離職" : FakeAi.Silent();
+        await Snapshot(x.C, [Chat("1014", "高志明", false, "跟你說")]);
+        await SetAsync(x.ClientId, "1014", c => { c.Mode = RelayMode.ReadOnly; c.NoMemory = true; });
+        await Read(x.C, "1014", "高志明", false, "跟你說", "下午 03:00", M("高志明", "跟你說", "下午 03:00"), M("高志明", "我下個月要離職", "下午 03:01"));
+        opt.AutoMemoryMinMessages = 1;
+        opt.AutoMemoryQuietMinutes = 0;
+        try
+        {
+            await worker.TickAsync(default);
+            Assert.Equal("", await f.DbAsync(db => db.Roles.Where(r => r.Id == x.Me.Id).Select(r => r.Memory).FirstAsync()));
+            await SetAsync(x.ClientId, "1014", c => c.NoMemory = false);
+            await worker.TickAsync(default);
+            Assert.EndsWith("記得他說下個月要離職", await f.DbAsync(db => db.Roles.Where(r => r.Id == x.Me.Id).Select(r => r.Memory).FirstAsync()));
+        }
+        finally
+        {
+            opt.AutoMemoryMinMessages = 6;
+            opt.AutoMemoryQuietMinutes = 30;
+        }
+    }
+
+    [Fact]
+    public async Task 從對話學習_整理成對話紀錄交給匯入對話_分身加上我的名字當別名()
+    {
+        var x = await SetupAsync();
+        f.Ai.Respond = _ => FakeAi.Silent();
+        await Snapshot(x.C, [Chat("g-15", "午餐團", true, "林冠宇：吃什麼")]);
+        await SetAsync(x.ClientId, "g-15", c => c.Mode = RelayMode.ReadOnly);
+        await Read(x.C, "g-15", "午餐團", true, "林冠宇：吃什麼", "上午 11:30",
+            M("林冠宇", "今天吃什麼", "上午 11:30"), M("", "我想吃拉麵，上次那家不錯", "上午 11:31", mine: true), M("陳怡君", "好啊我也要", "上午 11:32"));
+        var b = f.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await Html.LoginAsync(b);
+        var page = await b.GetStringAsync("/relay/learn?clientId=" + x.ClientId);
+        Assert.Contains("午餐團", page);
+        Assert.Contains("處理方式的說明", await b.GetStringAsync("/relay?clientId=" + x.ClientId));
+        var id = await f.DbAsync(db => db.RelayConversations.Where(c => c.ClientId == x.ClientId && c.Key == "g-15").Select(c => c.Id).FirstAsync());
+        var r = await Html.PostFormAsync(b, "/relay/learn?clientId=" + x.ClientId, "/relay/learn", new Dictionary<string, string> { ["clientId"] = x.ClientId.ToString(), ["ids"] = id.ToString() });
+        Assert.Equal(HttpStatusCode.Redirect, r.StatusCode);
+        var url = r.Headers.Location!.OriginalString;
+        Assert.StartsWith("/roles/convert?pending=", url);
+        var boot = await ScenarioImportTests.BootAsync(b, url);
+        var text = boot["text"]!.GetValue<string>();
+        Assert.Contains("【Team+ 群組：午餐團】", text);
+        Assert.Contains("林冠宇：今天吃什麼", text);
+        Assert.Contains("王小明：我想吃拉麵，上次那家不錯", text);
+        Assert.Contains("陳怡君：好啊我也要", text);
+        Assert.True(boot["autostart"]!.GetValue<bool>());
+        Assert.Contains("王小明", await f.DbAsync(db => db.Roles.Where(y => y.Id == x.Me.Id).Select(y => y.Aliases).FirstAsync()));
+    }
 }

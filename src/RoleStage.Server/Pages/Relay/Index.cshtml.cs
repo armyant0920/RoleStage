@@ -37,7 +37,8 @@ public class IndexModel(RoleStageDb db, RelayService relay, TimeProvider time) :
         ClientId = Client.Id;
         Profile = await db.RelayProfiles.AsNoTracking().FirstAsync(p => p.ClientId == Client.Id);
         Conversations = await db.RelayConversations.AsNoTracking().Where(c => c.ClientId == Client.Id)
-            .OrderByDescending(c => c.Mode != RelayMode.Record).ThenByDescending(c => c.UpdatedAt).ToListAsync();
+            .OrderByDescending(c => c.Mode == RelayMode.Auto || c.Mode == RelayMode.Draft || c.Mode == RelayMode.ReadOnly)
+            .ThenBy(c => c.Mode == RelayMode.Ignore).ThenByDescending(c => c.UpdatedAt).ToListAsync();
         Outbox = await relay.OutboxAsync(Client.Id, HttpContext.RequestAborted);
     }
 
@@ -74,5 +75,5 @@ public class IndexModel(RoleStageDb db, RelayService relay, TimeProvider time) :
         return Redirect("/relay?clientId=" + clientId);
     }
 
-    public static string ModeName(RelayMode m) => m switch { RelayMode.Auto => "自動送出", RelayMode.Draft => "寫草稿", _ => "只記錄" };
+    public static string ModeName(RelayMode m) => RelayModes.Of(m).Name;
 }

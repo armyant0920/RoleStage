@@ -328,6 +328,9 @@ namespace RoleStage.Data.SqlServer.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<bool>("NoMemory")
+                        .HasColumnType("bit");
+
                     b.Property<string>("Platform")
                         .IsRequired()
                         .HasMaxLength(16)

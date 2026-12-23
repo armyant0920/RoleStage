@@ -3,8 +3,21 @@
 @using RoleStage.Data.Entities
 @{ ViewData["Title"] = "代答"; }
 <h1>代答</h1>
-<p class="muted">瀏覽器擴充功能讀你在 Team+ 收到的訊息，依下面的規則，由「分身」角色以你的口吻寫回覆，擴充功能再替你送出。
-    沒設定過的對話只記錄列表上看得到的最後一則，不會打開、也不會回覆。安裝與設定見 README 的「Team+ 代答」。</p>
+<p class="muted">瀏覽器擴充功能讀你在 Team+ 收到的訊息，依每個對話的處理方式，由「分身」角色以你的口吻寫回覆，擴充功能再替你送出。
+    也可以在 Team+ 裡打開對話，直接在右下角的面板選處理方式。沒設定過的對話是「不代答」。安裝與設定見 README 的「Team+ 代答」。</p>
+<details class="card" open>
+    <summary><b>處理方式的說明</b></summary>
+    <table style="margin-top:8px">
+        <tr><th>處理方式</th><th>打開對話</th><th>存下什麼</th><th>回覆</th><th>拿來學習</th><th>寫進分身的記憶</th></tr>
+        @foreach (var m in RoleStage.Server.Relay.RelayModes.All)
+        {
+            <tr><td><b>@m.Name</b><div class="small muted">@m.Summary</div></td><td class="small">@m.Opens</td><td class="small">@m.Stores</td><td class="small">@m.Replies</td><td class="small">@m.Learn</td><td class="small">@m.Memory</td></tr>
+        }
+    </table>
+    <div class="small muted" style="margin-top:6px">「這個對話自己的紀錄」只在這個對話裡用得到：分身回這個對話時看最近的訊息當前文，點對話名稱可以看到。
+        「分身的記憶」是分身隨身帶著的，回覆任何對話都會帶上，所以寫進記憶的事可能在別的對話被提起；敏感的對話可以在對話頁勾「不寫進記憶」。
+        存下的內容都在你自己的 RoleStage 資料庫；分身寫回覆、整理記憶與學習時，用到的內容會送到你設定的 AI 來源。</div>
+</details>
 @if (Model.Client == null)
 {
     <div class="card">
@@ -62,6 +75,8 @@ else
     }
 
     <h2>對話（@Model.Conversations.Count）</h2>
+    <p class="small"><a class="btn" href="/relay/learn?clientId=@Model.Client.Id">從對話學習…</a>
+        <span class="muted">用「只讀不回」「寫草稿」「自動送出」存下的訊息，學你本人與聯絡人的人格與說話方式（先給你看，確認後才寫入角色）。</span></p>
     <input type="search" placeholder="搜尋對話名稱" aria-label="搜尋對話" data-relay-filter style="max-width:320px" />
     <table>
         <tr><th>對話</th><th>最後一則（列表上看到的）</th><th>處理方式</th><th></th></tr>
@@ -74,11 +89,11 @@ else
                     <form method="post" asp-page-handler="mode" style="margin:0">
                         <input type="hidden" name="id" value="@c.Id" />
                         <select name="mode" onchange="this.form.submit()" aria-label="處理方式">
-                            @foreach (var m in new[] { RelayMode.Record, RelayMode.Draft, RelayMode.Auto }) { <option value="@m" selected="@(c.Mode == m)">@RoleStage.Server.Pages.Relay.IndexModel.ModeName(m)</option> }
+                            @foreach (var m in RoleStage.Server.Relay.RelayModes.All) { <option value="@m.Mode" selected="@(c.Mode == m.Mode)">@m.Name</option> }
                         </select>
                     </form>
                 </td>
-                <td class="small">@(c.Include.Length > 0 || c.Exclude.Length > 0 || c.MentionOnly || c.ReplyHours.Length > 0 ? "有其他規則" : "")</td>
+                <td class="small">@(c.Include.Length > 0 || c.Exclude.Length > 0 || c.MentionOnly || c.ReplyHours.Length > 0 ? "有其他規則" : "")@(c.NoMemory ? "　不寫進記憶" : "")</td>
             </tr>
         }
         @if (Model.Conversations.Count == 0) { <tr><td colspan="4" class="muted">還沒有對話。打開 Team+ 網頁版，擴充功能會把對話列表送過來。</td></tr> }

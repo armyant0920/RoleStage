@@ -46,7 +46,7 @@ public sealed partial class RelayService(RoleStageDb db, StageService stages, St
 {
     public const string DefaultPlatform = "teamplus";
     /// <summary>程式資料夾裡 extensions/teamplus 的版本（manifest.json）。擴充功能比這個舊時，面板與「代答」頁提醒重新載入。</summary>
-    public const string AgentVersion = "0.2.0";
+    public const string AgentVersion = "0.3.0";
 
     /// <summary>擴充功能回報的版本（「擴充功能 0.2.0，…」），比目前的舊就傳回它。</summary>
     public static string? OutdatedAgent(string? agentInfo)
@@ -106,11 +106,14 @@ public sealed partial class RelayService(RoleStageDb db, StageService stages, St
             }
             if (!string.IsNullOrWhiteSpace(c.Name)) conv.Name = TextUtil.Clip(c.Name.Trim(), 200);
             conv.IsGroup = c.IsGroup;
-            conv.Preview = TextUtil.Clip((c.Preview ?? "").Trim(), 300);
-            conv.PreviewTime = TextUtil.Clip((c.Time ?? "").Trim(), 40);
-            conv.Unread = Math.Max(0, c.Unread);
+            // 忽略的對話：連預覽都不存
+            var ignore = conv.Mode == RelayMode.Ignore;
+            conv.Preview = ignore ? "" : TextUtil.Clip((c.Preview ?? "").Trim(), 300);
+            conv.PreviewTime = ignore ? "" : TextUtil.Clip((c.Time ?? "").Trim(), 40);
+            conv.Unread = ignore ? 0 : Math.Max(0, c.Unread);
             conv.UpdatedAt = Now;
-            if (conv.Mode != RelayMode.Record && !p.Paused && (conv.FirstReadAt == null || conv.ReadMark != Mark(conv.Preview, conv.PreviewTime))) read.Add(key);
+            var mark = Mark(c.Preview, c.Time);
+            if (RelayModes.Reads(conv.Mode) && !p.Paused && (conv.FirstReadAt == null || conv.ReadMark != mark)) read.Add(key);
         }
         await db.SaveChangesAsync(ct);
         var hasPersona = p.RoleId is int rid && await db.Roles.AnyAsync(r => r.Id == rid, ct);
@@ -125,6 +128,7 @@ public sealed partial class RelayService(RoleStageDb db, StageService stages, St
         var conv = await db.RelayConversations.FirstOrDefaultAsync(x => x.ClientId == clientId && x.Platform == platform && x.Key == key, ct)
             ?? throw new StageException(404, "conversation_not_found", "RoleStage 還沒看到這個對話，請稍等幾秒再試");
         conv.Mode = Enum.IsDefined(req.Mode) ? req.Mode : RelayMode.Record;
+        if (conv.Mode == RelayMode.Ignore) (conv.Preview, conv.PreviewTime, conv.Unread) = ("", "", 0);
         conv.UpdatedAt = Now;
         await db.SaveChangesAsync(ct);
         return conv.Mode;
@@ -155,6 +159,8 @@ public sealed partial class RelayService(RoleStageDb db, StageService stages, St
         if (key.Length == 0) throw new StageException(400, "key_required", "缺少對話代號");
         var p = await ProfileAsync(clientId, ct);
         var conv = await db.RelayConversations.FirstOrDefaultAsync(x => x.ClientId == clientId && x.Platform == platform && x.Key == key, ct);
+        // 不讀的處理方式（不代答、忽略）不存訊息
+        if (conv != null && !RelayModes.Reads(conv.Mode)) return new RelayMessagesResult(0, 0, false);
         if (conv == null)
         {
             conv = new RelayConversation { ClientId = clientId, Platform = platform, Key = key, CreatedAt = Now, UpdatedAt = Now };
@@ -263,7 +269,7 @@ public sealed partial class RelayService(RoleStageDb db, StageService stages, St
     /// </summary>
     public static bool Allows(RelayConversation conv, RelayProfile p, string? lastHumanText, DateTime utc, TimeZoneInfo zone)
     {
-        if (conv.Mode == RelayMode.Record || p.Paused) return false;
+        if (!RelayModes.Replies(conv.Mode) || p.Paused) return false;
         if (conv.ReplyHours.Length > 0 && !ReplyHours.IsOpen(conv.ReplyHours, utc, zone)) return false;
         var t = lastHumanText ?? "";
         var include = Words(conv.Include).ToList();

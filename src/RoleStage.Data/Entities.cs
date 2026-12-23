@@ -90,15 +90,19 @@ public enum StageChannel { None = 0, ChatNow = 1, Relay = 2 }
 /// </summary>
 public enum OutboundState { None = 0, Pending = 1, Sent = 2, Failed = 3, Draft = 4, Approved = 5 }
 
-/// <summary>代答對話的處理方式。</summary>
+/// <summary>代答對話的處理方式（介面上的說明見 RoleStage.Server 的 RelayModes）。</summary>
 public enum RelayMode
 {
-    /// <summary>只記錄（不打開對話、不回覆）。</summary>
+    /// <summary>不代答：只存列表上那一行預覽，不打開、不存訊息、不回覆。</summary>
     Record = 0,
     /// <summary>寫草稿，等使用者按送出。</summary>
     Draft = 1,
     /// <summary>自動送出（送出前等幾秒，可以取消）。</summary>
     Auto = 2,
+    /// <summary>只讀不回：打開並存下完整訊息（學習的材料），從不回覆。</summary>
+    ReadOnly = 3,
+    /// <summary>忽略：連預覽都不存，只留對話名稱。</summary>
+    Ignore = 4,
 }
 
 /// <summary>代答的整體設定（每個用戶端金鑰一份，也就是每個使用者的擴充功能）。</summary>
@@ -144,6 +148,8 @@ public class RelayConversation
     public string ReplyHours { get; set; } = "";
     /// <summary>這個對話用的分身（空白用整體設定）。</summary>
     public int? RoleId { get; set; }
+    /// <summary>不寫進記憶：分身的「自動累積記憶」略過這個對話（訊息仍存在這個對話自己的紀錄）。</summary>
+    public bool NoMemory { get; set; }
     /// <summary>列表上看到的最後一則（平台截短過）與時間、未讀數。</summary>
     public string Preview { get; set; } = "";
     public string PreviewTime { get; set; } = "";

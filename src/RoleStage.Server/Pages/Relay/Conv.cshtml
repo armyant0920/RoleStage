@@ -7,11 +7,9 @@
 @if (Model.Error != null) { <div class="alert err">@Model.Error</div> }
 <form method="post" class="card">
     <div class="row">
-        <div style="max-width:220px"><label>處理方式</label>
+        <div style="max-width:420px"><label>處理方式 <a class="small" href="/relay?clientId=@c.ClientId">（說明）</a></label>
             <select name="Mode">
-                <option value="@RelayMode.Record" selected="@(Model.Mode == RelayMode.Record)">只記錄（不打開、不回覆）</option>
-                <option value="@RelayMode.Draft" selected="@(Model.Mode == RelayMode.Draft)">寫草稿，等我按送出</option>
-                <option value="@RelayMode.Auto" selected="@(Model.Mode == RelayMode.Auto)">自動送出</option>
+                @foreach (var m in RoleStage.Server.Relay.RelayModes.All) { <option value="@m.Mode" selected="@(Model.Mode == m.Mode)">@m.Name：@m.Summary</option> }
             </select></div>
         <div><label>這個對話用的分身 <span class="small muted">空白用整體設定</span></label>
             <select name="RoleId"><option value="">（整體設定）</option>@foreach (var r in Model.Roles) { <option value="@r.Id" selected="@(Model.RoleId == r.Id)">@r.Name</option> }</select></div>
@@ -23,7 +21,9 @@
     <label>回覆時段 <span class="small muted">格式同角色的回覆時段，例如「一至五 09:00-18:00」；空白表示不限</span></label>
     <textarea name="Hours" rows="2" maxlength="300">@Model.Hours</textarea>
     @if (c.IsGroup) { <label class="chk"><input type="checkbox" name="MentionOnly" value="true" checked="@Model.MentionOnly" /><span style="white-space:nowrap">只在有人 @@我 時回</span></label> }
-    <div class="small muted">「只記錄」以外的對話，擴充功能會在列表有變動時打開它讀完整訊息（對方會看到已讀）。第一次讀到的舊訊息只當背景，不會回覆。</div>
+    <label class="chk"><input type="checkbox" name="NoMemory" value="true" checked="@Model.NoMemory" /><span style="white-space:nowrap">不寫進記憶</span>
+        <span class="small muted">訊息仍存在這個對話自己的紀錄（分身回這個對話時看得到），但分身的「自動累積記憶」不會把這個對話摘要進分身的記憶，所以不會被帶到其他對話</span></label>
+    <div class="small muted">「只讀不回」「寫草稿」「自動送出」的對話，擴充功能會在列表有變動時打開它讀完整訊息（對方會看到已讀）。第一次讀到的舊訊息只當背景，不會回覆。</div>
     <div class="actions"><button class="primary">儲存</button>@if (c.StageId is int sid) { <a class="btn" href="/host/@sid">打開主持頁</a> }</div>
 </form>
 <h2>讀到的訊息</h2>
