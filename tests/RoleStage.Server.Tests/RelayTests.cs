@@ -272,4 +272,27 @@ public class RelayTests(TestFactory f) : IClassFixture<TestFactory>
         await f.DbAsync(async db => { (await db.RelayProfiles.FirstAsync(p => p.ClientId == x.ClientId)).RoleId = null; return await db.SaveChangesAsync(); });
         Assert.False((await Snapshot(x.C, []))["hasPersona"]!.GetValue<bool>());
     }
+
+    [Fact]
+    public async Task 擴充功能是舊版時_代答頁提醒重新載入()
+    {
+        var x = await SetupAsync();
+        var r = await x.C.PostAsJsonAsync("/api/relay/snapshot", new { platform = "teamplus", me = "王小明", agent = "擴充功能 0.1.0，不切換對話", chats = Array.Empty<object>() });
+        Assert.Equal(RoleStage.Server.Relay.RelayService.AgentVersion, (await r.Content.ReadFromJsonAsync<JsonNode>())!["agentVersion"]!.GetValue<string>());
+        var b = f.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await Html.LoginAsync(b);
+        Assert.Contains("擴充功能是舊版（0.1.0）", await b.GetStringAsync("/relay?clientId=" + x.ClientId));
+        await x.C.PostAsJsonAsync("/api/relay/snapshot", new { platform = "teamplus", agent = "擴充功能 " + RoleStage.Server.Relay.RelayService.AgentVersion + "，不切換對話", chats = Array.Empty<object>() });
+        Assert.DoesNotContain("擴充功能是舊版", await b.GetStringAsync("/relay?clientId=" + x.ClientId));
+        // manifest.json 的版本和 RoleStage 認定的一致
+        var manifest = await File.ReadAllTextAsync(Path.Combine(FindRepoRoot(), "extensions", "teamplus", "manifest.json"));
+        Assert.Contains("\"version\": \"" + RoleStage.Server.Relay.RelayService.AgentVersion + "\"", manifest);
+    }
+
+    private static string FindRepoRoot()
+    {
+        var d = new DirectoryInfo(AppContext.BaseDirectory);
+        while (d != null && !File.Exists(Path.Combine(d.FullName, "RoleStage.sln"))) d = d.Parent;
+        return d!.FullName;
+    }
 }

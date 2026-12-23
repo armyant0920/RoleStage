@@ -7,7 +7,8 @@
   if (window.__rsRelay) return;
   window.__rsRelay = true;
 
-  const VERSION = '0.1.0';
+  // 和 manifest.json 的 version 相同；RoleStage 的「代答」頁會比對，太舊時提醒重新載入
+  const VERSION = '0.2.0';
   const TICK_MS = 3000;
   const MAX_MESSAGES = 40;
 
@@ -228,7 +229,7 @@
       '#rs-relay-panel select{font:inherit;font-size:12px;padding:2px 4px;border:1px solid #c8d0da;border-radius:6px;width:100%;margin:4px 0}' +
       '#rs-relay-panel a{color:#1673c9}' +
       '</style>' +
-      '<div class="hd"><span class="dot"></span><span>RoleStage 代答</span><span class="st" data-count style="margin-left:auto"></span></div>' +
+      '<div class="hd"><span class="dot"></span><span>RoleStage 代答</span><span class="st">' + VERSION + '</span><span class="st" data-count style="margin-left:auto"></span></div>' +
       '<div class="bd"><div class="st" data-status>啟動中…</div><div data-guide></div><div class="sec" data-here></div>' +
       '<div class="st" data-summary></div><div data-items></div>' +
       '<div class="ft"><button data-pause></button><button data-copy title="複製目前畫面的結構（文字、名字、網址都會換掉），用來調整擴充功能">複製畫面結構</button>' +
@@ -439,6 +440,10 @@
 
       const fresh = await api('GET', '/api/relay/outbox');
       if (fresh.ok) renderItems(fresh.data, waiting);
+      if (snap.data.agentVersion && snap.data.agentVersion !== VERSION) {
+        status('擴充功能有新版 ' + snap.data.agentVersion + '：到 chrome://extensions 對「RoleStage 代答」按重新載入，再重新整理這一頁', 'err');
+        return;
+      }
       const modes = snap.data.modes || {};
       renderHere(TP.openChat(TP.chats()), modes, !!snap.data.hasPersona);
       renderSummary(modes);

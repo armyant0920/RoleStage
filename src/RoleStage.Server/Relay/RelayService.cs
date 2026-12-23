@@ -19,7 +19,7 @@ public sealed record RelaySnapshotRequest(string? Platform, string? Me, string? 
 /// Read：要打開讀完整訊息的對話（依列表順序）；Paused：代答暫停中；HasPersona：選好分身了；
 /// Modes：列表上每個對話的處理方式（面板顯示、讓使用者直接在 Team+ 裡設定）。
 /// </summary>
-public sealed record RelaySnapshotResult(List<string> Read, bool Paused, bool HasPersona, Dictionary<string, RelayMode> Modes);
+public sealed record RelaySnapshotResult(List<string> Read, bool Paused, bool HasPersona, Dictionary<string, RelayMode> Modes, string AgentVersion);
 
 public sealed record RelayModeRequest(string? Platform, string Key, RelayMode Mode);
 
@@ -45,6 +45,19 @@ public sealed record RelayOutbox(bool Paused, List<RelayOutItem> Send, List<Rela
 public sealed partial class RelayService(RoleStageDb db, StageService stages, StageStore store, TimeProvider time)
 {
     public const string DefaultPlatform = "teamplus";
+    /// <summary>程式資料夾裡 extensions/teamplus 的版本（manifest.json）。擴充功能比這個舊時，面板與「代答」頁提醒重新載入。</summary>
+    public const string AgentVersion = "0.2.0";
+
+    /// <summary>擴充功能回報的版本（「擴充功能 0.2.0，…」），比目前的舊就傳回它。</summary>
+    public static string? OutdatedAgent(string? agentInfo)
+    {
+        var m = AgentVersionText().Match(agentInfo ?? "");
+        if (!m.Success) return null;
+        return Version.TryParse(m.Groups[1].Value, out var v) && v < Version.Parse(AgentVersion) ? m.Groups[1].Value : null;
+    }
+
+    [GeneratedRegex(@"擴充功能\s*(\d+\.\d+\.\d+)")]
+    private static partial Regex AgentVersionText();
     /// <summary>訊息的 ExternalId 前綴：平台上的訊息（以內容辨認）與我們送出、還沒在畫面上對到的。</summary>
     public const string MessagePrefix = "rl-", SentPrefix = "rl-sent-";
     /// <summary>第一次讀一個對話時，只留最近幾則當背景。</summary>
@@ -101,7 +114,7 @@ public sealed partial class RelayService(RoleStageDb db, StageService stages, St
         }
         await db.SaveChangesAsync(ct);
         var hasPersona = p.RoleId is int rid && await db.Roles.AnyAsync(r => r.Id == rid, ct);
-        return new RelaySnapshotResult(read, p.Paused, hasPersona, existing.Values.ToDictionary(c => c.Key, c => c.Mode));
+        return new RelaySnapshotResult(read, p.Paused, hasPersona, existing.Values.ToDictionary(c => c.Key, c => c.Mode), AgentVersion);
     }
 
     /// <summary>在面板直接設定一個對話的處理方式（對話要先出現在列表上）。</summary>

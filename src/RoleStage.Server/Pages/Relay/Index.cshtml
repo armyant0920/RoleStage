@@ -33,6 +33,11 @@ else
             <div style="max-width:200px"><label>每小時最多自動送出</label><input type="number" name="hourlyCap" min="0" max="500" value="@p.HourlyCap" /></div>
         </div>
         <label class="chk"><input type="checkbox" name="paused" value="true" checked="@p.Paused" /><span style="white-space:nowrap">暫停代答</span> <span class="small muted">不產生回覆；已排好的自動回覆改成草稿</span></label>
+        @if (RoleStage.Server.Relay.RelayService.OutdatedAgent(p.AgentInfo) is string old)
+        {
+            <div class="alert err">瀏覽器裡的擴充功能是舊版（@old），目前是 @RoleStage.Server.Relay.RelayService.AgentVersion：
+                到 <code>chrome://extensions</code>（Edge 是 <code>edge://extensions</code>）對「RoleStage 代答（Team+）」按「重新載入」，再重新整理 Team+ 網頁版。</div>
+        }
         <div class="small muted">擴充功能：<span data-relay-status>@seen</span>@(p.MeName.Length > 0 ? "　你在 Team+ 的名字：" + p.MeName : "")@(p.AgentInfo != null ? "　" + p.AgentInfo : "")</div>
         <div class="actions"><button class="primary">儲存</button></div>
     </form>
