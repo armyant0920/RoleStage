@@ -272,7 +272,8 @@ public sealed class StageService(RoleStageDb db, StageStore store, StageEngine e
     }
 
     /// <summary>真人在公開面板上說話。重複的 externalId 只記一次（傳回 false）。</summary>
-    public async Task<(StageMessage Message, bool Created)> PostHumanAsync(Stage s, HumanInput h, string text, string? externalId, CancellationToken ct, IEnumerable<long>? imageIds = null)
+    /// <summary>真人說話。trigger=false 時只記下來，不開始輪流發言（例如代答第一次讀到的舊訊息）。</summary>
+    public async Task<(StageMessage Message, bool Created)> PostHumanAsync(Stage s, HumanInput h, string text, string? externalId, CancellationToken ct, IEnumerable<long>? imageIds = null, bool trigger = true)
     {
         text = (text ?? "").Trim();
         var imgs = imageIds?.ToList() ?? [];
@@ -290,7 +291,7 @@ public sealed class StageService(RoleStageDb db, StageStore store, StageEngine e
             StageId = s.Id, Kind = MessageKind.Human, HumanId = human.Id, SpeakerName = human.Name, Text = TextUtil.Clip(text, 4000), ExternalId = externalId,
             ImageIds = claimed.Count > 0 ? ImageIdList.Join(claimed) : null,
         }, ct);
-        if (s.Status == StageStatus.Open) engine.OnPublicInput(s.Id);
+        if (s.Status == StageStatus.Open && trigger) engine.OnPublicInput(s.Id);
         return (m, true);
     }
 

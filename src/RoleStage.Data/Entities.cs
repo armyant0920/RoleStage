@@ -82,10 +82,79 @@ public class ChatNowBot
 public enum StagePacing { Fast = 0, Human = 1, Instant = 2 }
 
 /// <summary>場次接到哪個外部聊天平台（通道）。</summary>
-public enum StageChannel { None = 0, ChatNow = 1 }
+/// <summary>場次接到哪個外部平台。Relay 是「代答」：瀏覽器擴充功能讀使用者自己帳號收到的訊息，代替他回覆（目前是 Team+）。</summary>
+public enum StageChannel { None = 0, ChatNow = 1, Relay = 2 }
 
-/// <summary>要送到外部平台的發言狀態。</summary>
-public enum OutboundState { None = 0, Pending = 1, Sent = 2, Failed = 3 }
+/// <summary>
+/// 要送到外部平台的發言狀態。Draft：代答的草稿，等使用者決定；Approved：草稿已核准，等擴充功能送出。
+/// </summary>
+public enum OutboundState { None = 0, Pending = 1, Sent = 2, Failed = 3, Draft = 4, Approved = 5 }
+
+/// <summary>代答對話的處理方式。</summary>
+public enum RelayMode
+{
+    /// <summary>只記錄（不打開對話、不回覆）。</summary>
+    Record = 0,
+    /// <summary>寫草稿，等使用者按送出。</summary>
+    Draft = 1,
+    /// <summary>自動送出（送出前等幾秒，可以取消）。</summary>
+    Auto = 2,
+}
+
+/// <summary>代答的整體設定（每個用戶端金鑰一份，也就是每個使用者的擴充功能）。</summary>
+public class RelayProfile
+{
+    public int ClientId { get; set; }
+    /// <summary>平台上的自己（擴充功能從頁面讀到的顯示名稱），用來判斷「@我」。</summary>
+    public string MeName { get; set; } = "";
+    /// <summary>代表自己回覆的角色（分身）。</summary>
+    public int? RoleId { get; set; }
+    /// <summary>自動送出前等幾秒（這段時間可以在面板取消）。</summary>
+    public int AutoDelaySeconds { get; set; } = 10;
+    /// <summary>每小時最多自動送出幾則；超過的改成草稿。</summary>
+    public int HourlyCap { get; set; } = 20;
+    /// <summary>暫停代答：不產生回覆，已排的自動回覆改成草稿。</summary>
+    public bool Paused { get; set; }
+    public DateTime? LastSeenAt { get; set; }
+    /// <summary>擴充功能回報的狀態（版本、是否允許切換對話）。</summary>
+    public string? AgentInfo { get; set; }
+}
+
+/// <summary>代答的一個對話（個人或群組）。訊息存在對應的場次。</summary>
+public class RelayConversation
+{
+    public int Id { get; set; }
+    public int ClientId { get; set; }
+    /// <summary>平台（teamplus）。</summary>
+    public string Platform { get; set; } = "";
+    /// <summary>平台上的對話代號（Team+ 的 data-key）。</summary>
+    public string Key { get; set; } = "";
+    public string Name { get; set; } = "";
+    public bool IsGroup { get; set; }
+    /// <summary>存訊息的場次（第一次讀到訊息時才建立）。</summary>
+    public int? StageId { get; set; }
+    public RelayMode Mode { get; set; }
+    /// <summary>含這些字（逗號或換行分隔，任一個）才回；空白表示不限。</summary>
+    public string Include { get; set; } = "";
+    /// <summary>含這些字就不回。</summary>
+    public string Exclude { get; set; } = "";
+    /// <summary>群組裡只在被 @ 時回。</summary>
+    public bool MentionOnly { get; set; }
+    /// <summary>回覆時段（格式同角色的回覆時段）；空白表示不限。</summary>
+    public string ReplyHours { get; set; } = "";
+    /// <summary>這個對話用的分身（空白用整體設定）。</summary>
+    public int? RoleId { get; set; }
+    /// <summary>列表上看到的最後一則（平台截短過）與時間、未讀數。</summary>
+    public string Preview { get; set; } = "";
+    public string PreviewTime { get; set; } = "";
+    public int Unread { get; set; }
+    /// <summary>上次讀完整個對話時的列表內容；和現在不同就要再讀。</summary>
+    public string ReadMark { get; set; } = "";
+    /// <summary>第一次讀完整個對話的時間；之前的訊息只當背景，不回覆。</summary>
+    public DateTime? FirstReadAt { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+}
 
 /// <summary>角色庫中的角色。</summary>
 public class Role

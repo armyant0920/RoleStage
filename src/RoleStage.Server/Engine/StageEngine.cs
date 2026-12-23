@@ -76,6 +76,15 @@ public sealed class StageEngine(
         var s = await StageSnapshot.LoadAsync(db, stageId, Now, Stopping);
         if (s == null) return null;
         s.Hands = State(stageId).Hands.ToList();
+        // 代答：對話的規則（模式、暫停、時段、關鍵字、只在被 @ 時）不允許時，分身不在
+        if (s.Channel == StageChannel.Relay)
+        {
+            var conv = await db.RelayConversations.AsNoTracking().FirstOrDefaultAsync(x => x.StageId == stageId, Stopping);
+            var profile = conv == null ? null : await db.RelayProfiles.AsNoTracking().FirstOrDefaultAsync(x => x.ClientId == conv.ClientId, Stopping);
+            var lastHuman = s.Messages.LastOrDefault(m => m.IsHuman && !m.Retracted)?.Text;
+            if (conv == null || profile == null || !RoleStage.Server.Relay.RelayService.Allows(conv, profile, lastHuman, Now, ReplyHours.Zone(opt.TimeZone)))
+                s.Roles = s.Roles.Select(r => r with { Away = true }).ToList();
+        }
         // 接到聊天群組的場次：回覆時段外的角色不在（不問他、不等他）
         if (s.Channel != StageChannel.None && s.Roles.Any(r => r.Hours.Length > 0))
         {
@@ -540,6 +549,8 @@ public sealed class StageEngine(
                 st.Hands = want.Where(x => x.RoleId != sp[0].RoleId).Select(x => x.RoleId).ToList();
                 await SpeakAsync(s, sp[0], round);
                 st.AiTurns++;
+                // 代答：分身是使用者本人，回完就等對方，不會自己接著再講
+                if (s.Channel == StageChannel.Relay) break;
                 // 說話的人在等真人回應：停在這裡，不再問所有人
                 if (!s.Spectate && PromptBuilder.IsHumanRef(s, sp[0].ExpectReply))
                 {

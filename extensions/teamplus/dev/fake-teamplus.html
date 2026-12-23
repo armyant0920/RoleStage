@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<!--
+  假的 Team+ 網頁版：照真實頁面的結構（class 名稱、層次）做的最小版本，內容全是虛構的，
+  用來在沒有 Team+ 的環境測試擴充功能。別人傳來的訊息的結構是推測的（真實樣本只有自己的訊息），
+  拿到真實結構後要一起更新。測試用：window.fakeIncoming(key, sender, text)。
+-->
+<html lang="zh-Hant">
+<head><meta charset="utf-8" /><title>team+（測試）</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 0; }
+  #wrapper { display: flex; height: 100vh; }
+  #sidebar { width: 300px; border-right: 1px solid #ddd; overflow: auto; }
+  #main { flex: 1; display: flex; flex-direction: column; }
+  .logSection { padding: 8px; border-bottom: 1px solid #eee; cursor: pointer; }
+  .chatMessagePart { display: none; flex: 1; flex-direction: column; }
+  .chatMessagePart.showMessage { display: flex; }
+  .chatMsgList { flex: 1; overflow: auto; padding: 8px; }
+  .myMsg { text-align: right; }
+  .contentEditBox { border: 1px solid #ccc; min-height: 40px; padding: 4px; }
+  .sendChatMsgBtnBox { display: inline-block; padding: 4px 10px; border: 1px solid #888; cursor: pointer; }
+</style></head>
+<body>
+<div id="container"><div id="wrapper">
+  <div id="sidebar">
+    <div id="userInfo"><span class="userNameView"><span class="userName">王小明</span></span></div>
+    <div class="TabBox" id="chatLogTab"><ul class="tabs"><li><a href="#chatLog" class="current">交談紀錄</a></li><li><a href="#chatRoomList">交談群組</a></li></ul></div>
+    <div id="divPersonalLogPane" class="pane"><div id="divPersonalLogMain"><div class="jspPane"><div class="scrollLogBox" id="list"></div></div></div></div>
+  </div>
+  <div id="main"><div id="chatMessageCollection">
+    <div class="emptyChatContent">請點選交談紀錄列表</div>
+    <div class="chatMessagePart">
+      <div class="chatMsgHeader"><div class="chatMsgName"><div class="nameSpan"><div class="chatShowName"><div class="txt" id="headName"></div><div class="txt" id="headCount"></div></div></div></div></div>
+      <div class="messageDropzone"><div class="chatMsgListContainer"><div class="chatMsgList"><div class="jspContainer"><div class="jspPane" id="msgs"></div></div></div></div></div>
+      <div class="chatRoomBottomPane"><div class="sendChatMsgBox"><div class="contentBlock"><div contenteditable="true" class="contentEditBox"><div class="line"><span class="text"><br></span></div></div></div></div>
+        <div class="sendChatMsgBtnBox disabled">送出</div></div>
+    </div>
+  </div></div>
+</div></div>
+<script>
+(function () {
+  const chats = [
+    { key: 'superHub', name: '訊息情報', group: false, msgs: [] },
+    { key: '1001', name: '李大華', group: false, msgs: [{ date: '2026-12-22', time: '下午 05:10', who: '李大華', text: '明天見' }] },
+    { key: '3f2a9c10-0b1d-4e5f-9a7b-1c2d3e4f5a6b', name: '專案群組', group: true, count: 5, msgs: [{ date: '2026-12-22', time: '下午 04:00', who: '陳美玲', text: '大家辛苦了' }] },
+    { key: '1002', name: '張志成', group: false, msgs: [{ date: '2026-12-21', time: '上午 09:00', who: '', mine: true, text: '收到' }] },
+  ];
+  let openKey = null;
+  const esc = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  const last = c => c.msgs[c.msgs.length - 1];
+  function preview(c) {
+    const m = last(c);
+    if (!m) return '';
+    return (m.mine ? '您：' : c.group ? m.who + '：' : '') + m.text;
+  }
+  function renderList() {
+    document.getElementById('list').innerHTML = chats.map(c =>
+      '<div class="logSection personalLogSection' + (c.unread ? ' hasUnread' : '') + '" data-key="' + c.key + '"><div class="contentBox">' +
+      '<div class="chatName" title="' + c.name + '"><div class="chatShowName"><div class="txt">' + esc(c.name) + '</div>' + (c.group ? '<div class="txt">(' + c.count + ')</div>' : '') + '</div></div>' +
+      '<div class="content">' + esc(preview(c)) + '</div><div class="sendTime">' + (last(c) ? last(c).time : '') + '</div></div>' +
+      (c.unread ? '<span class="unreadCount">' + c.unread + '</span>' : '') + '</div>').join('');
+  }
+  function renderMsgs() {
+    const c = chats.find(x => x.key === openKey);
+    if (!c) return;
+    document.getElementById('headName').textContent = c.name;
+    document.getElementById('headCount').textContent = c.group ? '(' + c.count + ')' : '';
+    let date = '';
+    const html = [];
+    for (const m of c.msgs) {
+      if (m.date !== date) { date = m.date; html.push('<div class="date chatMsgPart systemMessage ignorePart"><div>' + date + '</div></div>'); }
+      const body = '<div class="chatMsgContentPart"><div class="chatMsgContentHorm text"><div class="chatMsgContent"><div class="messageContentPane"><div class="textTruncateBox">' +
+        esc(m.text).replace(/\n/g, '<br>') + '</div></div></div><div class="chatInfo"><div class="chatRead"></div><div class="chatFlag"><div class="chatTime">' + m.time + '</div></div></div></div></div>';
+      html.push(m.mine
+        ? '<div class="chatMsgPart hasOption"><div class="myMsg">' + body + '</div></div>'
+        : '<div class="chatMsgPart hasOption"><div class="otherMsg"><div class="chatMsgUserIcon"><img title="' + m.who + '" alt=""></div><div class="chatMsgUserName">' + esc(m.who) + '</div>' + body + '</div></div>');
+    }
+    document.getElementById('msgs').innerHTML = html.join('');
+  }
+  function open(key) {
+    openKey = key;
+    const c = chats.find(x => x.key === key);
+    c.unread = 0;
+    document.querySelector('.chatMessagePart').classList.add('showMessage');
+    renderList(); renderMsgs();
+  }
+  function now() { const d = new Date(); const h = d.getHours(); return (h < 12 ? '上午 ' : '下午 ') + String(h % 12 || 12).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+  function today() { const d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
+  document.getElementById('list').addEventListener('click', e => { const s = e.target.closest('.logSection'); if (s) open(s.dataset.key); });
+  const box = document.querySelector('.contentEditBox');
+  const btn = document.querySelector('.sendChatMsgBtnBox');
+  box.addEventListener('input', () => btn.classList.toggle('disabled', !box.innerText.trim()));
+  function send() {
+    const text = box.innerText.replace(/\n+$/, '').trim();
+    if (!text || !openKey) return;
+    const c = chats.find(x => x.key === openKey);
+    c.msgs.push({ date: today(), time: now(), who: '', mine: true, text });
+    window.fakeSent = (window.fakeSent || []).concat([{ key: openKey, text }]);
+    box.innerHTML = '<div class="line"><span class="text"><br></span></div>';
+    btn.classList.add('disabled');
+    renderList(); renderMsgs();
+  }
+  btn.addEventListener('click', send);
+  box.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
+  window.fakeIncoming = (key, who, text) => {
+    const c = chats.find(x => x.key === key);
+    c.msgs.push({ date: today(), time: now(), who, text });
+    if (openKey !== key) c.unread = (c.unread || 0) + 1;
+    chats.splice(chats.indexOf(c), 1); chats.splice(1, 0, c);
+    renderList(); if (openKey === key) renderMsgs();
+  };
+  window.fakeOpen = open;
+  renderList();
+})();
+</script>
+</body>
+</html>

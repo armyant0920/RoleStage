@@ -24,6 +24,8 @@ public class RoleStageDb(DbContextOptions<RoleStageDb> options) : DbContext(opti
     public DbSet<StageMessage> StageMessages => Set<StageMessage>();
     public DbSet<Thought> Thoughts => Set<Thought>();
     public DbSet<SelfCheck> SelfChecks => Set<SelfCheck>();
+    public DbSet<RelayProfile> RelayProfiles => Set<RelayProfile>();
+    public DbSet<RelayConversation> RelayConversations => Set<RelayConversation>();
     public DbSet<PromptLog> PromptLogs => Set<PromptLog>();
 
     /// <summary>時間一律存 UTC；從資料庫讀回時標成 UTC，序列化時才會帶 Z。</summary>
@@ -63,6 +65,28 @@ public class RoleStageDb(DbContextOptions<RoleStageDb> options) : DbContext(opti
             e.HasIndex(x => x.KeyHash).IsUnique();
             e.Property(x => x.KeyHint).HasMaxLength(16);
             e.Property(x => x.ChatNowUrl).HasMaxLength(300);
+        });
+        b.Entity<RelayProfile>(e =>
+        {
+            e.HasKey(x => x.ClientId);
+            e.Property(x => x.MeName).HasMaxLength(100);
+            e.Property(x => x.AgentInfo).HasMaxLength(300);
+            e.HasOne<ApiClient>().WithMany().HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<RelayConversation>(e =>
+        {
+            e.HasIndex(x => new { x.ClientId, x.Platform, x.Key }).IsUnique();
+            e.HasIndex(x => x.StageId).IsUnique();
+            e.Property(x => x.Platform).HasMaxLength(16);
+            e.Property(x => x.Key).HasMaxLength(100);
+            e.Property(x => x.Name).HasMaxLength(200);
+            e.Property(x => x.Include).HasMaxLength(500);
+            e.Property(x => x.Exclude).HasMaxLength(500);
+            e.Property(x => x.ReplyHours).HasMaxLength(300);
+            e.Property(x => x.Preview).HasMaxLength(300);
+            e.Property(x => x.PreviewTime).HasMaxLength(40);
+            e.Property(x => x.ReadMark).HasMaxLength(400);
+            e.HasOne<Stage>().WithMany().HasForeignKey(x => x.StageId).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<ChatNowBot>(e =>
         {

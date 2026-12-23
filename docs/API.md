@@ -161,6 +161,20 @@ ChatNow 以自己的用戶端金鑰呼叫（不需要主持權限）。完整的
 - **在線與回覆時段**：每分鐘（`Engine:PresenceSeconds`）以 `PUT /api/me/presence` 替回覆時段內的角色回報在線，時段結束時回報離線；
   RoleStage 停了，ChatNow 會在 3 分鐘後自動當成離線。角色的回覆時段在角色編輯頁設定，時區是 `Engine:TimeZone`（預設 `Asia/Taipei`）。
 
+## 代答（瀏覽器擴充功能）
+
+Team+ 代答的擴充功能以自己的用戶端金鑰呼叫。每個用戶端金鑰是一個使用者（一套分身與規則），規則在 RoleStage 的「代答」頁設定。
+
+| 方法 | 路徑 | 說明 |
+|---|---|---|
+| POST | `/api/relay/snapshot` | `{ platform, me, agent, chats: [{ key, name, isGroup, preview, time, unread }] }`：對話列表。回應 `{ read: [key…], paused }`：要打開讀完整訊息的對話（處理方式不是「只記錄」、列表上有變動或還沒讀過）。 |
+| POST | `/api/relay/messages` | `{ platform, key, name, isGroup, preview, time, messages: [{ date, time, sender, text, mine }] }`：打開的對話裡看得到的訊息（由舊到新）。平台沒有訊息編號，以日期、時間、傳送者與內容辨認，重送不會重複；第一次讀到的只當背景（回應 `history: true`）；`mine` 的訊息對到我們送出的那則，或記成分身說過的。 |
+| GET | `/api/relay/outbox` | `{ paused, send: [{ id, key, name, text, sendAfter }], drafts: [{ id, conversationId, key, name, text, createdAt, note }] }`。`sendAfter` 之後送出。自動回覆在這裡把關：草稿模式、暫停、超過每小時上限、超過 10 分鐘沒送的改成草稿。 |
+| POST | `/api/relay/outbox/{id}/ack` | `{ ok, error }`：送出的結果；失敗的原因會出現在主持頁。 |
+| POST | `/api/relay/outbox/{id}/hold` | 倒數中取消自動送出（改成草稿）。 |
+| POST | `/api/relay/drafts/{id}/approve` | `{ text }`：核准草稿（可以改內容）。 |
+| POST | `/api/relay/drafts/{id}/reject` | 不要這則草稿（刪掉，分身之後不會當成自己說過）。 |
+
 ## 主持人 API
 
 路徑都在 `/api/stages/{id}/host` 下。需要有主持權限的金鑰，或主持頁的登入（Cookie；POST／PUT／DELETE 要帶 `X-RoleStage: 1` 標頭）。這些 API 會回傳私密內容，**不要給一般用戶端主持權限**。

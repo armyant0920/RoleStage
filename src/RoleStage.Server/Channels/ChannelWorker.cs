@@ -132,7 +132,8 @@ public sealed class ChannelWorker(IServiceScopeFactory scopes, StageStore store,
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<RoleStageDb>();
         var s = await db.Stages.Include(x => x.Roles).Include(x => x.Humans).FirstOrDefaultAsync(x => x.Id == stageId, stop);
-        if (s == null) return;
+        // 代答的回覆由瀏覽器擴充功能來取（GET /api/relay/outbox），不從這裡送
+        if (s == null || s.Channel == StageChannel.Relay) return;
         var channel = scope.ServiceProvider.GetServices<IStageChannel>().FirstOrDefault(c => c.Kind == s.Channel);
         var pending = await db.StageMessages.Where(m => m.StageId == stageId && m.OutboundState == OutboundState.Pending).OrderBy(m => m.Seq).ToListAsync(stop);
         foreach (var m in pending)

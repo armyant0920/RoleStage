@@ -1,0 +1,97 @@
+// 擴充功能端到端：假的 Team+ 頁 ↔ 擴充功能 ↔ RoleStage ↔ 假的 AI（內容全是虛構的）。
+// 需要：RoleStage 在 http://localhost:5280 執行（管理員 admin / admin-password，預設 AI 來源回角色 JSON），
+// 這個資料夾以 http://localhost:5399 提供（例如 python3 -m http.server 5399），以及已安裝的 Playwright 與 Chromium。
+// 執行：node e2e.js（用新的瀏覽器設定檔，會在 RoleStage 建一個「Team+ 擴充功能（測試）」用戶端與一個分身角色）
+const { chromium } = require('playwright');
+const path = require('path');
+const RS = 'http://localhost:5280', TP = 'http://localhost:5399/fake-teamplus.html';
+const EXT = path.resolve(__dirname, '..');
+const out = require('os').tmpdir() + '/rs-teamplus-e2e-';
+const ok = (c, w) => console.log((c ? '✔ ' : '✘ ') + w);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function until(f, ms, what) { const end = Date.now() + ms; while (Date.now() < end) { if (await f()) return true; await sleep(500); } console.log('  （等不到：' + what + '）'); return false; }
+(async () => {
+  const ctx = await chromium.launchPersistentContext(out + 'profile-' + Date.now(), {
+    headless: true, channel: 'chromium', viewport: { width: 1280, height: 800 },
+    args: ['--disable-extensions-except=' + EXT, '--load-extension=' + EXT],
+  });
+  let [sw] = ctx.serviceWorkers();
+  if (!sw) sw = await ctx.waitForEvent('serviceworker');
+  const extId = sw.url().split('/')[2];
+  ok(!!extId, '擴充功能已載入：' + extId);
+
+  // RoleStage：登入、建立用戶端金鑰、分身角色
+  const rs = await ctx.newPage();
+  await rs.goto(RS + '/login'); await rs.fill('input[name=UserName]', 'admin'); await rs.fill('input[name=Password]', 'admin-password'); await rs.click('button.primary');
+  await rs.goto(RS + '/clients');
+  await rs.fill('form[action*="handler=create"] input[name=Name]', 'Team+ 擴充功能（測試）');
+  await rs.click('form[action*="handler=create"] button');
+  const key = (await rs.textContent('.secret')).trim();
+  ok(key.startsWith('rsk_'), '建立用戶端金鑰');
+  await rs.goto(RS + '/roles/edit');
+  const meName = '王小明的分身' + Date.now().toString().slice(-4);
+  await rs.fill('input[name="Role.Name"]', meName);
+  await rs.fill('textarea[name="Role.Persona"]', '後端工程師王小明（虛構），說話簡短有禮');
+  await Promise.all([rs.waitForURL(/\/roles(\?|$)/), rs.click('button.primary:has-text("儲存")')]);
+
+  // 擴充功能的設定頁
+  const opt = await ctx.newPage();
+  await opt.goto('chrome-extension://' + extId + '/options.html');
+  await opt.fill('#rsUrl', RS); await opt.fill('#key', key); await opt.fill('#tpUrl', TP); await opt.check('#allowSwitch');
+  await opt.click('#test');
+  await opt.waitForFunction(() => document.getElementById('msg').textContent.length > 0);
+  ok((await opt.textContent('#msg')).includes('連線成功'), '設定頁「測試連線」：' + await opt.textContent('#msg'));
+  await opt.click('#save');
+  await opt.waitForFunction(() => document.getElementById('msg').textContent.includes('已儲存'));
+  ok(true, '設定頁：' + await opt.textContent('#msg'));
+
+  // 假的 Team+：面板出現、連上
+  const tp = await ctx.newPage();
+  await tp.goto(TP);
+  await tp.waitForSelector('#rs-relay-panel', { timeout: 10000 });
+  ok(await until(async () => (await tp.textContent('#rs-relay-panel [data-status]')).includes('已連線'), 15000, '面板連線'), '面板：' + await tp.textContent('#rs-relay-panel [data-status]'));
+
+  // RoleStage 代答頁：選分身、自動送出前等 2 秒；李大華設成自動
+  await rs.goto(RS + '/relay');
+  ok(await rs.locator('tr[data-name="李大華"]').count() === 1, '代答頁列出 Team+ 的對話：' + (await rs.locator('tr[data-name]').count()) + ' 個（訊息情報不算）');
+  await rs.selectOption('select[name=roleId]', { label: meName });
+  await rs.fill('input[name=autoDelaySeconds]', '2');
+  await Promise.all([rs.waitForLoadState(), rs.click('form[action*="handler=settings"] button.primary')]);
+  await Promise.all([rs.waitForLoadState(), rs.selectOption('tr[data-name="李大華"] select[name=mode]', 'Auto')]);
+  ok(await rs.inputValue('tr[data-name="李大華"] select[name=mode]') === 'Auto', '李大華設成「自動送出」');
+
+  // 第一次讀：舊訊息只當背景
+  const convId = (await rs.getAttribute('tr[data-name="李大華"] a', 'href')).split('/').pop();
+  ok(await until(async () => { await rs.goto(RS + '/relay/conv/' + convId); return (await rs.locator('td', { hasText: '明天見' }).count()) > 0; }, 20000, '第一次讀'), '擴充功能打開對話讀到舊訊息（只當背景）');
+
+  // 新訊息：分身回覆、擴充功能打字送出
+  await tp.evaluate(() => window.fakeIncoming('1001', '李大華', '明天的會議改到幾點？'));
+  const sent = await until(async () => ((await tp.evaluate(() => window.fakeSent || [])).some(s => s.key === '1001')), 60000, '自動回覆送出');
+  const fs1 = await tp.evaluate(() => window.fakeSent || []);
+  ok(sent, '自動回覆送進 Team+：' + JSON.stringify(fs1));
+  ok(await until(async () => { await rs.goto(RS + '/relay/conv/' + convId); return (await rs.content()).includes('已送出'); }, 15000, '已送出'), 'RoleStage 記成「已送出」，畫面上那則也對到了');
+  const roleRows = await rs.locator('td', { hasText: '好，我看一下' }).count();
+  ok(roleRows === 1, '回覆只記一次（' + roleRows + '）');
+  await tp.screenshot({ path: out + '1-auto.png' });
+
+  // 群組：寫草稿，在面板按送出
+  await rs.goto(RS + '/relay');
+  await Promise.all([rs.waitForLoadState(), rs.selectOption('tr[data-name="專案群組"] select[name=mode]', 'Draft')]);
+  const gid = (await rs.getAttribute('tr[data-name="專案群組"] a', 'href')).split('/').pop();
+  ok(await until(async () => { await rs.goto(RS + '/relay/conv/' + gid); return (await rs.locator('td', { hasText: '大家辛苦了' }).count()) > 0; }, 20000, '群組第一次讀'), '群組讀到舊訊息');
+  await tp.evaluate(() => window.fakeIncoming('3f2a9c10-0b1d-4e5f-9a7b-1c2d3e4f5a6b', '陳美玲', '@王小明 報表幫我看一下'));
+  ok(await until(async () => (await tp.locator('#rs-relay-panel [data-approve]').count()) > 0, 60000, '草稿出現在面板'), '草稿出現在面板');
+  await tp.screenshot({ path: out + '2-draft.png' });
+  const before = (await tp.evaluate(() => window.fakeSent || [])).length;
+  await tp.click('#rs-relay-panel [data-approve]');
+  ok(await until(async () => (await tp.evaluate(() => window.fakeSent || [])).length > before, 20000, '核准後送出'), '在面板按「送出」後送進群組');
+  // 群組裡的傳送者
+  await rs.goto(RS + '/relay/conv/' + gid);
+  ok((await rs.content()).includes('陳美玲'), '群組訊息的傳送者是陳美玲');
+  await rs.screenshot({ path: out + '3-conv.png', fullPage: true });
+  await rs.goto(RS + '/relay');
+  await rs.screenshot({ path: out + '4-relay.png', fullPage: true });
+  await sleep(1500);
+  ok(await rs.locator('#rs-relay-panel').count() === 0, '不是 Team+ 的頁面不出現面板');
+  await ctx.close();
+})().catch(e => { console.error(e); process.exit(1); });

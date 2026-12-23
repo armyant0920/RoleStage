@@ -1,0 +1,355 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
+using RoleStage.Data;
+using RoleStage.Data.Entities;
+using RoleStage.Server.Engine;
+using RoleStage.Server.Stages;
+
+namespace RoleStage.Server.Relay;
+
+/// <summary>擴充功能看到的一個對話（列表上的一列）。</summary>
+public sealed record RelayChatInput(string Key, string Name, bool IsGroup, string? Preview, string? Time, int Unread);
+
+/// <summary>擴充功能定期送來的對話列表。Me 是頁面上自己的名字；Agent 是擴充功能的狀態說明。</summary>
+public sealed record RelaySnapshotRequest(string? Platform, string? Me, string? Agent, List<RelayChatInput>? Chats);
+
+/// <summary>Read：要打開讀完整訊息的對話（依列表順序）；Paused：代答暫停中。</summary>
+public sealed record RelaySnapshotResult(List<string> Read, bool Paused);
+
+/// <summary>畫面上的一則訊息。Date 是畫面上的日期分隔，Time 是訊息旁的時間；平台沒有訊息編號，用這些加上內容辨認同一則。</summary>
+public sealed record RelayMsgInput(string? Date, string? Time, string? Sender, string? Text, bool Mine);
+
+/// <summary>打開的對話裡看得到的訊息（由舊到新）。Preview/Time 是讀的當下列表上的內容，用來判斷之後有沒有新訊息。</summary>
+public sealed record RelayMessagesRequest(string? Platform, string Key, string? Name, bool IsGroup, string? Preview, string? Time, List<RelayMsgInput>? Messages);
+
+public sealed record RelayMessagesResult(int Added, int Matched, bool History);
+
+/// <summary>要送出的回覆。SendAfter 之前可以在面板取消。</summary>
+public sealed record RelayOutItem(long Id, string Key, string Name, string Text, DateTime SendAfter);
+
+public sealed record RelayDraftItem(long Id, int ConversationId, string Key, string Name, string Text, DateTime CreatedAt, string? Note);
+
+public sealed record RelayOutbox(bool Paused, List<RelayOutItem> Send, List<RelayDraftItem> Drafts);
+
+/// <summary>
+/// 代答（DESIGN 4.6）：瀏覽器擴充功能讀使用者自己帳號收到的訊息，RoleStage 依使用者的規則，以「分身」角色寫回覆，
+/// 擴充功能再把回覆打進聊天軟體送出。每個對話對應一場，訊息、送出紀錄、記憶都沿用場次的機制。
+/// </summary>
+public sealed partial class RelayService(RoleStageDb db, StageService stages, StageStore store, TimeProvider time)
+{
+    public const string DefaultPlatform = "teamplus";
+    /// <summary>訊息的 ExternalId 前綴：平台上的訊息（以內容辨認）與我們送出、還沒在畫面上對到的。</summary>
+    public const string MessagePrefix = "rl-", SentPrefix = "rl-sent-";
+    /// <summary>第一次讀一個對話時，只留最近幾則當背景。</summary>
+    public const int HistoryKeep = 20;
+    /// <summary>自動回覆超過這麼久還沒送出（例如擴充功能關了），改成草稿。</summary>
+    public static readonly TimeSpan StaleAfter = TimeSpan.FromMinutes(10);
+
+    private DateTime Now => time.GetUtcNow().UtcDateTime;
+
+    private static string Platform(string? p) => string.IsNullOrWhiteSpace(p) ? DefaultPlatform : TextUtil.Clip(p.Trim().ToLowerInvariant(), 16);
+
+    public async Task<RelayProfile> ProfileAsync(int clientId, CancellationToken ct)
+    {
+        var p = await db.RelayProfiles.FirstOrDefaultAsync(x => x.ClientId == clientId, ct);
+        if (p != null) return p;
+        p = new RelayProfile { ClientId = clientId };
+        db.RelayProfiles.Add(p);
+        await db.SaveChangesAsync(ct);
+        return p;
+    }
+
+    /// <summary>列表上這一列的內容，和上次讀完時一樣就不用再讀。</summary>
+    public static string Mark(string? preview, string? time) => TextUtil.Clip((preview ?? "").Trim() + "|" + (time ?? "").Trim(), 400);
+
+    // ---------------- 對話列表 ----------------
+
+    public async Task<RelaySnapshotResult> SnapshotAsync(int clientId, RelaySnapshotRequest req, CancellationToken ct)
+    {
+        var platform = Platform(req.Platform);
+        var p = await ProfileAsync(clientId, ct);
+        if (!string.IsNullOrWhiteSpace(req.Me)) p.MeName = TextUtil.Clip(req.Me.Trim(), 100);
+        p.AgentInfo = string.IsNullOrWhiteSpace(req.Agent) ? p.AgentInfo : TextUtil.Clip(req.Agent.Trim(), 300);
+        p.LastSeenAt = Now;
+        var chats = (req.Chats ?? []).Where(c => !string.IsNullOrWhiteSpace(c.Key)).Take(300).ToList();
+        var keys = chats.Select(c => c.Key.Trim()).ToList();
+        var existing = await db.RelayConversations.Where(x => x.ClientId == clientId && x.Platform == platform && keys.Contains(x.Key)).ToDictionaryAsync(x => x.Key, ct);
+        var read = new List<string>();
+        foreach (var c in chats)
+        {
+            var key = TextUtil.Clip(c.Key.Trim(), 100);
+            if (!existing.TryGetValue(key, out var conv))
+            {
+                conv = new RelayConversation { ClientId = clientId, Platform = platform, Key = key, CreatedAt = Now };
+                db.RelayConversations.Add(conv);
+                existing[key] = conv;
+            }
+            if (!string.IsNullOrWhiteSpace(c.Name)) conv.Name = TextUtil.Clip(c.Name.Trim(), 200);
+            conv.IsGroup = c.IsGroup;
+            conv.Preview = TextUtil.Clip((c.Preview ?? "").Trim(), 300);
+            conv.PreviewTime = TextUtil.Clip((c.Time ?? "").Trim(), 40);
+            conv.Unread = Math.Max(0, c.Unread);
+            conv.UpdatedAt = Now;
+            if (conv.Mode != RelayMode.Record && !p.Paused && (conv.FirstReadAt == null || conv.ReadMark != Mark(conv.Preview, conv.PreviewTime))) read.Add(key);
+        }
+        await db.SaveChangesAsync(ct);
+        return new RelaySnapshotResult(read, p.Paused);
+    }
+
+    // ---------------- 訊息 ----------------
+
+    /// <summary>同一則訊息每次讀到的辨認碼（日期、時間、傳送者、內容，加上同樣內容的第幾則）。</summary>
+    public static string Fingerprint(string key, RelayMsgInput m, int occurrence)
+    {
+        var raw = string.Join("\u001f", key, m.Date ?? "", m.Time ?? "", m.Mine ? "\u0001me" : m.Sender ?? "", Normalize(m.Text), occurrence);
+        return MessagePrefix + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw)))[..32].ToLowerInvariant();
+    }
+
+    /// <summary>比對用：空白合併、去頭尾。</summary>
+    public static string Normalize(string? text) => Spaces().Replace((text ?? "").Trim(), " ");
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex Spaces();
+
+    private static string HumanId(string sender)
+        => "rl-u-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sender)))[..16].ToLowerInvariant();
+
+    public async Task<RelayMessagesResult> IngestAsync(int clientId, RelayMessagesRequest req, CancellationToken ct)
+    {
+        var platform = Platform(req.Platform);
+        var key = TextUtil.Clip((req.Key ?? "").Trim(), 100);
+        if (key.Length == 0) throw new StageException(400, "key_required", "缺少對話代號");
+        var p = await ProfileAsync(clientId, ct);
+        var conv = await db.RelayConversations.FirstOrDefaultAsync(x => x.ClientId == clientId && x.Platform == platform && x.Key == key, ct);
+        if (conv == null)
+        {
+            conv = new RelayConversation { ClientId = clientId, Platform = platform, Key = key, CreatedAt = Now, UpdatedAt = Now };
+            db.RelayConversations.Add(conv);
+        }
+        if (!string.IsNullOrWhiteSpace(req.Name)) conv.Name = TextUtil.Clip(req.Name.Trim(), 200);
+        conv.IsGroup = req.IsGroup;
+        await db.SaveChangesAsync(ct);
+        var s = await EnsureStageAsync(conv, p, ct);
+
+        // 由舊到新；同樣內容的第幾則用來分辨重複的訊息
+        var all = (req.Messages ?? []).Where(m => !string.IsNullOrWhiteSpace(m.Text)).ToList();
+        var counts = new Dictionary<string, int>();
+        var items = all.Select(m =>
+        {
+            var basis = Fingerprint(key, m, 0);
+            var n = counts[basis] = counts.GetValueOrDefault(basis) + 1;
+            return (Msg: m, Fp: Fingerprint(key, m, n));
+        }).ToList();
+        var history = conv.FirstReadAt == null;
+        if (history) items = items.Skip(Math.Max(0, items.Count - HistoryKeep)).ToList();
+        var fps = items.Select(x => x.Fp).ToList();
+        var known = (await db.StageMessages.Where(m => m.StageId == s.Id && m.ExternalId != null && fps.Contains(m.ExternalId)).Select(m => m.ExternalId!).ToListAsync(ct)).ToHashSet();
+        var persona = s.Roles.Select(r => r.RoleId).FirstOrDefault();
+        int added = 0, matched = 0;
+        foreach (var (m, fp) in items)
+        {
+            if (known.Contains(fp)) continue;
+            var text = TextUtil.Clip(m.Text!.Trim(), 4000);
+            if (m.Mine)
+            {
+                // 我們送出的回覆出現在畫面上：對到那一則，不重複記
+                var norm = Normalize(text);
+                var sent = (await db.StageMessages.Where(x => x.StageId == s.Id && x.Kind == MessageKind.Role && x.ExternalId != null && x.ExternalId.StartsWith(SentPrefix))
+                    .OrderBy(x => x.Seq).ToListAsync(ct)).FirstOrDefault(x => Normalize(x.Text) == norm);
+                if (sent != null)
+                {
+                    sent.ExternalId = fp;
+                    await db.SaveChangesAsync(ct);
+                    matched++;
+                    continue;
+                }
+                // 自己在聊天軟體打的：當成分身說過的話（不會再送出）
+                if (persona != 0)
+                {
+                    var role = s.Roles.First(r => r.RoleId == persona).Role;
+                    await store.AddMessageAsync(db, new StageMessage
+                    {
+                        StageId = s.Id, Kind = MessageKind.Role, RoleId = persona, SpeakerName = role.Name, Text = text, ExternalId = fp,
+                    }, ct);
+                }
+                else
+                {
+                    await stages.PostHumanAsync(s, new HumanInput("rl-me", "我" + (p.MeName.Length > 0 ? "（" + p.MeName + "）" : "")), text, fp, ct, trigger: false);
+                }
+                added++;
+                continue;
+            }
+            var sender = string.IsNullOrWhiteSpace(m.Sender) ? (conv.IsGroup ? "群組成員" : conv.Name) : m.Sender.Trim();
+            await stages.PostHumanAsync(s, new HumanInput(HumanId(sender), TextUtil.Clip(sender, 64)), text, fp, ct, trigger: !history);
+            added++;
+        }
+        if (history) conv.FirstReadAt = Now;
+        if (req.Preview != null || req.Time != null) conv.ReadMark = Mark(req.Preview, req.Time);
+        conv.UpdatedAt = Now;
+        await db.SaveChangesAsync(ct);
+        return new RelayMessagesResult(added, matched, history);
+    }
+
+    /// <summary>對話的場次：還沒有就建立（接到 Relay、真人速度）；分身換了就換場上的角色。</summary>
+    public async Task<Stage> EnsureStageAsync(RelayConversation conv, RelayProfile p, CancellationToken ct)
+    {
+        var persona = conv.RoleId ?? p.RoleId;
+        if (persona != null && !await db.Roles.AnyAsync(r => r.Id == persona, ct)) persona = null;
+        Stage? s = conv.StageId is int sid ? await db.Stages.Include(x => x.Roles).ThenInclude(r => r.Role).Include(x => x.Humans).FirstOrDefaultAsync(x => x.Id == sid, ct) : null;
+        if (s == null)
+        {
+            var name = (conv.IsGroup ? "Team+ 群組：" : "Team+：") + (conv.Name.Length > 0 ? conv.Name : conv.Key);
+            s = await stages.CreateAsync(conv.ClientId, name, null, "relay-" + conv.Platform + "-" + conv.Key, persona is int r ? [r] : [], ct);
+            s.Channel = StageChannel.Relay;
+            s.Pacing = StagePacing.Human;
+            // 對方常常一句一句打：等他停一下再回
+            s.QuietSeconds = 8;
+            await db.SaveChangesAsync(ct);
+            conv.StageId = s.Id;
+            await db.SaveChangesAsync(ct);
+            s = await db.Stages.Include(x => x.Roles).ThenInclude(r => r.Role).Include(x => x.Humans).FirstAsync(x => x.Id == s.Id, ct);
+        }
+        if (persona is int want && s.Roles.All(r => r.RoleId != want))
+        {
+            foreach (var other in s.Roles.Select(r => r.RoleId).ToList()) await stages.RemoveRoleAsync(s, other, ct);
+            await stages.AddRoleAsync(s, want, announce: false, ct);
+        }
+        if (s.Status == StageStatus.Ended) await stages.SetStatusAsync(s, StageStatus.Open, ct);
+        return s;
+    }
+
+    // ---------------- 規則 ----------------
+
+    private static IEnumerable<string> Words(string list)
+        => list.Split(new[] { '\n', ',', '，', '、', ';', '；' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    /// <summary>
+    /// 這個對話現在能不能代答：不是只記錄、沒有暫停、在時段內，最後一則別人的話符合關鍵字，群組只在被 @ 時回（有設定的話）。
+    /// 不能的話引擎不問分身（就像不在場）。
+    /// </summary>
+    public static bool Allows(RelayConversation conv, RelayProfile p, string? lastHumanText, DateTime utc, TimeZoneInfo zone)
+    {
+        if (conv.Mode == RelayMode.Record || p.Paused) return false;
+        if (conv.ReplyHours.Length > 0 && !ReplyHours.IsOpen(conv.ReplyHours, utc, zone)) return false;
+        var t = lastHumanText ?? "";
+        var include = Words(conv.Include).ToList();
+        if (include.Count > 0 && !include.Any(w => t.Contains(w, StringComparison.OrdinalIgnoreCase))) return false;
+        if (Words(conv.Exclude).Any(w => t.Contains(w, StringComparison.OrdinalIgnoreCase))) return false;
+        if (conv.IsGroup && conv.MentionOnly && (p.MeName.Length == 0 || !t.Contains("@" + p.MeName, StringComparison.Ordinal))) return false;
+        return true;
+    }
+
+    // ---------------- 待送與草稿 ----------------
+
+    /// <summary>
+    /// 擴充功能要送的回覆與等待決定的草稿。自動回覆在這裡把關：對話改成草稿模式、暫停中、超過每小時上限、太久沒送出的，改成草稿。
+    /// 主持頁「代替角色發言」的直接放行（那是使用者自己寫的）。
+    /// </summary>
+    public async Task<RelayOutbox> OutboxAsync(int clientId, CancellationToken ct)
+    {
+        var p = await ProfileAsync(clientId, ct);
+        var list = await (from m in db.StageMessages
+                          join c in db.RelayConversations on m.StageId equals c.StageId
+                          where c.ClientId == clientId && m.Kind == MessageKind.Role && m.RetractedAt == null
+                              && (m.OutboundState == OutboundState.Pending || m.OutboundState == OutboundState.Draft || m.OutboundState == OutboundState.Approved)
+                          orderby m.Id
+                          select new { M = m, C = c }).ToListAsync(ct);
+        var hourAgo = Now.AddHours(-1);
+        var sentLastHour = await (from m in db.StageMessages
+                                  join c in db.RelayConversations on m.StageId equals c.StageId
+                                  where c.ClientId == clientId && m.Kind == MessageKind.Role && m.OutboundState == OutboundState.Sent && !m.Puppet && m.CreatedAt >= hourAgo
+                                  select m.Id).CountAsync(ct);
+        var send = new List<RelayOutItem>();
+        var drafts = new List<RelayDraftItem>();
+        foreach (var x in list)
+        {
+            var (m, c) = (x.M, x.C);
+            if (m.OutboundState == OutboundState.Pending && !m.Puppet)
+            {
+                string? why = c.Mode != RelayMode.Auto ? "草稿模式" : p.Paused ? "代答暫停中" : Now - m.CreatedAt > StaleAfter ? "太久沒送出（擴充功能可能沒開）"
+                    : sentLastHour >= p.HourlyCap ? "超過每小時 " + p.HourlyCap + " 則的上限" : null;
+                if (why != null)
+                {
+                    m.OutboundState = OutboundState.Draft;
+                    m.OutboundError = c.Mode != RelayMode.Auto ? null : "改成草稿：" + why;
+                }
+                else
+                {
+                    sentLastHour++;
+                    send.Add(new RelayOutItem(m.Id, c.Key, c.Name, m.Text, m.CreatedAt.AddSeconds(Math.Clamp(p.AutoDelaySeconds, 0, 300))));
+                    continue;
+                }
+            }
+            if (m.OutboundState is OutboundState.Approved or OutboundState.Pending)
+                send.Add(new RelayOutItem(m.Id, c.Key, c.Name, m.Text, Now));
+            else
+                drafts.Add(new RelayDraftItem(m.Id, c.Id, c.Key, c.Name, m.Text, m.CreatedAt, m.OutboundError));
+        }
+        await db.SaveChangesAsync(ct);
+        return new RelayOutbox(p.Paused, send, drafts);
+    }
+
+    private async Task<StageMessage> OwnedAsync(int clientId, long id, CancellationToken ct)
+        => await (from m in db.StageMessages
+                  join c in db.RelayConversations on m.StageId equals c.StageId
+                  where c.ClientId == clientId && m.Id == id && m.Kind == MessageKind.Role
+                  select m).FirstOrDefaultAsync(ct)
+           ?? throw new StageException(404, "message_not_found", "找不到這則回覆");
+
+    /// <summary>擴充功能送出的結果。成功的先記成「已送出、等畫面上對到」；失敗的主持頁會看到原因。</summary>
+    public async Task AckAsync(int clientId, long id, bool ok, string? error, CancellationToken ct)
+    {
+        var m = await OwnedAsync(clientId, id, ct);
+        if (m.OutboundState is not (OutboundState.Pending or OutboundState.Approved)) return;
+        if (ok)
+        {
+            m.OutboundState = OutboundState.Sent;
+            m.OutboundError = null;
+            m.ExternalId ??= SentPrefix + m.Id;
+            await db.SaveChangesAsync(ct);
+            return;
+        }
+        m.OutboundState = OutboundState.Failed;
+        m.OutboundError = TextUtil.Clip(string.IsNullOrWhiteSpace(error) ? "送出失敗" : error.Trim(), 300);
+        await db.SaveChangesAsync(ct);
+        await store.AddMessageAsync(db, new StageMessage
+        {
+            StageId = m.StageId, Kind = MessageKind.System, HostOnly = true, SpeakerName = "系統",
+            Text = TextUtil.Clip("這則回覆沒有送出：" + m.OutboundError, 500),
+        }, ct);
+    }
+
+    /// <summary>倒數中取消自動送出：改成草稿，之後還能決定送不送。</summary>
+    public async Task HoldAsync(int clientId, long id, CancellationToken ct)
+    {
+        var m = await OwnedAsync(clientId, id, ct);
+        if (m.OutboundState != OutboundState.Pending) return;
+        m.OutboundState = OutboundState.Draft;
+        m.OutboundError = "已取消自動送出";
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>核准草稿（可以改內容）。</summary>
+    public async Task ApproveAsync(int clientId, long id, string? text, CancellationToken ct)
+    {
+        var m = await OwnedAsync(clientId, id, ct);
+        if (m.OutboundState is not (OutboundState.Draft or OutboundState.Pending)) throw new StageException(409, "not_draft", "這則已經處理過了");
+        if (!string.IsNullOrWhiteSpace(text)) m.Text = TextUtil.Clip(text.Trim(), 4000);
+        m.OutboundState = OutboundState.Approved;
+        m.OutboundError = null;
+        await db.SaveChangesAsync(ct);
+        store.Pulse(m.StageId);
+    }
+
+    /// <summary>不要這則草稿：刪掉（分身之後不會當成自己說過）。</summary>
+    public async Task RejectAsync(int clientId, long id, CancellationToken ct)
+    {
+        var m = await OwnedAsync(clientId, id, ct);
+        if (m.OutboundState is not (OutboundState.Draft or OutboundState.Pending)) throw new StageException(409, "not_draft", "這則已經處理過了");
+        db.StageMessages.Remove(m);
+        await db.SaveChangesAsync(ct);
+        store.Pulse(m.StageId);
+    }
+}

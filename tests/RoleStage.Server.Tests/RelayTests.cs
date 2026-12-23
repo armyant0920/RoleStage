@@ -1,0 +1,255 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
+using RoleStage.Data.Entities;
+
+namespace RoleStage.Server.Tests;
+
+/// <summary>
+/// 代答（擴充功能 ↔ RoleStage）：對話列表、讀訊息（第一次只當背景、去重、對到自己送出的）、
+/// 規則（只記錄、草稿、自動、關鍵字、只在被 @ 時、暫停）、待送與草稿、每小時上限、用戶端之間隔離。內容都是虛構的。
+/// </summary>
+public class RelayTests(TestFactory f) : IClassFixture<TestFactory>
+{
+    private sealed record Ctx(HttpClient C, int ClientId, Role Me);
+
+    private async Task<Ctx> SetupAsync()
+    {
+        var me = await f.AddRoleAsync("分身" + Guid.NewGuid().ToString("N")[..4], persona: "我自己：後端工程師，說話簡短");
+        var c = await f.ClientAsync("Team+ 擴充功能" + Guid.NewGuid().ToString("N")[..4]);
+        var snap = await Snapshot(c, []);
+        var cid = await f.DbAsync(db => db.ApiClients.Where(x => x.KeyHint != null).OrderByDescending(x => x.Id).Select(x => x.Id).FirstAsync());
+        await f.DbAsync(async db => { var p = await db.RelayProfiles.FirstAsync(x => x.ClientId == cid); p.RoleId = me.Id; p.MeName = "王小明"; p.AutoDelaySeconds = 0; return await db.SaveChangesAsync(); });
+        return new Ctx(c, cid, me);
+    }
+
+    private static async Task<JsonNode> Snapshot(HttpClient c, object[] chats)
+    {
+        var r = await c.PostAsJsonAsync("/api/relay/snapshot", new { platform = "teamplus", me = "王小明", agent = "測試", chats });
+        r.EnsureSuccessStatusCode();
+        return (await r.Content.ReadFromJsonAsync<JsonNode>())!;
+    }
+
+    private static object Chat(string key, string name, bool group, string preview, string time = "下午 01:00", int unread = 1)
+        => new { key, name, isGroup = group, preview, time, unread };
+
+    private static async Task<JsonNode> Read(HttpClient c, string key, string name, bool group, string preview, string time, params object[] messages)
+    {
+        var r = await c.PostAsJsonAsync("/api/relay/messages", new { platform = "teamplus", key, name, isGroup = group, preview, time, messages });
+        r.EnsureSuccessStatusCode();
+        return (await r.Content.ReadFromJsonAsync<JsonNode>())!;
+    }
+
+    private static object M(string sender, string text, string time = "下午 01:00", bool mine = false, string date = "2026-12-23")
+        => new { date, time, sender, text, mine };
+
+    private Task SetAsync(int clientId, string key, Action<RelayConversation> change)
+        => f.DbAsync(async db => { var x = await db.RelayConversations.FirstAsync(y => y.ClientId == clientId && y.Key == key); change(x); return await db.SaveChangesAsync(); });
+
+    private async Task<int> StageOf(int clientId, string key)
+    {
+        var id = await f.DbAsync(db => db.RelayConversations.Where(x => x.ClientId == clientId && x.Key == key).Select(x => x.StageId).FirstAsync());
+        await f.DbAsync(async db => { (await db.Stages.FirstAsync(s => s.Id == id)).QuietSeconds = 0; return await db.SaveChangesAsync(); });
+        return id!.Value;
+    }
+
+    [Fact]
+    public async Task 列表預設只記錄_自動模式的對話有變動才要讀_第一次讀只當背景()
+    {
+        var x = await SetupAsync();
+        var asked = 0;
+        f.Ai.Respond = p => { if (FakeAi.For(p, x.Me.Name)) Interlocked.Increment(ref asked); return FakeAi.Silent(); };
+        var snap = await Snapshot(x.C, [Chat("1001", "李大華", false, "明天開會嗎"), Chat("g-01", "專案群組", true, "陳美玲：好")]);
+        Assert.Empty(snap["read"]!.AsArray());
+        Assert.Equal(2, await f.DbAsync(db => db.RelayConversations.CountAsync(c => c.ClientId == x.ClientId)));
+        Assert.Equal(0, await f.DbAsync(db => db.RelayConversations.CountAsync(c => c.ClientId == x.ClientId && c.StageId != null)));
+
+        await SetAsync(x.ClientId, "1001", c => c.Mode = RelayMode.Auto);
+        snap = await Snapshot(x.C, [Chat("1001", "李大華", false, "明天開會嗎"), Chat("g-01", "專案群組", true, "陳美玲：好")]);
+        Assert.Equal(["1001"], snap["read"]!.AsArray().Select(k => k!.GetValue<string>()));
+
+        // 第一次讀：舊訊息只當背景，不回覆
+        var r = await Read(x.C, "1001", "李大華", false, "明天開會嗎", "下午 01:00",
+            M("李大華", "早安", "上午 09:00"), M("", "早", "上午 09:01", mine: true), M("李大華", "明天開會嗎"));
+        Assert.True(r["history"]!.GetValue<bool>());
+        Assert.Equal(3, r["added"]!.GetValue<int>());
+        var sid = await StageOf(x.ClientId, "1001");
+        await f.IdleAsync(sid);
+        Assert.Equal(0, asked);
+        var s = await f.DbAsync(db => db.Stages.Include(y => y.Roles).FirstAsync(y => y.Id == sid));
+        Assert.Equal((StageChannel.Relay, x.Me.Id), (s.Channel, s.Roles.Single().RoleId));
+        // 自己打的那句記成分身說的、不會再送出
+        var mine = await f.DbAsync(db => db.StageMessages.SingleAsync(m => m.StageId == sid && m.Kind == MessageKind.Role));
+        Assert.Equal(("早", OutboundState.None), (mine.Text, mine.OutboundState));
+        // 列表沒變：不用再讀；重送同樣的訊息不會重複
+        Assert.Empty((await Snapshot(x.C, [Chat("1001", "李大華", false, "明天開會嗎")]))["read"]!.AsArray());
+        Assert.Equal(0, (await Read(x.C, "1001", "李大華", false, "明天開會嗎", "下午 01:00", M("李大華", "早安", "上午 09:00"), M("李大華", "明天開會嗎")))["added"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task 自動模式_新訊息由分身回覆_取回送出回報_畫面上出現時對到同一則()
+    {
+        var x = await SetupAsync();
+        f.Ai.Respond = p => FakeAi.For(p, x.Me.Name) ? FakeAi.Reply(["明天十點，會議室 A"], urgency: 8) : FakeAi.Silent();
+        await Snapshot(x.C, [Chat("1002", "張志成", false, "在嗎")]);
+        await SetAsync(x.ClientId, "1002", c => c.Mode = RelayMode.Auto);
+        await Read(x.C, "1002", "張志成", false, "在嗎", "下午 02:00", M("張志成", "在嗎", "下午 02:00"));
+        var sid = await StageOf(x.ClientId, "1002");
+
+        await Read(x.C, "1002", "張志成", false, "明天幾點開會？", "下午 02:01", M("張志成", "在嗎", "下午 02:00"), M("張志成", "明天幾點開會？", "下午 02:01"));
+        await TestFactory.Until(async () => (await x.C.GetJson("/api/relay/outbox"))["send"]!.AsArray().Count == 1, what: "待送的回覆");
+        var item = (await x.C.GetJson("/api/relay/outbox"))["send"]![0]!;
+        Assert.Equal(("1002", "張志成", "明天十點，會議室 A"), (item["key"]!.GetValue<string>(), item["name"]!.GetValue<string>(), item["text"]!.GetValue<string>()));
+        var id = item["id"]!.GetValue<long>();
+        Assert.Equal(HttpStatusCode.NoContent, (await x.C.PostAsJsonAsync($"/api/relay/outbox/{id}/ack", new { ok = true })).StatusCode);
+        Assert.Empty((await x.C.GetJson("/api/relay/outbox"))["send"]!.AsArray());
+
+        // 送出的回覆出現在畫面上：對到同一則，不重複記
+        var r = await Read(x.C, "1002", "張志成", false, "明天十點，會議室 A", "下午 02:02",
+            M("張志成", "明天幾點開會？", "下午 02:01"), M("", "明天十點，會議室 A", "下午 02:02", mine: true));
+        Assert.Equal((0, 1), (r["added"]!.GetValue<int>(), r["matched"]!.GetValue<int>()));
+        Assert.Equal(1, await f.DbAsync(db => db.StageMessages.CountAsync(m => m.StageId == sid && m.Kind == MessageKind.Role)));
+        Assert.StartsWith("rl-", await f.DbAsync(db => db.StageMessages.Where(m => m.StageId == sid && m.Kind == MessageKind.Role).Select(m => m.ExternalId!).FirstAsync()));
+
+        // 送出失敗：記下原因，主持人看得到
+        await Read(x.C, "1002", "張志成", false, "還有別的事嗎", "下午 02:05", M("張志成", "還有別的事嗎", "下午 02:05"));
+        await TestFactory.Until(async () => (await x.C.GetJson("/api/relay/outbox"))["send"]!.AsArray().Count == 1, what: "第二則待送");
+        var id2 = (await x.C.GetJson("/api/relay/outbox"))["send"]![0]!["id"]!.GetValue<long>();
+        await x.C.PostAsJsonAsync($"/api/relay/outbox/{id2}/ack", new { ok = false, error = "找不到輸入框" });
+        Assert.True(await f.DbAsync(db => db.StageMessages.AnyAsync(m => m.StageId == sid && m.HostOnly && m.Text.Contains("找不到輸入框"))));
+
+        // 別的用戶端碰不到
+        var other = await f.ClientAsync("別人的擴充功能");
+        Assert.Equal(HttpStatusCode.NotFound, (await other.PostAsJsonAsync($"/api/relay/outbox/{id}/ack", new { ok = true })).StatusCode);
+    }
+
+    [Fact]
+    public async Task 草稿模式_核准可以改內容_不要就刪掉_倒數中取消會變草稿()
+    {
+        var x = await SetupAsync();
+        var n = 0;
+        f.Ai.Respond = p => FakeAi.For(p, x.Me.Name) ? FakeAi.Reply(["草稿" + Interlocked.Increment(ref n)], urgency: 8) : FakeAi.Silent();
+        await Snapshot(x.C, [Chat("1003", "林雅婷", false, "嗨")]);
+        await SetAsync(x.ClientId, "1003", c => c.Mode = RelayMode.Draft);
+        await Read(x.C, "1003", "林雅婷", false, "嗨", "上午 10:00", M("林雅婷", "嗨", "上午 10:00"));
+        var sid = await StageOf(x.ClientId, "1003");
+
+        await Read(x.C, "1003", "林雅婷", false, "報表好了嗎", "上午 10:01", M("林雅婷", "報表好了嗎", "上午 10:01"));
+        await TestFactory.Until(async () => (await x.C.GetJson("/api/relay/outbox"))["drafts"]!.AsArray().Count == 1, what: "草稿");
+        var box = await x.C.GetJson("/api/relay/outbox");
+        Assert.Empty(box["send"]!.AsArray());
+        var d = box["drafts"]![0]!["id"]!.GetValue<long>();
+        (await x.C.PostAsJsonAsync($"/api/relay/drafts/{d}/approve", new { text = "下午給你" })).EnsureSuccessStatusCode();
+        var send = (await x.C.GetJson("/api/relay/outbox"))["send"]!.AsArray();
+        Assert.Equal("下午給你", send.Single()!["text"]!.GetValue<string>());
+        await x.C.PostAsJsonAsync($"/api/relay/drafts/{d}/approve", new { text = "x" }).ContinueWith(t => Assert.Equal(HttpStatusCode.Conflict, t.Result.StatusCode));
+
+        await Read(x.C, "1003", "林雅婷", false, "那數字呢", "上午 10:05", M("林雅婷", "那數字呢", "上午 10:05"));
+        await TestFactory.Until(async () => (await x.C.GetJson("/api/relay/outbox"))["drafts"]!.AsArray().Count == 1, what: "第二則草稿");
+        var d2 = (await x.C.GetJson("/api/relay/outbox"))["drafts"]![0]!["id"]!.GetValue<long>();
+        (await x.C.PostAsync($"/api/relay/drafts/{d2}/reject", null)).EnsureSuccessStatusCode();
+        Assert.False(await f.DbAsync(db => db.StageMessages.AnyAsync(m => m.Id == d2)));
+
+        // 自動模式倒數中取消：改成草稿
+        await SetAsync(x.ClientId, "1003", c => c.Mode = RelayMode.Auto);
+        await f.DbAsync(async db => { (await db.RelayProfiles.FirstAsync(p => p.ClientId == x.ClientId)).AutoDelaySeconds = 60; return await db.SaveChangesAsync(); });
+        await Read(x.C, "1003", "林雅婷", false, "收到嗎", "上午 10:09", M("林雅婷", "收到嗎", "上午 10:09"));
+        await TestFactory.Until(async () => (await x.C.GetJson("/api/relay/outbox"))["send"]!.AsArray().Any(i => i!["text"]!.GetValue<string>().StartsWith("草稿")), what: "倒數中的回覆");
+        var pending = (await x.C.GetJson("/api/relay/outbox"))["send"]!.AsArray().First(i => i!["text"]!.GetValue<string>().StartsWith("草稿"))!;
+        Assert.True(pending["sendAfter"]!.GetValue<DateTime>() > DateTime.UtcNow.AddSeconds(30));
+        (await x.C.PostAsync($"/api/relay/outbox/{pending["id"]!.GetValue<long>()}/hold", null)).EnsureSuccessStatusCode();
+        var drafts = (await x.C.GetJson("/api/relay/outbox"))["drafts"]!.AsArray();
+        Assert.Contains(drafts, i => i!["note"]!.GetValue<string>() == "已取消自動送出");
+    }
+
+    [Fact]
+    public async Task 規則_關鍵字_群組只在被提到時_暫停_每小時上限()
+    {
+        var x = await SetupAsync();
+        var asked = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        f.Ai.Respond = p =>
+        {
+            if (!FakeAi.For(p, x.Me.Name)) return FakeAi.Silent();
+            asked.Enqueue(p);
+            return FakeAi.Reply(["收到"], urgency: 8);
+        };
+        await Snapshot(x.C, [Chat("g-02", "週會群組", true, "陳美玲：大家好")]);
+        await SetAsync(x.ClientId, "g-02", c => { c.Mode = RelayMode.Auto; c.MentionOnly = true; c.Exclude = "薪水"; });
+        await Read(x.C, "g-02", "週會群組", true, "陳美玲：大家好", "上午 09:00", M("陳美玲", "大家好", "上午 09:00"));
+        var sid = await StageOf(x.ClientId, "g-02");
+
+        // 沒有 @ 我：不回
+        await Read(x.C, "g-02", "週會群組", true, "陳美玲：今天誰值班", "上午 09:01", M("陳美玲", "今天誰值班", "上午 09:01"));
+        await f.IdleAsync(sid);
+        Assert.Empty(asked);
+        // @ 我但含排除的字：不回
+        await Read(x.C, "g-02", "週會群組", true, "陳美玲：@王小明 薪水", "上午 09:02", M("陳美玲", "@王小明 薪水單收到了嗎", "上午 09:02"));
+        await f.IdleAsync(sid);
+        Assert.Empty(asked);
+        // @ 我：回
+        await Read(x.C, "g-02", "週會群組", true, "陳美玲：@王小明 你看一下", "上午 09:03", M("陳美玲", "@王小明 你看一下這個", "上午 09:03"));
+        await TestFactory.Until(() => Task.FromResult(!asked.IsEmpty), what: "被 @ 時回覆");
+        await TestFactory.Until(async () => (await x.C.GetJson("/api/relay/outbox"))["send"]!.AsArray().Count == 1, what: "排好的自動回覆");
+
+        // 暫停：不回
+        await f.DbAsync(async db => { (await db.RelayProfiles.FirstAsync(p => p.ClientId == x.ClientId)).Paused = true; return await db.SaveChangesAsync(); });
+        var before = asked.Count;
+        await Read(x.C, "g-02", "週會群組", true, "陳美玲：@王小明 再看一次", "上午 09:05", M("陳美玲", "@王小明 再看一次", "上午 09:05"));
+        await f.IdleAsync(sid);
+        Assert.Equal(before, asked.Count);
+        Assert.True((await Snapshot(x.C, []))["paused"]!.GetValue<bool>());
+        // 暫停前排好的自動回覆改成草稿
+        var box = await x.C.GetJson("/api/relay/outbox");
+        Assert.Empty(box["send"]!.AsArray());
+        Assert.Contains(box["drafts"]!.AsArray(), d => d!["note"]!.GetValue<string>().Contains("暫停"));
+
+        // 每小時上限：超過的改成草稿
+        await f.DbAsync(async db => { var p = await db.RelayProfiles.FirstAsync(y => y.ClientId == x.ClientId); p.Paused = false; p.HourlyCap = 0; return await db.SaveChangesAsync(); });
+        await Read(x.C, "g-02", "週會群組", true, "陳美玲：@王小明 最後一次", "上午 09:09", M("陳美玲", "@王小明 最後一次", "上午 09:09"));
+        await TestFactory.Until(async () => (await x.C.GetJson("/api/relay/outbox"))["drafts"]!.AsArray().Any(d => d!["note"]!.GetValue<string>().Contains("上限")), what: "超過上限改成草稿");
+    }
+
+    [Fact]
+    public async Task 代答頁_列出對話_改處理方式與規則_核准草稿()
+    {
+        var x = await SetupAsync();
+        await Snapshot(x.C, [Chat("1009", "周文彬", false, "下班了嗎"), Chat("g-09", "讀書會", true, "黃心怡：明天見")]);
+        var b = f.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await Html.LoginAsync(b);
+        var page = await b.GetStringAsync("/relay?clientId=" + x.ClientId);
+        Assert.Contains("周文彬", page);
+        Assert.Contains("下班了嗎", page);
+        Assert.Contains(x.Me.Name, page);
+
+        var id = await f.DbAsync(db => db.RelayConversations.Where(c => c.ClientId == x.ClientId && c.Key == "g-09").Select(c => c.Id).FirstAsync());
+        var r = await Html.PostFormAsync(b, "/relay?clientId=" + x.ClientId, "/relay?handler=mode", new Dictionary<string, string> { ["id"] = id.ToString(), ["mode"] = "Draft" });
+        Assert.Equal(HttpStatusCode.Redirect, r.StatusCode);
+        Assert.Equal(RelayMode.Draft, await f.DbAsync(db => db.RelayConversations.Where(c => c.Id == id).Select(c => c.Mode).FirstAsync()));
+
+        // 規則：時段格式錯誤要說明；正確的存起來
+        var bad = await Html.PostFormAsync(b, "/relay/conv/" + id, "/relay/conv/" + id, new Dictionary<string, string> { ["Mode"] = "Auto", ["Hours"] = "隨便寫" });
+        Assert.Contains("回覆時段", await bad.Content.ReadAsStringAsync());
+        await Html.PostFormAsync(b, "/relay/conv/" + id, "/relay/conv/" + id, new Dictionary<string, string>
+        {
+            ["Mode"] = "Auto", ["Include"] = "報表，數字", ["Exclude"] = "薪水", ["MentionOnly"] = "true", ["Hours"] = "一至五 09:00-18:00",
+        });
+        var conv = await f.DbAsync(db => db.RelayConversations.FirstAsync(c => c.Id == id));
+        Assert.Equal((RelayMode.Auto, "報表，數字", "薪水", true, "一至五 09:00-18:00"), (conv.Mode, conv.Include, conv.Exclude, conv.MentionOnly, conv.ReplyHours));
+
+        // 在收件匣核准草稿（改內容）
+        f.Ai.Respond = p => FakeAi.For(p, x.Me.Name) ? FakeAi.Reply(["草稿內容"], urgency: 8) : FakeAi.Silent();
+        await f.DbAsync(async db => { var c = await db.RelayConversations.FirstAsync(y => y.Id == id); c.Mode = RelayMode.Draft; c.Include = ""; c.MentionOnly = false; c.ReplyHours = ""; return await db.SaveChangesAsync(); });
+        await Read(x.C, "g-09", "讀書會", true, "黃心怡：明天見", "上午 08:00", M("黃心怡", "明天見", "上午 08:00"));
+        await StageOf(x.ClientId, "g-09");
+        await Read(x.C, "g-09", "讀書會", true, "黃心怡：報表呢", "上午 08:01", M("黃心怡", "報表呢", "上午 08:01"));
+        await TestFactory.Until(async () => (await x.C.GetJson("/api/relay/outbox"))["drafts"]!.AsArray().Count == 1, what: "草稿");
+        var draftId = (await x.C.GetJson("/api/relay/outbox"))["drafts"]![0]!["id"]!.GetValue<long>();
+        Assert.Contains("草稿內容", await b.GetStringAsync("/relay?clientId=" + x.ClientId));
+        await Html.PostFormAsync(b, "/relay?clientId=" + x.ClientId, "/relay?handler=draft", new Dictionary<string, string>
+        {
+            ["clientId"] = x.ClientId.ToString(), ["id"] = draftId.ToString(), ["act"] = "send", ["text"] = "等我一下",
+        });
+        Assert.Equal("等我一下", (await x.C.GetJson("/api/relay/outbox"))["send"]![0]!["text"]!.GetValue<string>());
+    }
+}

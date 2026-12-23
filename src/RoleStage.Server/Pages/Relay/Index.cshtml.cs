@@ -1,0 +1,78 @@
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.EntityFrameworkCore;
+using RoleStage.Data;
+using RoleStage.Data.Entities;
+using RoleStage.Server.Relay;
+using RoleStage.Server.Stages;
+
+namespace RoleStage.Server.Pages.Relay;
+
+/// <summary>代答的收件匣：整體設定（分身、暫停、上限）、等待決定的草稿、對話與規則。</summary>
+public class IndexModel(RoleStageDb db, RelayService relay, TimeProvider time) : PageModel
+{
+    public List<ApiClient> Clients = [];
+    public ApiClient? Client;
+    public RelayProfile? Profile;
+    public List<RelayConversation> Conversations = [];
+    public RelayOutbox? Outbox;
+    public List<(int Id, string Name)> Roles = [];
+    public DateTime Now => time.GetUtcNow().UtcDateTime;
+
+    [BindProperty(SupportsGet = true)] public int? ClientId { get; set; }
+
+    public async Task<IActionResult> OnGetAsync()
+    {
+        await LoadAsync();
+        return Page();
+    }
+
+    private async Task LoadAsync()
+    {
+        var withProfile = await db.RelayProfiles.AsNoTracking().Select(p => p.ClientId).ToListAsync();
+        Clients = await db.ApiClients.AsNoTracking().Where(c => withProfile.Contains(c.Id)).OrderBy(c => c.Name).ToListAsync();
+        Client = Clients.FirstOrDefault(c => c.Id == ClientId) ?? Clients.FirstOrDefault();
+        Roles = (await db.Roles.AsNoTracking().OrderBy(r => r.Name).Select(r => new { r.Id, r.Name }).ToListAsync()).Select(r => (r.Id, r.Name)).ToList();
+        if (Client == null) return;
+        ClientId = Client.Id;
+        Profile = await db.RelayProfiles.AsNoTracking().FirstAsync(p => p.ClientId == Client.Id);
+        Conversations = await db.RelayConversations.AsNoTracking().Where(c => c.ClientId == Client.Id)
+            .OrderByDescending(c => c.Mode != RelayMode.Record).ThenByDescending(c => c.UpdatedAt).ToListAsync();
+        Outbox = await relay.OutboxAsync(Client.Id, HttpContext.RequestAborted);
+    }
+
+    public async Task<IActionResult> OnPostSettingsAsync(int clientId, int? roleId, int autoDelaySeconds, int hourlyCap, bool paused)
+    {
+        var p = await relay.ProfileAsync(clientId, HttpContext.RequestAborted);
+        p.RoleId = roleId is int r && await db.Roles.AnyAsync(x => x.Id == r) ? r : null;
+        p.AutoDelaySeconds = Math.Clamp(autoDelaySeconds, 0, 300);
+        p.HourlyCap = Math.Clamp(hourlyCap, 0, 500);
+        p.Paused = paused;
+        await db.SaveChangesAsync();
+        TempData["Flash"] = paused ? "已儲存；代答暫停中" : "已儲存代答設定";
+        return Redirect("/relay?clientId=" + clientId);
+    }
+
+    public async Task<IActionResult> OnPostModeAsync(int id, RelayMode mode)
+    {
+        var c = await db.RelayConversations.FirstOrDefaultAsync(x => x.Id == id);
+        if (c == null) return NotFound();
+        c.Mode = Enum.IsDefined(mode) ? mode : RelayMode.Record;
+        await db.SaveChangesAsync();
+        return Redirect("/relay?clientId=" + c.ClientId + "#c" + c.Id);
+    }
+
+    public async Task<IActionResult> OnPostDraftAsync(int clientId, long id, string act, string? text)
+    {
+        try
+        {
+            if (act == "send") await relay.ApproveAsync(clientId, id, text, HttpContext.RequestAborted);
+            else await relay.RejectAsync(clientId, id, HttpContext.RequestAborted);
+            TempData["Flash"] = act == "send" ? "已核准，擴充功能會送出" : "已刪掉這則草稿";
+        }
+        catch (StageException e) { TempData["FlashErr"] = e.Message; }
+        return Redirect("/relay?clientId=" + clientId);
+    }
+
+    public static string ModeName(RelayMode m) => m switch { RelayMode.Auto => "自動送出", RelayMode.Draft => "寫草稿", _ => "只記錄" };
+}

@@ -1,0 +1,42 @@
+@page "/relay/conv/{id:int}"
+@model RoleStage.Server.Pages.Relay.ConvModel
+@using RoleStage.Data.Entities
+@{ ViewData["Title"] = "代答：" + Model.Conv.Name; var c = Model.Conv; }
+<p class="small"><a href="/relay?clientId=@c.ClientId">← 代答</a></p>
+<h1>@(c.Name.Length > 0 ? c.Name : c.Key) <span class="small muted">@(c.IsGroup ? "群組" : "個人")</span></h1>
+@if (Model.Error != null) { <div class="alert err">@Model.Error</div> }
+<form method="post" class="card">
+    <div class="row">
+        <div style="max-width:220px"><label>處理方式</label>
+            <select name="Mode">
+                <option value="@RelayMode.Record" selected="@(Model.Mode == RelayMode.Record)">只記錄（不打開、不回覆）</option>
+                <option value="@RelayMode.Draft" selected="@(Model.Mode == RelayMode.Draft)">寫草稿，等我按送出</option>
+                <option value="@RelayMode.Auto" selected="@(Model.Mode == RelayMode.Auto)">自動送出</option>
+            </select></div>
+        <div><label>這個對話用的分身 <span class="small muted">空白用整體設定</span></label>
+            <select name="RoleId"><option value="">（整體設定）</option>@foreach (var r in Model.Roles) { <option value="@r.Id" selected="@(Model.RoleId == r.Id)">@r.Name</option> }</select></div>
+    </div>
+    <div class="row">
+        <div><label>含這些字才回 <span class="small muted">逗號或換行分隔，任一個；空白表示不限</span></label><textarea name="Include" rows="2" maxlength="500">@Model.Include</textarea></div>
+        <div><label>含這些字就不回</label><textarea name="Exclude" rows="2" maxlength="500">@Model.Exclude</textarea></div>
+    </div>
+    <label>回覆時段 <span class="small muted">格式同角色的回覆時段，例如「一至五 09:00-18:00」；空白表示不限</span></label>
+    <textarea name="Hours" rows="2" maxlength="300">@Model.Hours</textarea>
+    @if (c.IsGroup) { <label class="chk"><input type="checkbox" name="MentionOnly" value="true" checked="@Model.MentionOnly" /><span style="white-space:nowrap">只在有人 @@我 時回</span></label> }
+    <div class="small muted">「只記錄」以外的對話，擴充功能會在列表有變動時打開它讀完整訊息（對方會看到已讀）。第一次讀到的舊訊息只當背景，不會回覆。</div>
+    <div class="actions"><button class="primary">儲存</button>@if (c.StageId is int sid) { <a class="btn" href="/host/@sid">打開主持頁</a> }</div>
+</form>
+<h2>讀到的訊息</h2>
+@if (Model.Messages.Count == 0) { <p class="muted">還沒有讀過這個對話的訊息。列表上的最後一則：@c.Preview</p> }
+<table>
+    @foreach (var m in Model.Messages)
+    {
+        <tr>
+            <td class="small" style="white-space:nowrap">@m.SpeakerName</td>
+            <td style="white-space:pre-wrap">@m.Text</td>
+            <td class="small muted" style="white-space:nowrap">
+                @(m.Kind == MessageKind.Role ? m.OutboundState switch { OutboundState.Sent => "已送出", OutboundState.Pending => "即將送出", OutboundState.Draft => "草稿", OutboundState.Approved => "核准，等待送出", OutboundState.Failed => "沒送出：" + m.OutboundError, _ => m.ExternalId != null ? "我自己打的" : "" } : m.Kind == MessageKind.System ? "系統" : "")
+            </td>
+        </tr>
+    }
+</table>

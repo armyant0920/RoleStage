@@ -1,0 +1,96 @@
+@page "/relay"
+@model RoleStage.Server.Pages.Relay.IndexModel
+@using RoleStage.Data.Entities
+@{ ViewData["Title"] = "代答"; }
+<h1>代答</h1>
+<p class="muted">瀏覽器擴充功能讀你在 Team+ 收到的訊息，依下面的規則，由「分身」角色以你的口吻寫回覆，擴充功能再替你送出。
+    沒設定過的對話只記錄列表上看得到的最後一則，不會打開、也不會回覆。安裝與設定見 README 的「Team+ 代答」。</p>
+@if (Model.Client == null)
+{
+    <div class="card">
+        <h2 style="margin-top:0">開始使用</h2>
+        <ol>
+            <li>在「<a href="/clients">用戶端</a>」新增一個用戶端（例如「Team+ 擴充功能」，不需要主持權限），複製金鑰。</li>
+            <li>安裝 RoleStage 附的瀏覽器擴充功能（程式資料夾的 <code>extensions/teamplus</code>），在它的設定填 RoleStage 網址、金鑰與 Team+ 網址。</li>
+            <li>打開 Team+ 網頁版，擴充功能連上之後，這裡就會出現你的對話。</li>
+        </ol>
+    </div>
+}
+else
+{
+    var p = Model.Profile!;
+    var seen = p.LastSeenAt is DateTime t ? (Model.Now - t).TotalSeconds < 60 ? "連線中" : "最後連線 " + t.ToString("o") : "還沒連線";
+    @if (Model.Clients.Count > 1)
+    {
+        <form method="get" class="small">使用者：<select name="clientId" onchange="this.form.submit()">@foreach (var c in Model.Clients) { <option value="@c.Id" selected="@(c.Id == Model.Client.Id)">@c.Name</option> }</select></form>
+    }
+    <form method="post" asp-page-handler="settings" class="card">
+        <input type="hidden" name="clientId" value="@Model.Client.Id" />
+        <div class="row">
+            <div><label>分身 <span class="small muted">以你的口吻回覆的角色</span></label>
+                <select name="roleId"><option value="">（還沒選，不會回覆）</option>@foreach (var r in Model.Roles) { <option value="@r.Id" selected="@(p.RoleId == r.Id)">@r.Name</option> }</select></div>
+            <div style="max-width:200px"><label>自動送出前等幾秒</label><input type="number" name="autoDelaySeconds" min="0" max="300" value="@p.AutoDelaySeconds" /></div>
+            <div style="max-width:200px"><label>每小時最多自動送出</label><input type="number" name="hourlyCap" min="0" max="500" value="@p.HourlyCap" /></div>
+        </div>
+        <label class="chk"><input type="checkbox" name="paused" value="true" checked="@p.Paused" /><span style="white-space:nowrap">暫停代答</span> <span class="small muted">不產生回覆；已排好的自動回覆改成草稿</span></label>
+        <div class="small muted">擴充功能：<span data-relay-status>@seen</span>@(p.MeName.Length > 0 ? "　你在 Team+ 的名字：" + p.MeName : "")@(p.AgentInfo != null ? "　" + p.AgentInfo : "")</div>
+        <div class="actions"><button class="primary">儲存</button></div>
+    </form>
+
+    var ob = Model.Outbox!;
+    @if (ob.Send.Count > 0 || ob.Drafts.Count > 0)
+    {
+        <h2>等你決定（@ob.Drafts.Count）與即將送出（@ob.Send.Count）</h2>
+        @foreach (var s in ob.Send)
+        {
+            <div class="card" style="margin-bottom:8px"><b>@s.Name</b> <span class="small muted">即將送出</span><div style="white-space:pre-wrap;margin-top:4px">@s.Text</div></div>
+        }
+        @foreach (var d in ob.Drafts)
+        {
+            <form method="post" asp-page-handler="draft" class="card" style="margin-bottom:8px">
+                <input type="hidden" name="clientId" value="@Model.Client.Id" /><input type="hidden" name="id" value="@d.Id" />
+                <div><a href="/relay/conv/@d.ConversationId"><b>@d.Name</b></a> <span class="small muted">@(d.Note ?? "草稿")</span></div>
+                <textarea name="text" rows="2" style="margin-top:6px">@d.Text</textarea>
+                <div class="actions"><button class="primary" name="act" value="send">送出</button><button name="act" value="reject">不要</button></div>
+            </form>
+        }
+    }
+
+    <h2>對話（@Model.Conversations.Count）</h2>
+    <input type="search" placeholder="搜尋對話名稱" aria-label="搜尋對話" data-relay-filter style="max-width:320px" />
+    <table>
+        <tr><th>對話</th><th>最後一則（列表上看到的）</th><th>處理方式</th><th></th></tr>
+        @foreach (var c in Model.Conversations)
+        {
+            <tr id="c@(c.Id)" data-name="@c.Name">
+                <td><a href="/relay/conv/@c.Id">@(c.Name.Length > 0 ? c.Name : c.Key)</a> <span class="small muted">@(c.IsGroup ? "群組" : "個人")</span>@if (c.Unread > 0) { <span class="pill busy">@c.Unread</span> }</td>
+                <td class="small">@c.Preview <span class="muted">@c.PreviewTime</span></td>
+                <td>
+                    <form method="post" asp-page-handler="mode" style="margin:0">
+                        <input type="hidden" name="id" value="@c.Id" />
+                        <select name="mode" onchange="this.form.submit()" aria-label="處理方式">
+                            @foreach (var m in new[] { RelayMode.Record, RelayMode.Draft, RelayMode.Auto }) { <option value="@m" selected="@(c.Mode == m)">@RoleStage.Server.Pages.Relay.IndexModel.ModeName(m)</option> }
+                        </select>
+                    </form>
+                </td>
+                <td class="small">@(c.Include.Length > 0 || c.Exclude.Length > 0 || c.MentionOnly || c.ReplyHours.Length > 0 ? "有其他規則" : "")</td>
+            </tr>
+        }
+        @if (Model.Conversations.Count == 0) { <tr><td colspan="4" class="muted">還沒有對話。打開 Team+ 網頁版，擴充功能會把對話列表送過來。</td></tr> }
+    </table>
+}
+@section Scripts {
+<script>
+(function () {
+  const f = document.querySelector('[data-relay-filter]');
+  if (f) f.addEventListener('input', () => {
+    const q = f.value.trim().toLowerCase();
+    document.querySelectorAll('tr[data-name]').forEach(tr => { tr.hidden = q.length > 0 && !tr.dataset.name.toLowerCase().includes(q); });
+  });
+  document.querySelectorAll('[data-relay-status]').forEach(el => {
+    const m = el.textContent.match(/最後連線 (\S+)/);
+    if (m) el.textContent = '最後連線 ' + new Date(m[1].endsWith('Z') ? m[1] : m[1] + 'Z').toLocaleString();
+  });
+})();
+</script>
+}

@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<title>RoleStage 代答：設定</title>
+<style>
+  body { font: 14px/1.6 system-ui, "Microsoft JhengHei", sans-serif; max-width: 640px; margin: 24px auto; color: #1f2933; }
+  label { display: block; margin-top: 14px; font-weight: 600; }
+  input[type=text], input[type=password] { width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid #c8d0da; border-radius: 6px; }
+  .hint { color: #6b7785; font-size: 12px; font-weight: 400; }
+  .chk { font-weight: 400; display: flex; gap: 6px; align-items: flex-start; }
+  .actions { margin-top: 18px; display: flex; gap: 8px; }
+  button { padding: 6px 14px; border-radius: 6px; border: 1px solid #c8d0da; background: #fff; cursor: pointer; }
+  button.primary { background: #1673c9; border-color: #1673c9; color: #fff; }
+  #msg { margin-top: 14px; white-space: pre-wrap; }
+  .ok { color: #17803d; } .err { color: #b42318; }
+</style>
+</head>
+<body>
+<h1>RoleStage 代答（Team+）</h1>
+<p class="hint">讀你在 Team+ 網頁版收到的訊息，交給 RoleStage 依你的規則寫回覆並代為送出。規則、分身與草稿都在 RoleStage 的「代答」頁。</p>
+
+<label for="rsUrl">RoleStage 網址</label>
+<input type="text" id="rsUrl" placeholder="http://localhost:5280" />
+
+<label for="key">用戶端金鑰 <span class="hint">在 RoleStage 的「用戶端」新增一個（不需要主持權限），rsk_ 開頭</span></label>
+<input type="password" id="key" autocomplete="off" placeholder="rsk_…" />
+
+<label for="tpUrl">Team+ 網頁版網址 <span class="hint">登入後網址列上的網址，例如 https://tp.example.com:10443/</span></label>
+<input type="text" id="tpUrl" placeholder="https://…" />
+
+<label class="chk"><input type="checkbox" id="allowSwitch" />
+  <span>允許自動切換對話 <span class="hint">需要讀新訊息或送出回覆時，自動點開那個對話。建議另外開一個只給代答用的瀏覽器視窗（自己用桌面版），否則你正在看的對話會被切走。不勾的話，只處理你目前打開的對話。</span></span></label>
+
+<div class="actions">
+  <button class="primary" id="save">儲存並允許</button>
+  <button id="test">測試連線</button>
+</div>
+<div id="msg"></div>
+<p class="hint">儲存後請重新整理 Team+ 網頁版。頁面右下角會出現「RoleStage 代答」的小面板。</p>
+<script src="options.js"></script>
+</body>
+</html>
