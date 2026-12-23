@@ -19,7 +19,13 @@
 </div>
 <div id="pf-key-box">
     <label for="pf-key">API 金鑰</label>
-    <input id="pf-key" type="password" name="Form.ApiKey" autocomplete="off" placeholder="@(keyHint != null ? "已設定（" + keyHint + "），留空表示不變更" : "沒有就留空")" />
+    <input id="pf-key" type="password" name="Form.ApiKey" autocomplete="off" placeholder="@(Model.TestedKey != null ? "剛才測試用的金鑰（" + Model.TestedKeyHint + "），按「儲存」就會存下" : keyHint != null ? "已設定（" + keyHint + "），留空表示不變更" : "沒有就留空")" />
+    @if (Model.TestedKey != null)
+    {
+        <input type="hidden" name="Form.TestedKey" value="@Model.TestedKey" />
+        <input type="hidden" name="Form.TestedKeyHint" value="@Model.TestedKeyHint" />
+        <div class="small muted">剛才測試用的金鑰（@Model.TestedKeyHint）還沒存下，按「儲存」才會存；重新輸入則改用新輸入的。</div>
+    }
     @if (keyHint != null) { <label class="chk"><input type="checkbox" name="Form.ClearKey" value="true" />清除已設定的金鑰</label> }
 </div>
 <div class="row">

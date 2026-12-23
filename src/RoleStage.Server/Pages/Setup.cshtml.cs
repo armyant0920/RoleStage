@@ -134,6 +134,7 @@ public class SetupModel(DatabaseConfig dbConfig, SetupState state, IServiceProvi
         {
             var (ok, msg) = await ai.TestAsync(p, HttpContext.RequestAborted);
             if (ok) Message = msg; else Error = msg;
+            Form.KeepTestedKey(secrets);
             return Page();
         }
         using var scope = sp.CreateScope();

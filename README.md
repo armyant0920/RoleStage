@@ -171,13 +171,18 @@ GET  /api/stages/{id}/messages?after=0&wait=25 取得角色的發言（長輪詢
 
 ### 換了電腦或重新下載程式之後
 
-金鑰（AI 來源的 API 金鑰、ChatNow 角色帳號的權杖）用這台電腦的加密金鑰加密存放，加密金鑰在程式資料夾的 `data/keys`（不在版本庫裡）。
-資料庫用 LocalDB 時跟著 Windows 帳號，所以把程式重新下載到別的資料夾、或換了一台電腦但連到同一個資料庫時，舊的金鑰會解不開：
+金鑰（AI 來源的 API 金鑰、ChatNow 角色帳號的權杖）用加密金鑰加密存放。加密金鑰放在 Windows 帳號的
+`%LOCALAPPDATA%\RoleStage\keys`，和 LocalDB 一樣跟著帳號，所以把程式重新下載到別的資料夾、或從不同的資料夾執行，都用同一組金鑰。
+（舊版放在程式資料夾的 `src/RoleStage.Server/data/keys`；新版啟動時會把它合併過去，以前存的金鑰照樣解得開。
+要放在別的地方，設定 `DataProtection:KeysPath`。）
+
+換了一台電腦、或換了 Windows 帳號但連到同一個資料庫時，舊的金鑰會解不開：
 
 - **AI 來源**：「AI 來源」頁會標示「金鑰無法解密」，點進去重新輸入金鑰、儲存即可。呼叫 AI 時也會說明原因，不會不帶金鑰送出。
 - **ChatNow 角色帳號**：到 ChatNow 的「系統管理 → AI 角色」，那些角色會顯示「還沒有帳號」；按「建立帳號」並輸入**原本的帳號名稱**，
   ChatNow 會沿用原帳號（聯絡人、群組都保留）並重新產生權杖交給 RoleStage。
-- 要避免這種情況：換位置時把舊資料夾的 `src/RoleStage.Server/data` 一起搬過去。
+- 要避免這種情況：換電腦時把舊電腦的 `%LOCALAPPDATA%\RoleStage\keys` 一起搬過去。
+- 舊版從別的資料夾存的金鑰：把那個資料夾的 `src/RoleStage.Server/data/keys` 裡的 `key-*.xml` 複製到 `%LOCALAPPDATA%\RoleStage\keys`，重新啟動即可。
 
 ## 開發
 

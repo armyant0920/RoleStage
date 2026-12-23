@@ -33,6 +33,44 @@ public class KeyRecoveryTests(TestFactory f) : IClassFixture<TestFactory>
     }
 
     [Fact]
+    public async Task 測試連線後直接按儲存_用測試時輸入的金鑰()
+    {
+        var id = await f.DbAsync(async db =>
+        {
+            var p = new AiProvider { Name = "測試後儲存", Kind = AiProviderKind.OpenAiCompatible, Endpoint = "http://127.0.0.1:9/v1", ModelDefault = "m", ProtectedApiKey = Foreign, ApiKeyHint = "…abcd", TimeoutSeconds = 30, CreatedAt = DateTime.UtcNow };
+            db.AiProviders.Add(p);
+            await db.SaveChangesAsync();
+            return p.Id;
+        });
+        var b = f.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await Html.LoginAsync(b);
+        var form = new Dictionary<string, string>
+        {
+            ["Form.Kind"] = "OpenAiCompatible", ["Form.Name"] = "測試後儲存", ["Form.Endpoint"] = "http://127.0.0.1:9/v1", ["Form.ModelDefault"] = "m",
+            ["Form.MaxConcurrency"] = "3", ["Form.TimeoutSeconds"] = "30", ["Form.ApiKey"] = "sk-new-key-wxyz", ["Action"] = "test",
+        };
+        var r = await Html.PostFormAsync(b, "/providers/edit/" + id, "/providers/edit/" + id, form);
+        var page = await r.Content.ReadAsStringAsync();
+        // 瀏覽器不會把密碼欄位填回去；表單裡留著加密過的測試金鑰（不是明文）
+        Assert.Contains("剛才測試用的金鑰（…wxyz）", page);
+        Assert.DoesNotContain("sk-new-key-wxyz", page);
+        var tested = System.Text.RegularExpressions.Regex.Match(page, "name=\"Form.TestedKey\" value=\"([^\"]+)\"").Groups[1].Value;
+        Assert.NotEmpty(tested);
+
+        // 金鑰欄留空、按儲存：存下測試時的金鑰
+        form["Form.ApiKey"] = "";
+        form["Action"] = "";
+        form["Form.TestedKey"] = System.Net.WebUtility.HtmlDecode(tested);
+        form["Form.TestedKeyHint"] = "…wxyz";
+        Assert.Equal(System.Net.HttpStatusCode.Redirect, (await Html.PostFormAsync(b, "/providers/edit/" + id, "/providers/edit/" + id, form)).StatusCode);
+        Assert.DoesNotContain("有 AI 來源的金鑰無法解密", await b.GetStringAsync("/providers"));
+        var secrets = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<RoleStage.Server.Infrastructure.Secrets>(f.Services);
+        var saved = await f.DbAsync(db => db.AiProviders.FirstAsync(p => p.Id == id));
+        Assert.Equal(("sk-new-key-wxyz", "…wxyz"), (secrets.Unprotect(saved.ProtectedApiKey), saved.ApiKeyHint));
+        await f.DbAsync(async db => { db.AiProviders.Remove(await db.AiProviders.FirstAsync(p => p.Id == id)); return await db.SaveChangesAsync(); });
+    }
+
+    [Fact]
     public async Task 角色帳號的權杖解不開時不列給ChatNow_重新登記後恢復()
     {
         var role = await f.AddRoleAsync("解不開" + Guid.NewGuid().ToString("N")[..4]);

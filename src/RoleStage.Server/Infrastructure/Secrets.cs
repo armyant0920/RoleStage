@@ -20,16 +20,16 @@ public sealed class Secrets(IDataProtectionProvider dp)
         }
         catch (Exception e) when (e is CryptographicException or FormatException)
         {
-            // 加密金鑰遺失（例如換了機器、刪了 data/keys）：視同沒有設定
+            // 加密金鑰遺失（例如換了機器或 Windows 帳號）：視同沒有設定
             return null;
         }
     }
 
-    /// <summary>有存加密值，但這台電腦解不開（換了電腦、重新下載程式到別的資料夾、或刪了 data/keys）。</summary>
+    /// <summary>有存加密值，但這台電腦解不開（換了電腦或 Windows 帳號，見 KeyStore）。</summary>
     public bool Unreadable(string? protectedValue) => !string.IsNullOrEmpty(protectedValue) && Unprotect(protectedValue) == null;
 
     /// <summary>解不開時給人看的說明。</summary>
-    public const string UnreadableHelp = "這台電腦的加密金鑰（程式資料夾的 data/keys）和當初儲存時不同，例如換了電腦、把程式重新下載到別的資料夾，或刪了 data 資料夾";
+    public const string UnreadableHelp = "當初儲存時用的加密金鑰不在這台電腦上（例如換了電腦、換了 Windows 帳號，或在舊版 RoleStage 時從別的資料夾存的）";
 
     /// <summary>只顯示末四碼。</summary>
     public static string Hint(string secret) => secret.Length <= 4 ? "****" : "…" + secret[^4..];

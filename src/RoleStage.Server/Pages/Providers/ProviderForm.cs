@@ -12,6 +12,21 @@ public sealed class ProviderForm
     /// <summary>留空表示不變更。</summary>
     public string? ApiKey { get; set; }
     public bool ClearKey { get; set; }
+    /// <summary>
+    /// 按「測試連線」時輸入的金鑰（加密）。瀏覽器不會把密碼欄位填回去，測試後再按「儲存」時金鑰欄是空的；
+    /// 這時用測試時輸入的金鑰，不然會當成「不變更」而留下舊的（例如解不開的）金鑰。
+    /// </summary>
+    public string? TestedKey { get; set; }
+    public string? TestedKeyHint { get; set; }
+
+    /// <summary>測試後重新顯示表單前呼叫：把輸入的金鑰加密留在表單裡。</summary>
+    public void KeepTestedKey(Secrets secrets)
+    {
+        if (ClearKey || string.IsNullOrWhiteSpace(ApiKey)) return;
+        TestedKey = secrets.Protect(ApiKey.Trim());
+        TestedKeyHint = Secrets.Hint(ApiKey.Trim());
+        ApiKey = null;
+    }
     public string? ModelQuick { get; set; }
     public string? ModelDefault { get; set; }
     public string? ModelComplex { get; set; }
@@ -51,6 +66,7 @@ public sealed class ProviderForm
         p.Kind = Kind;
         p.Name = Name!.Trim();
         p.Endpoint = string.IsNullOrWhiteSpace(Endpoint) ? null : Endpoint.Trim();
+        if (string.IsNullOrWhiteSpace(ApiKey) && secrets.Unprotect(TestedKey) is string tested) ApiKey = tested;
         if (ClearKey) { p.ProtectedApiKey = null; p.ApiKeyHint = null; }
         else if (!string.IsNullOrWhiteSpace(ApiKey))
         {

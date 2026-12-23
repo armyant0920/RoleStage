@@ -20,10 +20,12 @@ var builder = WebApplication.CreateBuilder(args);
     sources.Insert(at + 1, new JsonConfigurationSource { Path = DatabaseConfig.LocalFileName, Optional = true, ReloadOnChange = false });
 }
 
-var dataDir = Path.Combine(builder.Environment.ContentRootPath, "data");
+// 加密金鑰跟著 Windows 帳號放（見 KeyStore）；以前放在程式資料夾的金鑰合併過來，已經存的金鑰照樣解得開
+var keysDir = KeyStore.Resolve(builder.Configuration["DataProtection:KeysPath"], builder.Environment.ContentRootPath);
+KeyStore.Merge(KeyStore.Legacy(builder.Environment.ContentRootPath), keysDir);
 builder.Services.AddDataProtection()
     .SetApplicationName("RoleStage")
-    .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(dataDir, "keys")));
+    .PersistKeysToFileSystem(new DirectoryInfo(keysDir));
 
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<DatabaseConfig>();

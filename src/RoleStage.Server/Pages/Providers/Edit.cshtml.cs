@@ -54,6 +54,7 @@ public class EditModel(RoleStageDb db, Secrets secrets, AiService ai, TimeProvid
             var (ok, msg) = await ai.TestAsync(p, HttpContext.RequestAborted);
             if (ok) Message = msg; else Error = msg;
             if (id != null) db.Entry(p).State = EntityState.Unchanged;
+            Form.KeepTestedKey(secrets);
             return Page();
         }
         if (p.IsDefault) await db.AiProviders.Where(x => x.Id != p.Id).ExecuteUpdateAsync(x => x.SetProperty(y => y.IsDefault, false));
