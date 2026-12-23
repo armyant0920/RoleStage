@@ -380,4 +380,42 @@ public class RelayTests(TestFactory f) : IClassFixture<TestFactory>
         Assert.True(boot["autostart"]!.GetValue<bool>());
         Assert.Contains("王小明", await f.DbAsync(db => db.Roles.Where(y => y.Id == x.Me.Id).Select(y => y.Aliases).FirstAsync()));
     }
+
+    [Fact]
+    public async Task 面板看得到每個對話現在的狀況()
+    {
+        var x = await SetupAsync();
+        var reply = false;
+        f.Ai.Respond = p => FakeAi.For(p, x.Me.Name) && reply ? FakeAi.Reply(["好，我看一下"], urgency: 9) : FakeAi.Silent();
+        string Act(System.Text.Json.Nodes.JsonNode snap, string key) => snap["activity"]![key]!.GetValue<string>();
+        var list = new[] { Chat("1021", "周文傑", false, "在嗎") };
+        await Snapshot(x.C, list);
+        await SetAsync(x.ClientId, "1021", c => { c.Mode = RelayMode.Draft; c.Exclude = "請假"; });
+        Assert.StartsWith("還沒讀過", Act(await Snapshot(x.C, list), "1021"));
+
+        await Read(x.C, "1021", "周文傑", false, "在嗎", "上午 10:00", M("周文傑", "在嗎", "上午 10:00"));
+        var sid = await StageOf(x.ClientId, "1021");
+        Assert.StartsWith("等對方傳新訊息（讀到的都是之前的訊息", Act(await Snapshot(x.C, list), "1021"));
+
+        // 規則擋下
+        await Read(x.C, "1021", "周文傑", false, "我明天請假", "上午 10:01", M("周文傑", "在嗎", "上午 10:00"), M("周文傑", "我明天請假", "上午 10:01"));
+        await f.IdleAsync(sid);
+        Assert.Equal("對方有新訊息，但最後一則含有不回的字「請假」", Act(await Snapshot(x.C, list), "1021"));
+
+        // 分身判斷不用回
+        await Read(x.C, "1021", "周文傑", false, "好喔", "上午 10:02", M("周文傑", "我明天請假", "上午 10:01"), M("周文傑", "好喔", "上午 10:02"));
+        await f.IdleAsync(sid);
+        Assert.Equal("對方有新訊息，分身這次判斷不用回", Act(await Snapshot(x.C, list), "1021"));
+
+        // 寫了草稿
+        reply = true;
+        await Read(x.C, "1021", "周文傑", false, "那報告呢", "上午 10:03", M("周文傑", "好喔", "上午 10:02"), M("周文傑", "那報告呢", "上午 10:03"));
+        await f.IdleAsync(sid);
+        Assert.Equal("1 則回覆等你確認或送出", Act(await Snapshot(x.C, list), "1021"));
+
+        // 「代答」頁也看得到
+        var b = f.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await Html.LoginAsync(b);
+        Assert.Contains("1 則回覆等你確認或送出", await b.GetStringAsync("/relay?clientId=" + x.ClientId));
+    }
 }

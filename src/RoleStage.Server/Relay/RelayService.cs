@@ -19,7 +19,8 @@ public sealed record RelaySnapshotRequest(string? Platform, string? Me, string? 
 /// Read：要打開讀完整訊息的對話（依列表順序）；Paused：代答暫停中；HasPersona：選好分身了；
 /// Modes：列表上每個對話的處理方式（面板顯示、讓使用者直接在 Team+ 裡設定）。
 /// </summary>
-public sealed record RelaySnapshotResult(List<string> Read, bool Paused, bool HasPersona, Dictionary<string, RelayMode> Modes, string AgentVersion);
+public sealed record RelaySnapshotResult(List<string> Read, bool Paused, bool HasPersona, Dictionary<string, RelayMode> Modes, string AgentVersion,
+    Dictionary<string, string> Activity);
 
 public sealed record RelayModeRequest(string? Platform, string Key, RelayMode Mode);
 
@@ -42,11 +43,11 @@ public sealed record RelayOutbox(bool Paused, List<RelayOutItem> Send, List<Rela
 /// 代答（DESIGN 4.6）：瀏覽器擴充功能讀使用者自己帳號收到的訊息，RoleStage 依使用者的規則，以「分身」角色寫回覆，
 /// 擴充功能再把回覆打進聊天軟體送出。每個對話對應一場，訊息、送出紀錄、記憶都沿用場次的機制。
 /// </summary>
-public sealed partial class RelayService(RoleStageDb db, StageService stages, StageStore store, TimeProvider time)
+public sealed partial class RelayService(RoleStageDb db, StageService stages, StageStore store, TimeProvider time, StageEngine engine, EngineOptions opt)
 {
     public const string DefaultPlatform = "teamplus";
     /// <summary>程式資料夾裡 extensions/teamplus 的版本（manifest.json）。擴充功能比這個舊時，面板與「代答」頁提醒重新載入。</summary>
-    public const string AgentVersion = "0.3.0";
+    public const string AgentVersion = "0.3.1";
 
     /// <summary>擴充功能回報的版本（「擴充功能 0.2.0，…」），比目前的舊就傳回它。</summary>
     public static string? OutdatedAgent(string? agentInfo)
@@ -117,8 +118,45 @@ public sealed partial class RelayService(RoleStageDb db, StageService stages, St
         }
         await db.SaveChangesAsync(ct);
         var hasPersona = p.RoleId is int rid && await db.Roles.AnyAsync(r => r.Id == rid, ct);
-        return new RelaySnapshotResult(read, p.Paused, hasPersona, existing.Values.ToDictionary(c => c.Key, c => c.Mode), AgentVersion);
+        var activity = await ActivityAsync(existing.Values.Where(c => RelayModes.Reads(c.Mode)).ToList(), p, hasPersona, ct);
+        return new RelaySnapshotResult(read, p.Paused, hasPersona, existing.Values.ToDictionary(c => c.Key, c => c.Mode), AgentVersion, activity);
     }
+
+    /// <summary>
+    /// 每個會讀的對話現在的狀況（給面板與「代答」頁看）：還沒讀過、等新訊息、分身正在寫、有草稿、規則設定不回、分身這次沒回。
+    /// </summary>
+    public async Task<Dictionary<string, string>> ActivityAsync(List<RelayConversation> convs, RelayProfile p, bool hasPersona, CancellationToken ct)
+    {
+        var result = new Dictionary<string, string>();
+        var ids = convs.Where(c => c.StageId != null).Select(c => c.StageId!.Value).ToList();
+        var last = await db.StageMessages.AsNoTracking()
+            .Where(m => ids.Contains(m.StageId) && !m.HostOnly && m.RetractedAt == null && (m.Kind == MessageKind.Human || m.Kind == MessageKind.Role))
+            .GroupBy(m => m.StageId).Select(g => g.OrderByDescending(m => m.Seq).First()).ToListAsync(ct);
+        var waiting = await db.StageMessages.AsNoTracking()
+            .Where(m => ids.Contains(m.StageId) && m.Kind == MessageKind.Role && m.RetractedAt == null
+                && (m.OutboundState == OutboundState.Draft || m.OutboundState == OutboundState.Pending || m.OutboundState == OutboundState.Approved))
+            .GroupBy(m => m.StageId).Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N, ct);
+        var zone = ReplyHours.Zone(opt.TimeZone);
+        foreach (var c in convs)
+        {
+            var m = c.StageId is int sid ? last.FirstOrDefault(x => x.StageId == sid) : null;
+            string text;
+            if (c.FirstReadAt == null || c.StageId == null) text = "還沒讀過：打開這個對話就會讀（之前的訊息只當背景）";
+            else if (c.Mode == RelayMode.ReadOnly) text = "只讀不回：等新訊息" + (m != null ? "（最後一則 " + Who(m) + "）" : "");
+            else if (waiting.TryGetValue(c.StageId.Value, out var n)) text = n + " 則回覆等你確認或送出";
+            else if (engine.State(c.StageId.Value).Busy) text = "分身正在寫回覆…";
+            else if (m == null) text = "等對方傳新訊息";
+            else if (m.Kind == MessageKind.Role) text = "已回覆，等對方傳新訊息";
+            else if (!hasPersona) text = "對方有新訊息，但還沒選分身，不會寫回覆";
+            else if (Blocked(c, p, m.Text, Now, zone) is string why) text = "對方有新訊息，但" + why;
+            else if (m.CreatedAt <= c.FirstReadAt) text = "等對方傳新訊息（讀到的都是之前的訊息，只當背景）";
+            else text = "對方有新訊息，分身這次判斷不用回";
+            result[c.Key] = text;
+        }
+        return result;
+    }
+
+    private static string Who(StageMessage m) => (m.Kind == MessageKind.Role ? "你" : m.SpeakerName) + "：" + TextUtil.Clip(m.Text.Replace("\n", " "), 20);
 
     /// <summary>在面板直接設定一個對話的處理方式（對話要先出現在列表上）。</summary>
     public async Task<RelayMode> SetModeAsync(int clientId, RelayModeRequest req, CancellationToken ct)
@@ -268,15 +306,20 @@ public sealed partial class RelayService(RoleStageDb db, StageService stages, St
     /// 不能的話引擎不問分身（就像不在場）。
     /// </summary>
     public static bool Allows(RelayConversation conv, RelayProfile p, string? lastHumanText, DateTime utc, TimeZoneInfo zone)
+        => Blocked(conv, p, lastHumanText, utc, zone) == null;
+
+    /// <summary>依規則不回覆的原因；可以回覆時傳回 null。</summary>
+    public static string? Blocked(RelayConversation conv, RelayProfile p, string? lastHumanText, DateTime utc, TimeZoneInfo zone)
     {
-        if (!RelayModes.Replies(conv.Mode) || p.Paused) return false;
-        if (conv.ReplyHours.Length > 0 && !ReplyHours.IsOpen(conv.ReplyHours, utc, zone)) return false;
+        if (!RelayModes.Replies(conv.Mode)) return "這個對話設定為不回覆";
+        if (p.Paused) return "代答暫停中";
+        if (conv.ReplyHours.Length > 0 && !ReplyHours.IsOpen(conv.ReplyHours, utc, zone)) return "現在不在回覆時段（" + conv.ReplyHours + "）";
         var t = lastHumanText ?? "";
         var include = Words(conv.Include).ToList();
-        if (include.Count > 0 && !include.Any(w => t.Contains(w, StringComparison.OrdinalIgnoreCase))) return false;
-        if (Words(conv.Exclude).Any(w => t.Contains(w, StringComparison.OrdinalIgnoreCase))) return false;
-        if (conv.IsGroup && conv.MentionOnly && (p.MeName.Length == 0 || !t.Contains("@" + p.MeName, StringComparison.Ordinal))) return false;
-        return true;
+        if (include.Count > 0 && !include.Any(w => t.Contains(w, StringComparison.OrdinalIgnoreCase))) return "最後一則沒有「含哪些字才回」的字";
+        if (Words(conv.Exclude).FirstOrDefault(w => t.Contains(w, StringComparison.OrdinalIgnoreCase)) is string ex) return "最後一則含有不回的字「" + ex + "」";
+        if (conv.IsGroup && conv.MentionOnly && (p.MeName.Length == 0 || !t.Contains("@" + p.MeName, StringComparison.Ordinal))) return "設定為只在有人 @你 時回";
+        return null;
     }
 
     // ---------------- 待送與草稿 ----------------

@@ -40,7 +40,12 @@ public class IndexModel(RoleStageDb db, RelayService relay, TimeProvider time) :
             .OrderByDescending(c => c.Mode == RelayMode.Auto || c.Mode == RelayMode.Draft || c.Mode == RelayMode.ReadOnly)
             .ThenBy(c => c.Mode == RelayMode.Ignore).ThenByDescending(c => c.UpdatedAt).ToListAsync();
         Outbox = await relay.OutboxAsync(Client.Id, HttpContext.RequestAborted);
+        var hasPersona = Profile.RoleId is int rid && await db.Roles.AnyAsync(r => r.Id == rid);
+        Activity = await relay.ActivityAsync(Conversations.Where(c => RelayModes.Reads(c.Mode)).ToList(), Profile, hasPersona, HttpContext.RequestAborted);
     }
+
+    /// <summary>會讀的對話現在的狀況（key → 說明）。</summary>
+    public Dictionary<string, string> Activity = [];
 
     public async Task<IActionResult> OnPostSettingsAsync(int clientId, int? roleId, int autoDelaySeconds, int hourlyCap, bool paused)
     {

@@ -8,7 +8,7 @@
   window.__rsRelay = true;
 
   // 和 manifest.json 的 version 相同；RoleStage 的「代答」頁會比對，太舊時提醒重新載入
-  const VERSION = '0.3.0';
+  const VERSION = '0.3.1';
   const TICK_MS = 3000;
   const MAX_MESSAGES = 40;
 
@@ -258,24 +258,29 @@
       ['Draft', '寫草稿', '打開讀完整訊息，分身寫好回覆，等你在這裡按「送出」；對方會看到已讀'],
       ['Auto', '自動送出', '打開讀完整訊息，分身寫好就送（送出前倒數，可以取消）；對方會看到已讀'],
     ];
-    let hereSig = '';
+    // null：還沒畫過（第一次沒有打開對話時也要畫出提示）
+    let hereSig = null;
 
     /** 目前打開的對話：在這裡直接設定要不要代答。 */
-    function renderHere(chat, modes, hasPersona) {
+    function renderHere(chat, modes, hasPersona, activity) {
       const guide = hasPersona ? '' : '<div class="st warn sec">還沒選分身：到 RoleStage 的「代答」頁選一個代表你的角色，分身才會寫回覆。</div>';
       if ($p('[data-guide]').innerHTML !== guide) $p('[data-guide]').innerHTML = guide;
       const mode = chat ? (modes[chat.key] || 'Record') : '';
-      const sig = chat ? chat.key + '|' + mode : '';
+      const openName = TP.openName();
+      const sig = chat ? chat.key + '|' + mode + '|' + (activity[chat.key] || '') : 'none|' + openName;
       if (sig === hereSig) return;
       hereSig = sig;
       if (!chat) {
-        $p('[data-here]').innerHTML = '<div class="st">在 Team+ 打開一個對話，就可以在這裡設定要不要代答。</div>';
+        $p('[data-here]').innerHTML = '<div class="st">' + (openName
+          ? '打開的對話「' + esc(openName) + '」在左邊列表上找不到唯一的同名對話（可能有同名的對話，或還沒捲動到），暫時無法在這裡設定；可以到 RoleStage 的「代答」頁設定。'
+          : '在 Team+ 打開一個對話，就可以在這裡設定要不要代答。') + '</div>';
         return;
       }
       const info = MODES.find(m => m[0] === mode) || MODES[0];
       $p('[data-here]').innerHTML = '這個對話：<b>' + esc(chat.name) + '</b>' + (chat.isGroup ? '（群組）' : '') +
         '<select data-mode>' + MODES.map(m => '<option value="' + m[0] + '"' + (m[0] === mode ? ' selected' : '') + '>' + m[1] + '</option>').join('') + '</select>' +
-        '<div class="st">' + esc(info[2]) + '。' + (mode === 'Draft' || mode === 'Auto' ? '關鍵字、只在被 @ 時、時段、不寫進記憶等規則在 RoleStage 設定。' : '') + '</div>';
+        '<div class="st">' + esc(info[2]) + '。' + (mode === 'Draft' || mode === 'Auto' ? '關鍵字、只在被 @ 時、時段、不寫進記憶等規則在 RoleStage 設定。' : '') + '</div>' +
+        (activity[chat.key] ? '<div class="st">現在：<b>' + esc(activity[chat.key]) + '</b></div>' : '');
       $p('[data-mode]').addEventListener('change', async e => {
         const r = await api('POST', '/api/relay/mode', { platform: 'teamplus', key: chat.key, mode: e.target.value });
         if (!r.ok) { status(r.error, 'err'); hereSig = ''; return; }
@@ -287,16 +292,16 @@
       });
     }
 
-    /** 有幾個對話在代答。 */
-    function renderSummary(modes) {
-      const v = Object.values(modes);
-      const draft = v.filter(m => m === 'Draft').length, auto = v.filter(m => m === 'Auto').length;
-      const read = v.filter(m => m === 'ReadOnly').length;
-      const parts = [];
-      if (read) parts.push(read + ' 個只讀不回');
-      if (draft) parts.push(draft + ' 個寫草稿');
-      if (auto) parts.push(auto + ' 個自動送出');
-      $p('[data-summary]').textContent = parts.length === 0 ? '目前沒有對話在讀或代答（都是不代答或忽略）。' : '處理中：' + parts.join('、');
+    /** 會讀的對話各自的狀況。 */
+    function renderSummary(modes, activity, chats) {
+      const names = new Map(chats.map(c => [c.key, c.name]));
+      const keys = Object.keys(modes).filter(k => ['ReadOnly', 'Draft', 'Auto'].includes(modes[k]));
+      const html = keys.length === 0 ? '目前沒有對話在讀或代答（都是不代答或忽略）。'
+        : '處理中的對話：' + keys.map(k => {
+          const m = MODES.find(x => x[0] === modes[k]);
+          return '<div class="it"><b>' + esc(names.get(k) || k) + '</b>　' + esc(m ? m[1] : '') + '<div class="tx">' + esc(activity[k] || '') + '</div></div>';
+        }).join('');
+      if ($p('[data-summary]').innerHTML !== html) $p('[data-summary]').innerHTML = html;
     }
 
     function status(text, kind) {
@@ -454,8 +459,10 @@
         return;
       }
       const modes = snap.data.modes || {};
-      renderHere(TP.openChat(TP.chats()), modes, !!snap.data.hasPersona);
-      renderSummary(modes);
+      const activity = snap.data.activity || {};
+      const chatsNow = TP.chats();
+      renderHere(TP.openChat(chatsNow), modes, !!snap.data.hasPersona, activity);
+      renderSummary(modes, activity, chatsNow);
       const paused = snap.data.paused ? '（RoleStage 設定為暫停）' : '';
       status('已連線 ' + new Date().toLocaleTimeString() + paused + (pendingOpen ? '　有 ' + pendingOpen + ' 個對話有新訊息，打開後才會讀' : ''), 'on');
     }

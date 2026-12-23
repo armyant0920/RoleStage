@@ -84,7 +84,8 @@ else
         {
             <tr id="c@(c.Id)" data-name="@c.Name">
                 <td><a href="/relay/conv/@c.Id">@(c.Name.Length > 0 ? c.Name : c.Key)</a> <span class="small muted">@(c.IsGroup ? "群組" : "個人")</span>@if (c.Unread > 0) { <span class="pill busy">@c.Unread</span> }</td>
-                <td class="small">@c.Preview <span class="muted">@c.PreviewTime</span></td>
+                <td class="small">@c.Preview <span class="muted">@c.PreviewTime</span>
+                    @if (Model.Activity.TryGetValue(c.Key, out var act)) { <div><b>現在：</b>@act</div> }</td>
                 <td>
                     <form method="post" asp-page-handler="mode" style="margin:0">
                         <input type="hidden" name="id" value="@c.Id" />

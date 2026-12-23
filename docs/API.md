@@ -167,7 +167,7 @@ Team+ 代答的擴充功能以自己的用戶端金鑰呼叫。每個用戶端�
 
 | 方法 | 路徑 | 說明 |
 |---|---|---|
-| POST | `/api/relay/snapshot` | `{ platform, me, agent, chats: [{ key, name, isGroup, preview, time, unread }] }`：對話列表。回應 `{ read: [key…], paused, hasPersona, modes: { key: mode } }`：要打開讀完整訊息的對話（處理方式不是「只記錄」、列表上有變動或還沒讀過）、是否選好分身、每個對話的處理方式。 |
+| POST | `/api/relay/snapshot` | `{ platform, me, agent, chats: [{ key, name, isGroup, preview, time, unread }] }`：對話列表。回應 `{ read: [key…], paused, hasPersona, modes: { key: mode }, agentVersion, activity: { key: 說明 } }`：要打開讀完整訊息的對話（處理方式是只讀不回、寫草稿或自動送出，且列表上有變動或還沒讀過）、是否選好分身、每個對話的處理方式、目前的擴充功能版本、會讀的對話現在的狀況（還沒讀過、等新訊息、分身正在寫、有回覆等確認、規則設定不回的原因、分身這次判斷不用回）。 |
 | POST | `/api/relay/mode` | `{ platform, key, mode }`：設定一個對話的處理方式（`Ignore` 忽略、`Record` 不代答、`ReadOnly` 只讀不回、`Draft` 寫草稿、`Auto` 自動送出；面板用）。對話要先出現在列表上，否則 404。 |
 | POST | `/api/relay/messages` | `{ platform, key, name, isGroup, preview, time, messages: [{ date, time, sender, text, mine }] }`：打開的對話裡看得到的訊息（由舊到新）。平台沒有訊息編號，以日期、時間、傳送者與內容辨認，重送不會重複；第一次讀到的只當背景（回應 `history: true`）；`mine` 的訊息對到我們送出的那則，或記成分身說過的。 |
 | GET | `/api/relay/outbox` | `{ paused, send: [{ id, key, name, text, sendAfter }], drafts: [{ id, conversationId, key, name, text, createdAt, note }] }`。`sendAfter` 之後送出。自動回覆在這裡把關：草稿模式、暫停、超過每小時上限、超過 10 分鐘沒送的改成草稿。 |
