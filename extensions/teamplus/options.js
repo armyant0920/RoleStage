@@ -4,7 +4,7 @@ const show = (text, ok) => { $('msg').textContent = text; $('msg').className = o
 
 // 平台清單：和 RoleStage 的平台登記表相同；available 的才有轉接程式
 const PLATFORMS = [
-  { id: 'teamplus', name: 'Team+', available: true, hint: 'https://tp.example.com:10443/' },
+  { id: 'teamplus', name: 'Team+', available: true, hint: 'https://tp.example.com/' },
   { id: 'threads', name: 'Threads（規劃中）', available: false, hint: 'https://www.threads.com/' },
   { id: 'x', name: 'X（規劃中）', available: false, hint: 'https://x.com/' },
   { id: 'telegram', name: 'Telegram（規劃中）', available: false, hint: 'https://web.telegram.org/' },
