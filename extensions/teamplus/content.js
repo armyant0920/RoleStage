@@ -8,7 +8,7 @@
   window.__rsRelay = true;
 
   // 和 manifest.json 的 version 相同；RoleStage 的「代答」頁會比對，太舊時提醒重新載入
-  const VERSION = '0.8.0';
+  const VERSION = '0.8.1';
   const TICK_MS = 3000;
   // 相片縮到最長邊幾像素再送給 RoleStage（RoleStage 收 3 MB 以內）
   const MAX_IMAGE_SIDE = 1280;
@@ -27,6 +27,21 @@
         // 擴充功能更新或重新載入之後，舊頁面上的腳本會失去連線：請使用者重新整理
         resolve({ ok: false, error: '擴充功能已重新載入，請重新整理這一頁' });
       }
+    });
+  }
+
+  /** 沒設定網址或金鑰時，面板上的說明與「打開這個擴充功能的設定」（裝了兩份擴充功能時，才不會設到另一份）。 */
+  function setupHtml(r) {
+    return '<div class="st warn sec">' + String(r.error).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])) +
+      '。如果你已經設定過，可能是瀏覽器裡裝了兩份 RoleStage 擴充功能，各有各的設定：到 chrome://extensions 留下一份就好。' +
+      '<div><button data-open-options>打開這個擴充功能的設定</button></div></div>';
+  }
+
+  function bindSetup(root) {
+    root.addEventListener('click', e => {
+      if (!e.target.closest('[data-open-options]')) return;
+      e.stopPropagation();
+      try { chrome.runtime.sendMessage({ type: 'options' }); } catch (err) { /* 擴充功能已重新載入 */ }
     });
   }
 
@@ -86,6 +101,7 @@
     document.body.appendChild(panel);
     const $p = s => panel.querySelector(s);
     $p('.hd').addEventListener('click', () => panel.classList.toggle('min'));
+    bindSetup(panel);
 
     let localPause = false;
     const renderPause = () => { $p('[data-pause]').textContent = localPause ? '繼續' : '暫停這個視窗'; };
@@ -262,7 +278,7 @@
         platform: TP.id, me: TP.me(), agent: '擴充功能 ' + VERSION + (allowSwitch ? '，會自動切換對話' : '，不切換對話'),
         chats: chats.map(c => ({ key: c.key, name: c.name, isGroup: c.isGroup, preview: c.preview, time: c.time, unread: c.unread })),
       });
-      if (!snap.ok) { status(snap.error, 'err'); return; }
+      if (!snap.ok) { status(snap.status === 0 && snap.setup ? '還沒設定' : snap.error, 'err'); $p('[data-guide]').innerHTML = snap.setup ? setupHtml(snap) : ''; return; }
 
       // 讀：目前打開的對話直接讀；其他的要能切換才讀
       const toRead = snap.data.read || [];
@@ -360,6 +376,7 @@
     document.body.appendChild(panel);
     const $p = s => panel.querySelector(s);
     $p('.hd').addEventListener('click', () => panel.classList.toggle('min'));
+    bindSetup(panel);
     const status = (text, kind) => { $p('[data-status]').textContent = text; $p('.dot').className = 'dot' + (kind ? ' ' + kind : ''); };
 
     let localPause = false;
@@ -497,7 +514,11 @@
         const res = await api('POST', '/api/social/ingest', {
           platform: TP.id, page: r.page, agent: '擴充功能 ' + VERSION, posts: r.posts, profile: r.profile, notices: r.notices,
         });
-        if (!res.ok) { status(res.error, 'err'); return; }
+        if (!res.ok) {
+          status(res.setup ? '還沒設定' : res.error, 'err');
+          if (res.setup) { $p('[data-here]').innerHTML = setupHtml(res); hereSig = null; }
+          return;
+        }
         lastSig = sig;
         lastAt = Date.now();
         account = res.data.account || null;

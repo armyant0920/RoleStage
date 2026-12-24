@@ -10,6 +10,9 @@ const PLATFORMS = [
   { id: 'telegram', name: 'Telegram（規劃中）', available: false, hint: 'https://web.telegram.org/' },
 ];
 
+// 版本與編號：瀏覽器裡裝了兩份擴充功能時，看編號就知道這是哪一份（和面板上顯示的編號比對）
+document.getElementById('about').textContent = chrome.runtime.getManifest().version + '　編號 ' + chrome.runtime.id.slice(0, 8) + '…';
+
 function originPattern(url) {
   const u = new URL(url);
   return u.protocol + '//' + u.hostname + '/*';

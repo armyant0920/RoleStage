@@ -39,7 +39,7 @@ async function register() {
 
 async function callApi(method, path, body) {
   const { rsUrl, key } = await chrome.storage.local.get(['rsUrl', 'key']);
-  if (!rsUrl || !key) return { ok: false, status: 0, error: '還沒有設定 RoleStage 網址與金鑰（擴充功能的設定頁）' };
+  if (!rsUrl || !key) return { ok: false, status: 0, setup: true, error: '這個擴充功能（編號 ' + chrome.runtime.id.slice(0, 8) + '…）還沒有設定 RoleStage 網址與金鑰' };
   try {
     const r = await fetch(rsUrl.replace(/\/+$/, '') + path, {
       method,
@@ -78,6 +78,7 @@ async function fetchImage(url) {
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg && msg.type === 'image') { fetchImage(msg.url).then(reply); return true; }
   if (msg && msg.type === 'api') { callApi(msg.method, msg.path, msg.body).then(reply); return true; }
+  if (msg && msg.type === 'options') { chrome.runtime.openOptionsPage(); reply({ ok: true }); return false; }
   if (msg && msg.type === 'register') { register().then(reply, e => reply({ ok: false, error: String(e) })); return true; }
   return false;
 });
