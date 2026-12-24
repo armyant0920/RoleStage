@@ -90,6 +90,9 @@
 <form method="post" asp-page-handler="backupall" class="card" data-nobusy>
     <p style="margin-top:0">一次備份<b>角色庫的所有角色</b>（人格、知識、說話習慣、記憶、標籤、版本紀錄）與<b>所有場次</b>（含封存與代答的對話；對話、私下交代、資料、附圖、觀察報告）。
         在另一台 RoleStage 的「場次」頁下方「匯入」這個檔案，就會建好角色與場次。</p>
+    <p><b>可以重複同步（單向）</b>：之後在這一台再按一次「備份全部」、到另一台再匯入一次，另一台會<b>更新之前匯入的場次</b>（沒變的不動，新的才新建），
+        角色以這一台為準覆蓋（覆蓋前存一版，可以在角色編輯頁還原）。請固定由一台匯出、另一台接收：接收的那台若自己改了這些角色或在匯入的場次裡繼續聊，下次同步會被蓋掉；
+        接收的那台自己建的角色與場次不受影響。這一台刪掉的角色或場次，另一台不會跟著刪。</p>
     <p class="small muted">不包含：還沒確認的學習建議（要的話先確認）、代答的設定（分身、處理方式、規則）、場次與對話的標籤、AI 來源與金鑰、用戶端金鑰、帳號、送出紀錄。
         代答的對話匯入後是一般的場次，不會接到 Team+。檔案裡有對話內容與角色的記憶，請小心保管。</p>
     <div class="actions"><button class="primary">備份全部（JSON）</button></div>
@@ -97,7 +100,7 @@
 
 <h2 id="import">匯入</h2>
 <form method="post" asp-page-handler="import" enctype="multipart/form-data" class="card">
-    <p style="margin-top:0">可以匯入：「多角色模擬」成品或 RoleStage 匯出的完整備份、角色包，或<b>請其他 AI 照<a href="/stages/import-guide">匯入引導</a>寫的場景檔</b>。檔案裡的角色會同時建進角色庫，場景一律建成新的場次。</p>
+    <p style="margin-top:0">可以匯入：「多角色模擬」成品或 RoleStage 匯出的完整備份、角色包，或<b>請其他 AI 照<a href="/stages/import-guide">匯入引導</a>寫的場景檔</b>。檔案裡的角色會同時建進角色庫，場景建成新的場次；另一台 RoleStage「備份全部」的檔案再次匯入時，會更新之前從那一台匯入的場次（單向同步）。</p>
     <label for="imp-text">貼上 JSON（其他 AI 的回覆可以整段貼上，前後的說明文字與 ```json 會自動去掉）</label>
     <textarea id="imp-text" name="text" rows="8" placeholder='{"format":"multi-role-chat","version":1,"roles":[…],"rooms":[…]}'></textarea>
     <label for="imp-file">或選擇檔案（.json）</label>

@@ -220,4 +220,63 @@ public class ExportTests(TestFactory f) : IClassFixture<TestFactory>
         var copy2 = copies.Single(x => x.Name == "全部備份乙" + tag).Id;
         Assert.Equal(await f.DbAsync(db => db.StageMessages.CountAsync(m => m.StageId == id2)), await f.DbAsync(db => db.StageMessages.CountAsync(m => m.StageId == copy2)));
     }
+
+    [Fact]
+    public async Task 單向同步_再次匯入同一台的備份會更新之前匯入的場次()
+    {
+        var tag = Guid.NewGuid().ToString("N")[..4];
+        var (c, id, a, _) = await StageAsync("同步來源" + tag);
+        var b = Browser();
+        await Html.LoginAsync(b);
+        // 模擬另一台：把備份的來源識別碼換掉
+        var other = "other" + Guid.NewGuid().ToString("N");
+        async Task<string> ExportAsOther()
+        {
+            var json = await (await Html.PostFormAsync(b, "/stages", "/stages?handler=backupall", [])).Content.ReadAsStringAsync();
+            var j = JsonNode.Parse(json)!.AsObject();
+            Assert.False(string.IsNullOrEmpty(j["rsSource"]?.GetValue<string>()));
+            j["rsSource"] = other;
+            // 只留這次測試的場次，免得匯入其他測試的資料
+            var rooms = new JsonArray(j["rooms"]!.AsArray().Where(x => x!["id"]!.GetValue<string>() == "rs" + id).Select(x => x!.DeepClone()).ToArray());
+            j["rooms"] = rooms;
+            return j.ToJsonString();
+        }
+        async Task<string> Import(string json)
+        {
+            var r = await Html.PostFileAsync(b, "/stages", "/stages?handler=import", "file", "all.json", json);
+            Assert.Equal(HttpStatusCode.Redirect, r.StatusCode);
+            return r.Headers.Location!.OriginalString;
+        }
+        Task<List<Stage>> Copies() => f.DbAsync(db => db.Stages.Where(x => x.Name == "同步來源" + tag && x.Id != id).ToListAsync());
+
+        var first = await ExportAsOther();
+        await Import(first);
+        var c1 = Assert.Single(await Copies());
+        Assert.Equal(other + ":rs" + id, c1.ImportRef);
+        // 接收的這台加的標籤
+        await f.DbAsync(async db => { (await db.Stages.SingleAsync(x => x.Id == c1.Id)).Tags = "接收端加的"; return await db.SaveChangesAsync(); });
+
+        // 再匯入一次，沒有變：不動
+        await Import(first);
+        Assert.Equal(c1.Id, Assert.Single(await Copies()).Id);
+
+        // 來源那一場多了一則：換成新的內容，標籤保留，不會多一份
+        await c.PostJson($"/api/stages/{id}/messages", new { human = new { externalId = "u1", name = "王經理" }, text = "補充一下交期" + tag, externalId = "m-sync" });
+        await f.IdleAsync(id);
+        await Import(await ExportAsOther());
+        var c2 = Assert.Single(await Copies());
+        Assert.NotEqual(c1.Id, c2.Id);
+        Assert.Equal("接收端加的", c2.Tags);
+        Assert.True(await f.DbAsync(db => db.StageMessages.AnyAsync(m => m.StageId == c2.Id && m.Text == "補充一下交期" + tag)));
+        Assert.False(await f.DbAsync(db => db.Stages.AnyAsync(x => x.Id == c1.Id)));
+        Assert.Contains("更新之前匯入過的 1 場", await b.GetStringAsync("/stages"));
+
+        // 自己這一台的備份匯回自己：照舊另建一份（不當成同步）
+        var own = await (await Html.PostFormAsync(b, "/stages", "/stages?handler=backupall", [])).Content.ReadAsStringAsync();
+        var oj = JsonNode.Parse(own)!.AsObject();
+        oj["rooms"] = new JsonArray(oj["rooms"]!.AsArray().Where(x => x!["name"]!.GetValue<string>() == "同步來源" + tag && x["id"]!.GetValue<string>() == "rs" + id).Select(x => x!.DeepClone()).ToArray());
+        await Import(oj.ToJsonString());
+        Assert.Equal(2, (await Copies()).Count);
+        Assert.Contains(await Copies(), x => x.ImportRef == null);
+    }
 }

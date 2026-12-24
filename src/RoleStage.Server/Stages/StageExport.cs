@@ -16,10 +16,17 @@ public sealed record MarkdownOptions(bool Sys = false, bool Thoughts = false, bo
 public sealed record BackupImportResult(int Roles, int Stages, List<int> StageIds, List<string> Missing,
     List<string> Created, List<string> Updated, List<string> Reused, List<string> Skipped)
 {
+    /// <summary>單向同步：之前從同一台匯入過、這次內容有變而更新的場次數。</summary>
+    public int Synced { get; init; }
+    /// <summary>單向同步：之前從同一台匯入過、內容沒變而沒動的場次數。</summary>
+    public int Unchanged { get; init; }
+
     /// <summary>給管理頁顯示的一段話。</summary>
     public string Summary()
     {
-        var o = new List<string> { "已匯入 " + Stages + " 場" };
+        var o = new List<string> { Synced + Unchanged > 0
+            ? "新匯入 " + (Stages - Synced - Unchanged) + " 場，更新之前匯入過的 " + Synced + " 場，沒有變的 " + Unchanged + " 場"
+            : "已匯入 " + Stages + " 場" };
         if (Created.Count > 0) o.Add("新建角色：" + string.Join("、", Created));
         if (Updated.Count > 0) o.Add("更新角色（更新前已存一版）：" + string.Join("、", Updated));
         if (Reused.Count > 0) o.Add("沿用角色庫的：" + string.Join("、", Reused));
@@ -37,7 +44,7 @@ public sealed record BackupImportResult(int Roles, int Stages, List<int> StageId
 /// <item>另存成新場次（成品的「另存成新聊天室」）。</item>
 /// </list>
 /// </summary>
-public sealed class StageExport(RoleStageDb db, RoleLibrary lib, TagService tags, TimeProvider time)
+public sealed class StageExport(RoleStageDb db, RoleLibrary lib, TagService tags, StageService stages, TimeProvider time)
 {
     public const string BackupFormat = "multi-role-chat";
 
@@ -170,12 +177,29 @@ public sealed class StageExport(RoleStageDb db, RoleLibrary lib, TagService tags
         return v > 0 && v < 253402300799000 ? DateTime.UnixEpoch.AddMilliseconds(v) : fallback;
     }
 
+    /// <summary>這一台（這個資料庫）的識別碼；第一次用到時產生。</summary>
+    public async Task<string> InstanceIdAsync(CancellationToken ct)
+    {
+        var v = await db.AppSettings.AsNoTracking().Where(x => x.Key == AppSetting.InstanceId).Select(x => x.Value).FirstOrDefaultAsync(ct);
+        if (!string.IsNullOrEmpty(v)) return v;
+        var row = new AppSetting { Key = AppSetting.InstanceId, Value = Guid.NewGuid().ToString("N") };
+        db.AppSettings.Add(row);
+        try { await db.SaveChangesAsync(ct); return row.Value; }
+        catch (DbUpdateException)
+        {
+            // 同時有另一個請求先建好了
+            db.Entry(row).State = EntityState.Detached;
+            return await db.AppSettings.AsNoTracking().Where(x => x.Key == AppSetting.InstanceId).Select(x => x.Value).FirstAsync(ct);
+        }
+    }
+
     /// <summary>
     /// 完整備份：角色庫的所有角色與指定的場次。成品看得懂的欄位照成品；
     /// 多位真人等 RoleStage 才有的資料放在 rsHumans、rsHuman 欄位，成品匯入時會忽略。
     /// </summary>
     public async Task<string> BackupAsync(IReadOnlyCollection<int> stageIds, CancellationToken ct)
     {
+        var source = await InstanceIdAsync(ct);
         var roles = await db.Roles.AsNoTracking().Include(r => r.Tags).OrderBy(r => r.Id).ToListAsync(ct);
         var tagNames = await db.Tags.AsNoTracking().ToDictionaryAsync(t => t.Id, t => t.Name, ct);
         var versions = (await db.RoleVersions.AsNoTracking().OrderBy(v => v.Id).ToListAsync(ct)).GroupBy(v => v.RoleId).ToDictionary(g => g.Key, g => g.ToList());
@@ -269,6 +293,8 @@ public sealed class StageExport(RoleStageDb db, RoleLibrary lib, TagService tags
         var root = new JsonObject
         {
             ["format"] = BackupFormat, ["version"] = 1, ["exported"] = Fmt(Now), ["roles"] = jRoles, ["rooms"] = jRooms, ["images"] = jImages,
+            // RoleStage 加的：這一台的識別碼，另一台再次匯入時用來對回之前匯入的場次（單向同步）；成品匯入時會忽略
+            ["rsSource"] = source,
         };
         return root.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
     }
@@ -410,8 +436,24 @@ public sealed class StageExport(RoleStageDb db, RoleLibrary lib, TagService tags
 
         var imageData = j["images"] as JsonObject ?? [];
         var stageIds = new List<int>();
+        // 單向同步：檔案來自另一台 RoleStage 時，記住每一場的來源；再次匯入同一場時更新之前匯入的那一場，內容沒變就不動
+        var source = S(j["rsSource"], 64).Trim();
+        if (source == await InstanceIdAsync(ct)) source = "";
+        int synced = 0, unchanged = 0;
         foreach (var x in (j["rooms"] as JsonArray ?? []).OfType<JsonObject>())
         {
+            var roomId = S(x["id"], 50).Trim();
+            var importRef = source.Length > 0 && roomId.Length > 0 ? source + ":" + roomId : null;
+            var importHash = importRef == null ? null : Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(x.ToJsonString()))).ToLowerInvariant();
+            var keepTags = "";
+            if (importRef != null && await db.Stages.FirstOrDefaultAsync(y => y.ImportRef == importRef, ct) is { } prev)
+            {
+                if (prev.ImportHash == importHash) { stageIds.Add(prev.Id); unchanged++; continue; }
+                // 內容變了：以來源為準換掉之前匯入的那一場（這一台加的標籤保留）
+                keepTags = prev.Tags;
+                await stages.DeleteAsync(prev, ct);
+                synced++;
+            }
             var created = FromMs(x["created"], Now);
             var s = new Stage
             {
@@ -424,7 +466,7 @@ public sealed class StageExport(RoleStageDb db, RoleLibrary lib, TagService tags
                 StartedAt = x["startedAt"] is JsonValue ? FromMs(x["startedAt"], Now) : null,
                 Goal = TextUtil.Clip(S(x["goal"]), 2000), GoalAuto = B(x["goalAuto"], false), ThoughtsOn = B(x["thoughtsOn"], true),
                 ThinkLite = B(x["thinkLite"], false), Spectate = B(x["spectate"], false), Archived = B(x["archived"], false),
-                CreatedAt = created, UpdatedAt = Now,
+                CreatedAt = created, UpdatedAt = Now, ImportRef = importRef, ImportHash = importHash, Tags = keepTags,
             };
             if (TextUtil.Num(x["startedAt"]) <= 0) s.StartedAt = null;
             db.Stages.Add(s);
@@ -559,7 +601,7 @@ public sealed class StageExport(RoleStageDb db, RoleLibrary lib, TagService tags
             }
             await db.SaveChangesAsync(ct);
         }
-        return new BackupImportResult(nRoles, stageIds.Count, stageIds, missing.ToList(), createdRoles, updated, reused, skipped);
+        return new BackupImportResult(nRoles, stageIds.Count, stageIds, missing.ToList(), createdRoles, updated, reused, skipped) { Synced = synced, Unchanged = unchanged };
     }
 
     // ---------------- 另存成新場次 ----------------

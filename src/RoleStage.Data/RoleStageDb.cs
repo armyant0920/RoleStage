@@ -27,6 +27,7 @@ public class RoleStageDb(DbContextOptions<RoleStageDb> options) : DbContext(opti
     public DbSet<RelayProfile> RelayProfiles => Set<RelayProfile>();
     public DbSet<RelayConversation> RelayConversations => Set<RelayConversation>();
     public DbSet<RelaySuggestion> RelaySuggestions => Set<RelaySuggestion>();
+    public DbSet<AppSetting> AppSettings => Set<AppSetting>();
     public DbSet<PromptLog> PromptLogs => Set<PromptLog>();
 
     /// <summary>時間一律存 UTC；從資料庫讀回時標成 UTC，序列化時才會帶 Z。</summary>
@@ -73,6 +74,12 @@ public class RoleStageDb(DbContextOptions<RoleStageDb> options) : DbContext(opti
             e.Property(x => x.MeName).HasMaxLength(100);
             e.Property(x => x.AgentInfo).HasMaxLength(300);
             e.HasOne<ApiClient>().WithMany().HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<AppSetting>(e =>
+        {
+            e.HasKey(x => x.Key);
+            e.Property(x => x.Key).HasMaxLength(64);
+            e.Property(x => x.Value).HasMaxLength(400);
         });
         b.Entity<RelaySuggestion>(e =>
         {
@@ -136,6 +143,9 @@ public class RoleStageDb(DbContextOptions<RoleStageDb> options) : DbContext(opti
             e.Property(x => x.Name).HasMaxLength(100);
             e.Property(x => x.ExternalRef).HasMaxLength(100);
             e.Property(x => x.Tags).HasMaxLength(300);
+            e.Property(x => x.ImportRef).HasMaxLength(120);
+            e.Property(x => x.ImportHash).HasMaxLength(64);
+            e.HasIndex(x => x.ImportRef);
             e.Property(x => x.HostExternalId).HasMaxLength(100);
             e.HasIndex(x => new { x.ClientId, x.ExternalRef }).IsUnique(); // SQL Server 會自動加上 IS NOT NULL 篩選：沒有 ExternalRef 的場次不受限制
             e.HasMany(x => x.Roles).WithOne().HasForeignKey(x => x.StageId).OnDelete(DeleteBehavior.Cascade);

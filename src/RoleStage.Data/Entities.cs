@@ -285,6 +285,12 @@ public class Stage
     public string Name { get; set; } = "";
     /// <summary>使用者給場次的標籤（一行一個，見 <see cref="TagText"/>）。只用來在「場次」頁分類、篩選；和角色的標籤分開。</summary>
     public string Tags { get; set; } = "";
+    /// <summary>
+    /// 從另一台 RoleStage 的備份匯入的場次：「來源識別碼:原本的編號」。之後再匯入同一台的備份時，對到這一場就更新它（單向同步），不另建一份。
+    /// </summary>
+    public string? ImportRef { get; set; }
+    /// <summary>匯入時那一場內容的雜湊；再次匯入時一樣就不動。</summary>
+    public string? ImportHash { get; set; }
     public string Topic { get; set; } = "";
     public StageStatus Status { get; set; }
     public int MaxTurns { get; set; } = 8;
@@ -571,4 +577,13 @@ public static class TagText
     public static string Add(string? tags, string tag) => Normalize(List(tags).Append(tag));
 
     public static string Remove(string? tags, string tag) => Normalize(List(tags).Where(t => !t.Equals(tag.Trim(), StringComparison.OrdinalIgnoreCase)));
+}
+
+/// <summary>這一台 RoleStage 的設定值（鍵值）。例如 InstanceId：這個資料庫的識別碼，備份時寫進檔案，讓另一台可以單向同步。</summary>
+public class AppSetting
+{
+    public const string InstanceId = "InstanceId";
+
+    public string Key { get; set; } = "";
+    public string Value { get; set; } = "";
 }

@@ -167,6 +167,22 @@ namespace RoleStage.Data.SqlServer.Migrations
                     b.ToTable("ApiClients");
                 });
 
+            modelBuilder.Entity("RoleStage.Data.Entities.AppSetting", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
+                    b.HasKey("Key");
+
+                    b.ToTable("AppSettings");
+                });
+
             modelBuilder.Entity("RoleStage.Data.Entities.ChatNowBot", b =>
                 {
                     b.Property<int>("Id")
@@ -693,6 +709,14 @@ namespace RoleStage.Data.SqlServer.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<string>("ImportHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("ImportRef")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
                     b.Property<int>("LimitMinutes")
                         .HasColumnType("int");
 
@@ -746,6 +770,8 @@ namespace RoleStage.Data.SqlServer.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("AiProviderId");
+
+                    b.HasIndex("ImportRef");
 
                     b.HasIndex("Channel", "ChannelConversationId");
 
