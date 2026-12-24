@@ -8,7 +8,7 @@
   window.__rsRelay = true;
 
   // 和 manifest.json 的 version 相同；RoleStage 的「代答」頁會比對，太舊時提醒重新載入
-  const VERSION = '0.4.0';
+  const VERSION = '0.4.1';
   const TICK_MS = 3000;
   const MAX_MESSAGES = 40;
   // 相片縮到最長邊幾像素再送給 RoleStage（RoleStage 收 3 MB 以內）
@@ -138,7 +138,12 @@
         else if (kinds.includes('file')) {
           const title = part.querySelector('.infomationBlock .title, .title');
           text = '（傳送了檔案' + (title ? '：' + title.textContent.trim() : '') + '）';
-        } else if (kinds.some(k => /sticker/i.test(k))) text = '（傳送了貼圖）';
+        } else if (kinds.some(k => /sticker/i.test(k))) {
+          // 貼圖也是圖片：一樣送給看得懂圖的模型（表達的情緒常常只在貼圖裡）
+          text = '（傳送了貼圖）';
+          const img = part.querySelector('.chatMsgContentHorm .chatMsgContent img');
+          photo = img ? (img.currentSrc || img.src || '') : '';
+        }
         else text = horm ? (textOf(horm.querySelector('.chatMsgContent') || horm) || '（' + (kinds[0] || '訊息') + '）') : '';
         if (!text) continue;
         let sender = '';

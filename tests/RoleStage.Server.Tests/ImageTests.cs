@@ -81,6 +81,12 @@ public class ImageTests(TestFactory f) : IClassFixture<TestFactory>
             Assert.All(logs, l => Assert.Equal("", l.Leaks));
             Assert.Contains(logs, l => l.RoleId == a.Id && l.ImageIds == doc + "," + img);
             Assert.Contains(logs, l => l.RoleId == b.Id && l.ImageIds == img.ToString());
+            // 送出紀錄的詳細頁看得到隨附的圖片
+            var web = f.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+            await Html.LoginAsync(web);
+            var detail = await web.GetStringAsync("/logs/detail/" + logs.First(l => l.RoleId == a.Id).Id);
+            Assert.Contains("隨附的圖片（2 張）", detail);
+            Assert.Contains("/api/admin/images/" + img, detail);
 
             // 不接受圖片的來源：同樣的提示不帶圖再送一次，紀錄上沒有隨附圖片
             f.Ai.RejectImages = true;

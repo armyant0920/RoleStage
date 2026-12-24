@@ -1,5 +1,6 @@
 @page "/logs/detail/{id:long}"
 @model RoleStage.Server.Pages.Logs.DetailModel
+@using RoleStage.Data.Entities
 @{ ViewData["Title"] = "送出紀錄 #" + Model.Log.Id; var l = Model.Log; }
 <h1>送出紀錄 #@l.Id</h1>
 <div class="card">
@@ -14,6 +15,17 @@
     @if (l.Leaks != "") { <div class="alert err" style="margin:10px 0 0">洩漏檢查找到：@l.Leaks.Replace("\n", "、")</div> }
     else if (l.Purpose is PromptPurpose.Role or PromptPurpose.Memory or PromptPurpose.Report) { <p class="ok small" style="margin-bottom:0">洩漏檢查：沒有找到別的角色的私密內容。</p> }
 </div>
+@{ var imgs = ImageIdList.Parse(l.ImageIds).ToList(); }
+<h2>隨附的圖片（@imgs.Count 張）</h2>
+@if (imgs.Count == 0)
+{
+    <p class="small muted">這次沒有送圖片給模型。要送圖，AI 來源要勾「模型看得懂圖片」（Claude Code 類型不送圖），而且對話裡要有附圖的訊息。</p>
+}
+else
+{
+    <p class="small muted">這些圖片和下面的提示一起送給了模型；模型有沒有看懂，可以看原始回覆有沒有提到圖片的內容。</p>
+    <div style="display:flex;flex-wrap:wrap;gap:8px">@foreach (var id in imgs) { <a href="/api/admin/images/@id" target="_blank" rel="noopener"><img src="/api/admin/images/@id" alt="隨附的圖片" style="max-height:160px;max-width:240px;border-radius:6px;border:1px solid #e3e8ef" /></a> }</div>
+}
 <h2>送出的提示</h2>
 <pre>@l.Prompt</pre>
 <h2>原始回覆</h2>
