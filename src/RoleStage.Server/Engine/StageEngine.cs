@@ -70,6 +70,10 @@ public sealed class StageEngine(
 
     public StageRuntime State(int stageId) => _rt.GetOrAdd(stageId, _ => new StageRuntime());
 
+    /// <summary>發言習慣加上在某個平台的習慣。</summary>
+    public static string PlatformStyle(string style, string platform, string habit)
+        => (style.Trim().Length > 0 ? style.TrimEnd() + "\n" : "") + "在 " + platform + " 上：" + habit.Trim();
+
     private DateTime Now => time.GetUtcNow().UtcDateTime;
     private CancellationToken Stopping => life.ApplicationStopping;
 
@@ -88,6 +92,18 @@ public sealed class StageEngine(
             var lastHuman = s.Messages.LastOrDefault(m => m.IsHuman && !m.Retracted)?.Text;
             if (conv == null || profile == null || !RoleStage.Server.Relay.RelayService.Allows(conv, profile, lastHuman, Now, ReplyHours.Zone(opt.TimeZone)))
                 s.Roles = s.Roles.Select(r => r with { Away = true }).ToList();
+            // 角色在這個平台的習慣：加在發言習慣後面（只有角色自己看得到，和發言習慣一樣）
+            if (conv != null)
+            {
+                var ids = s.Roles.Select(r => r.Id).ToList();
+                var habits = await db.RolePlatformHabits.AsNoTracking().Where(h => ids.Contains(h.RoleId) && h.Platform == conv.Platform)
+                    .ToDictionaryAsync(h => h.RoleId, h => h.Text, Stopping);
+                if (habits.Count > 0)
+                {
+                    var pname = RoleStage.Server.Platforms.PlatformCatalog.NameOf(conv.Platform);
+                    s.Roles = s.Roles.Select(r => habits.TryGetValue(r.Id, out var h) ? r with { Style = PlatformStyle(r.Style, pname, h) } : r).ToList();
+                }
+            }
         }
         // 接到聊天群組的場次：回覆時段外的角色不在（不問他、不等他）
         if (s.Channel != StageChannel.None && s.Roles.Any(r => r.Hours.Length > 0))

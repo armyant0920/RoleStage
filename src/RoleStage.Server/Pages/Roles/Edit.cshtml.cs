@@ -18,6 +18,8 @@ public class EditModel(RoleStageDb db, RoleLibrary lib, TagService tags, TimePro
     [BindProperty] public List<int> TagIds { get; set; } = [];
     /// <summary>順便新增的標籤（逗號或頓號分隔）。</summary>
     [BindProperty] public string? NewTags { get; set; }
+    /// <summary>各平台習慣：平台代號 → 文字。</summary>
+    [BindProperty] public Dictionary<string, string?> Habits { get; set; } = [];
     public string? Error;
     public List<RoleVersion> Versions = [];
     public List<TagInfo> AllTags = [];
@@ -38,6 +40,7 @@ public class EditModel(RoleStageDb db, RoleLibrary lib, TagService tags, TimePro
             Role = r;
             Versions = await db.RoleVersions.Where(v => v.RoleId == r.Id).OrderByDescending(v => v.Id).ToListAsync();
             TagIds = await db.RoleTags.Where(x => x.RoleId == r.Id).Select(x => x.TagId).ToListAsync();
+            Habits = await db.RolePlatformHabits.Where(x => x.RoleId == r.Id).ToDictionaryAsync(x => x.Platform, x => (string?)x.Text);
         }
         else
         {
@@ -76,6 +79,7 @@ public class EditModel(RoleStageDb db, RoleLibrary lib, TagService tags, TimePro
             if (skipped.Count > 0) throw new StageException(400, "tag_invalid", string.Join("；", skipped));
             await lib.SaveAsync(r, ct);
             await tags.SetRoleTagsAsync(r.Id, TagIds.Concat(extra), ct);
+            await SaveHabitsAsync(r.Id, ct);
         }
         catch (StageException e)
         {
@@ -86,6 +90,21 @@ public class EditModel(RoleStageDb db, RoleLibrary lib, TagService tags, TimePro
         }
         TempData["Flash"] = "已儲存 " + r.Name;
         return Redirect("/roles");
+    }
+
+    /// <summary>各平台習慣：有字的新增或更新，清空的刪掉；只收平台登記表裡的平台。</summary>
+    private async Task SaveHabitsAsync(int roleId, CancellationToken ct)
+    {
+        var existing = await db.RolePlatformHabits.Where(x => x.RoleId == roleId).ToListAsync(ct);
+        foreach (var p in RoleStage.Server.Platforms.PlatformCatalog.All)
+        {
+            var text = RoleStage.Server.Engine.TextUtil.Clip((Habits.GetValueOrDefault(p.Key) ?? "").Trim(), RolePlatformHabit.MaxLength);
+            var row = existing.FirstOrDefault(x => x.Platform == p.Key);
+            if (text.Length == 0) { if (row != null) db.RolePlatformHabits.Remove(row); continue; }
+            if (row == null) db.RolePlatformHabits.Add(row = new RolePlatformHabit { RoleId = roleId, Platform = p.Key });
+            if (row.Text != text) { row.Text = text; row.UpdatedAt = time.GetUtcNow().UtcDateTime; }
+        }
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>還原到某一版（目前的內容先存成一版）。</summary>

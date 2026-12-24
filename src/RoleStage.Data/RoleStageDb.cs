@@ -28,6 +28,7 @@ public class RoleStageDb(DbContextOptions<RoleStageDb> options) : DbContext(opti
     public DbSet<RelayConversation> RelayConversations => Set<RelayConversation>();
     public DbSet<RelaySuggestion> RelaySuggestions => Set<RelaySuggestion>();
     public DbSet<AppSetting> AppSettings => Set<AppSetting>();
+    public DbSet<RolePlatformHabit> RolePlatformHabits => Set<RolePlatformHabit>();
     public DbSet<PromptLog> PromptLogs => Set<PromptLog>();
 
     /// <summary>時間一律存 UTC；從資料庫讀回時標成 UTC，序列化時才會帶 Z。</summary>
@@ -132,6 +133,13 @@ public class RoleStageDb(DbContextOptions<RoleStageDb> options) : DbContext(opti
             e.HasIndex(x => x.NormalizedName).IsUnique();
             e.Property(x => x.Color).HasMaxLength(16).IsUnicode(false);
             e.HasMany(x => x.Roles).WithOne().HasForeignKey(x => x.TagId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<RolePlatformHabit>(e =>
+        {
+            e.HasIndex(x => new { x.RoleId, x.Platform }).IsUnique();
+            e.Property(x => x.Platform).HasMaxLength(16);
+            e.Property(x => x.Text).HasMaxLength(RolePlatformHabit.MaxLength);
+            e.HasOne<Role>().WithMany().HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<RoleTag>(e =>
         {

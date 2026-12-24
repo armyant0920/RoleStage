@@ -266,6 +266,22 @@ public class Tag
 }
 
 /// <summary>貼在某個角色身上的標籤。</summary>
+/// <summary>
+/// 角色在某個平台上的習慣（例如在通訊軟體說話正式、在社群隨性、很少留言只按讚）。
+/// 人格、知識、記憶是各平台共用的；這裡補上該平台特有的說話與互動方式，角色在那個平台發言時加進發言習慣。
+/// </summary>
+public class RolePlatformHabit
+{
+    public const int MaxLength = 2000;
+
+    public int Id { get; set; }
+    public int RoleId { get; set; }
+    /// <summary>平台代號（teamplus、threads…，見 RoleStage.Server 的 PlatformCatalog）。</summary>
+    public string Platform { get; set; } = "";
+    public string Text { get; set; } = "";
+    public DateTime UpdatedAt { get; set; }
+}
+
 public class RoleTag
 {
     public int TagId { get; set; }

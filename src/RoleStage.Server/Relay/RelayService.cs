@@ -304,7 +304,8 @@ public sealed partial class RelayService(RoleStageDb db, StageService stages, St
         Stage? s = conv.StageId is int sid ? await db.Stages.Include(x => x.Roles).ThenInclude(r => r.Role).Include(x => x.Humans).FirstOrDefaultAsync(x => x.Id == sid, ct) : null;
         if (s == null)
         {
-            var name = (conv.IsGroup ? "Team+ 群組：" : "Team+：") + (conv.Name.Length > 0 ? conv.Name : conv.Key);
+            var pname = RoleStage.Server.Platforms.PlatformCatalog.NameOf(conv.Platform);
+            var name = (conv.IsGroup ? pname + " 群組：" : pname + "：") + (conv.Name.Length > 0 ? conv.Name : conv.Key);
             s = await stages.CreateAsync(conv.ClientId, name, null, "relay-" + conv.Platform + "-" + conv.Key, persona is int r ? [r] : [], ct);
             s.Channel = StageChannel.Relay;
             s.Pacing = StagePacing.Human;

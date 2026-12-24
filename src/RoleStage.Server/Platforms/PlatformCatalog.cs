@@ -1,0 +1,35 @@
+namespace RoleStage.Server.Platforms;
+
+/// <summary>平台的性質：通訊（私訊、群組）或社群（發文、留言）。介面依性質顯示不同的分頁。</summary>
+public enum PlatformKind { Messaging, Social }
+
+/// <summary>
+/// 一個外部平台。Key 是擴充功能與 API 用的代號（RelayConversation.Platform）。
+/// Available：已經有擴充功能的轉接程式可以用；其他是規劃中，只在平台總覽顯示。
+/// </summary>
+public sealed record PlatformInfo(string Key, string Name, PlatformKind Kind, bool Available, string Summary, IReadOnlyList<string> Actions, string? Needs = null)
+{
+    public string KindName => Kind == PlatformKind.Messaging ? "通訊" : "社群";
+    /// <summary>平台專屬的管理頁（目前只有 Team+）。</summary>
+    public string? Page => Key == "teamplus" ? "/relay" : null;
+}
+
+/// <summary>
+/// 平台登記表。角色庫、學習建議、送出紀錄是各平台共用的；每個平台各自有讀寫畫面的轉接程式（擴充功能）與管理頁。
+/// </summary>
+public static class PlatformCatalog
+{
+    public static readonly IReadOnlyList<PlatformInfo> All =
+    [
+        new("teamplus", "Team+", PlatformKind.Messaging, true, "公司通訊軟體的網頁版：讀私訊與群組、依規則代答、學習", ["讀訊息", "回覆訊息（草稿或自動）", "相片", "學習"]),
+        new("threads", "Threads", PlatformKind.Social, false, "追蹤帳號與趨勢、排程發文、回覆留言", ["讀動態與個人頁", "趨勢", "發文（草稿或自動）", "回覆留言"],
+            "需要單篇貼文與留言、發文視窗、動態（通知）頁、個人頁的畫面結構"),
+        new("x", "X", PlatformKind.Social, false, "追蹤帳號與趨勢、排程發文、回覆", ["讀時間軸與個人頁", "趨勢", "發文", "回覆"], "需要畫面結構"),
+        new("telegram", "Telegram", PlatformKind.Messaging, false, "網頁版的私訊與群組代答", ["讀訊息", "回覆訊息", "相片"], "需要網頁版（/k/ 或 /a/）的畫面結構"),
+    ];
+
+    public static PlatformInfo? Get(string? key) => All.FirstOrDefault(p => p.Key == (key ?? "").Trim().ToLowerInvariant());
+
+    /// <summary>顯示用的名稱；不認得的代號照原樣。</summary>
+    public static string NameOf(string? key) => Get(key)?.Name ?? (key ?? "");
+}

@@ -1,0 +1,45 @@
+@page "/platforms"
+@model RoleStage.Server.Pages.Platforms.IndexModel
+@{ ViewData["Title"] = "平台"; }
+<h1>平台</h1>
+<p class="muted">你在各個平台的帳號，由瀏覽器擴充功能讀取與操作。<b>角色庫、學習建議、送出紀錄是各平台共用的</b>：同一個人在各平台的言行累積成同一個分身，
+    各平台的說話習慣記在角色的「各平台習慣」。每個平台依性質（通訊或社群）有自己的管理頁。</p>
+@if (Model.Suggestions > 0)
+{
+    <div class="alert ok">有 @Model.Suggestions 個學習建議等你確認（不確認不會寫入角色）：<a href="/relay?tab=learn">去確認</a></div>
+}
+<div class="platform-cards">
+    @foreach (var c in Model.Cards)
+    {
+        var p = c.Info;
+        var online = c.LastSeen is DateTime t && (Model.Now - t).TotalSeconds < 60;
+        <div class="card platform-card @(p.Available ? "" : "planned")">
+            <div class="platform-head">
+                <b style="font-size:17px">@p.Name</b> <span class="pill">@p.KindName</span>
+                @if (!p.Available) { <span class="pill">規劃中</span> }
+                else if (online) { <span class="pill on">擴充功能連線中</span> }
+                else if (c.LastSeen != null) { <span class="pill">最後連線 <span data-utc="@c.LastSeen.Value.ToString("o")">@c.LastSeen.Value.ToString("MM-dd HH:mm")</span></span> }
+                else { <span class="pill">還沒連線</span> }
+            </div>
+            <div class="small muted" style="margin:6px 0">@p.Summary</div>
+            @if (p.Available)
+            {
+                <div class="platform-stats">
+                    <div><b>@c.Conversations</b><span>對話</span></div>
+                    <div><b>@c.Reading</b><span>處理中</span></div>
+                    <div><b class="@(c.Drafts > 0 ? "warn" : "")">@c.Drafts</b><span>待確認的回覆</span></div>
+                </div>
+                <div class="small muted">能做的事：@string.Join("、", p.Actions)</div>
+                <div class="actions">
+                    @if (p.Page != null) { <a class="btn primary" href="@p.Page">管理 @p.Name</a> }
+                    @if (c.Drafts > 0) { <a class="btn" href="@(p.Page)?tab=drafts">看待確認的回覆</a> }
+                </div>
+            }
+            else
+            {
+                <div class="small muted">規劃中的功能：@string.Join("、", p.Actions)</div>
+                @if (p.Needs != null) { <div class="small" style="margin-top:6px">還需要：@p.Needs。在那個網站按右鍵「RoleStage：複製這一頁的畫面結構…」即可取得。</div> }
+            }
+        </div>
+    }
+</div>

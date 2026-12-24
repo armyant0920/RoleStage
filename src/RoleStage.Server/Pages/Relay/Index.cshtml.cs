@@ -52,6 +52,9 @@ public class IndexModel(RoleStageDb db, RelayService relay, RelayLearn learn, Ti
     /// <summary>還沒處理的學習建議。</summary>
     public List<RelaySuggestion> Suggestions = [];
     [BindProperty(SupportsGet = true)] public string? Msg { get; set; }
+    /// <summary>分頁：conv（對話，預設）、drafts、learn、settings。</summary>
+    [BindProperty(SupportsGet = true, Name = "tab")] public string? TabArg { get; set; }
+    public string Tab => TabArg is "drafts" or "learn" or "settings" ? TabArg : !string.IsNullOrEmpty(Msg) ? "learn" : "conv";
 
     /// <summary>會讀的對話現在的狀況（key → 說明）。</summary>
     public Dictionary<string, string> Activity = [];
@@ -66,7 +69,7 @@ public class IndexModel(RoleStageDb db, RelayService relay, RelayLearn learn, Ti
             else TempData["FlashErr"] = "沒有準備：還有沒處理的學習建議，或沒有新的訊息可以學（分身代答的不算）";
         }
         catch (StageException e) { TempData["FlashErr"] = e.Message; }
-        return Redirect("/relay?clientId=" + clientId);
+        return Redirect("/relay?clientId=" + clientId + "&tab=learn");
     }
 
     public async Task<IActionResult> OnPostDismissAsync(int clientId, int id)
@@ -79,7 +82,7 @@ public class IndexModel(RoleStageDb db, RelayService relay, RelayLearn learn, Ti
             await db.SaveChangesAsync();
             TempData["Flash"] = "已略過這個學習建議（那些訊息之後不會再被準備成建議）";
         }
-        return Redirect("/relay?clientId=" + clientId);
+        return Redirect("/relay?clientId=" + clientId + "&tab=learn");
     }
 
     public async Task<IActionResult> OnPostSettingsAsync(int clientId, int? roleId, int autoDelaySeconds, int hourlyCap, bool paused, bool autoLearn)
@@ -92,7 +95,7 @@ public class IndexModel(RoleStageDb db, RelayService relay, RelayLearn learn, Ti
         p.LearnOff = !autoLearn;
         await db.SaveChangesAsync();
         TempData["Flash"] = paused ? "已儲存；代答暫停中" : "已儲存代答設定";
-        return Redirect("/relay?clientId=" + clientId);
+        return Redirect("/relay?clientId=" + clientId + "&tab=settings");
     }
 
     /// <summary>勾選的對話一次設定處理方式、加或移除標籤。</summary>
@@ -148,7 +151,7 @@ public class IndexModel(RoleStageDb db, RelayService relay, RelayLearn learn, Ti
             TempData["Flash"] = act == "send" ? "已核准，擴充功能會送出" : "已刪掉這則草稿";
         }
         catch (StageException e) { TempData["FlashErr"] = e.Message; }
-        return Redirect("/relay?clientId=" + clientId);
+        return Redirect("/relay?clientId=" + clientId + "&tab=drafts");
     }
 
     public static string ModeName(RelayMode m) => RelayModes.Of(m).Name;

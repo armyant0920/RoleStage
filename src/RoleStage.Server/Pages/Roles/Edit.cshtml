@@ -35,6 +35,14 @@
     <label>知識與技能</label><textarea name="Role.Skills" rows="3">@Model.Role.Skills</textarea>
     <label>記憶</label><textarea name="Role.Memory" rows="3" placeholder="過去對話留下的重點">@Model.Role.Memory</textarea>
     <label>發言習慣</label><textarea name="Role.Style" rows="3" placeholder="話量與語氣；最好附一兩句他的原話">@Model.Role.Style</textarea>
+    <details class="card" style="margin-top:8px" open="@(Model.Habits.Values.Any(v => !string.IsNullOrWhiteSpace(v)))">
+        <summary><b>各平台習慣</b> <span class="small muted">同一個人在不同平台的說話與互動方式不一樣；在那個平台發言時，會加在上面的發言習慣後面</span></summary>
+        @foreach (var p in RoleStage.Server.Platforms.PlatformCatalog.All)
+        {
+            <label>@p.Name <span class="small muted">@p.KindName@(p.Available ? "" : "（規劃中）")</span></label>
+            <textarea name="Habits[@p.Key]" rows="2" maxlength="@RolePlatformHabit.MaxLength" placeholder="@(p.Kind == RoleStage.Server.Platforms.PlatformKind.Messaging ? "例如：回同事都很簡短、用「好」「收到」，不太用表情符號" : "例如：發文輕鬆、常用表情符號；很少留言，多半只按讚")">@Model.Habits.GetValueOrDefault(p.Key)</textarea>
+        }
+    </details>
     <div class="small muted">這些都只有這個角色自己看得到（以及管理員與主持人）。用戶端（例如 ChatNow）只拿得到名字與顏色。</div>
     <label for="reply-hours">回覆時段 <span class="small muted">只用在接到聊天群組（ChatNow）的對話；空白表示隨時都會回。時段外顯示離線、不回話，時段開始時會接著回還沒回的話</span></label>
     <textarea id="reply-hours" name="Role.ReplyHours" rows="2" maxlength="300" placeholder="一行一段，例如：&#10;一至五 09:00-12:00 13:30-18:00&#10;六日 10:00-22:00">@Model.Role.ReplyHours</textarea>

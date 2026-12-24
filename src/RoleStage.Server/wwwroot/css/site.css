@@ -110,3 +110,13 @@ tr.fresh td{background:#e8f6ee;transition:background 1s}
 .flash-float{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:1000;min-width:280px;max-width:90vw;cursor:pointer;transition:opacity .5s;box-shadow:0 6px 20px rgba(0,0,0,.15);border-radius:8px}
 .flash-float .alert{margin:0}
 .flash-float.gone{opacity:0}
+/* 平台總覽 */
+.platform-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.platform-card.planned{opacity:.75}
+.platform-head{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.platform-stats{display:flex;gap:18px;margin:8px 0}
+.platform-stats div{display:flex;flex-direction:column}.platform-stats b{font-size:20px}.platform-stats b.warn{color:#b45309}.platform-stats span{font-size:12px;color:#64748b}
+/* 分頁 */
+.tabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid #e3e8ef;margin:8px 0 14px}
+.tabs a{padding:8px 14px;border:1px solid transparent;border-bottom:0;border-radius:8px 8px 0 0;color:#334155;text-decoration:none}
+.tabs a.on{background:#fff;border-color:#e3e8ef;font-weight:600;margin-bottom:-1px}

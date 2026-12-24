@@ -1,24 +1,12 @@
 @page "/relay"
 @model RoleStage.Server.Pages.Relay.IndexModel
 @using RoleStage.Data.Entities
-@{ ViewData["Title"] = "代答"; }
-<h1>代答</h1>
+@{ ViewData["Title"] = "Team+"; }
+<p class="small"><a href="/platforms">← 平台</a></p>
+<h1>Team+ <span class="pill">通訊</span></h1>
 @if (!string.IsNullOrEmpty(Model.Msg)) { <div class="alert ok">學習建議已寫入：@Model.Msg</div> }
 <p class="muted">瀏覽器擴充功能讀你在 Team+ 收到的訊息，依每個對話的處理方式，由「分身」角色以你的口吻寫回覆，擴充功能再替你送出。
     也可以在 Team+ 裡打開對話，直接在右下角的面板選處理方式。沒設定過的對話是「不代答」。安裝與設定見 README 的「Team+ 代答」。</p>
-<details class="card" open>
-    <summary><b>處理方式的說明</b></summary>
-    <table style="margin-top:8px">
-        <tr><th>處理方式</th><th>打開對話</th><th>存下什麼</th><th>回覆</th><th>拿來學習</th><th>寫進分身的記憶</th></tr>
-        @foreach (var m in RoleStage.Server.Relay.RelayModes.All)
-        {
-            <tr><td><b>@m.Name</b><div class="small muted">@m.Summary</div></td><td class="small">@m.Opens</td><td class="small">@m.Stores</td><td class="small">@m.Replies</td><td class="small">@m.Learn</td><td class="small">@m.Memory</td></tr>
-        }
-    </table>
-    <div class="small muted" style="margin-top:6px">「這個對話自己的紀錄」只在這個對話裡用得到：分身回這個對話時看最近的訊息當前文，點對話名稱可以看到。
-        「分身的記憶」是分身隨身帶著的，回覆任何對話都會帶上，所以寫進記憶的事可能在別的對話被提起；敏感的對話可以在對話頁勾「不放進學習建議」。
-        存下的內容都在你自己的 RoleStage 資料庫；分身寫回覆、整理記憶與學習時，用到的內容會送到你設定的 AI 來源。</div>
-</details>
 @if (Model.Client == null)
 {
     <div class="card">
@@ -38,6 +26,22 @@ else
     {
         <form method="get" class="small">使用者：<select name="clientId" onchange="this.form.submit()">@foreach (var c in Model.Clients) { <option value="@c.Id" selected="@(c.Id == Model.Client.Id)">@c.Name</option> }</select></form>
     }
+
+    var nDrafts = Model.Outbox!.Drafts.Count + Model.Outbox.Send.Count;
+    <div class="small muted" style="margin-bottom:6px">擴充功能：<span data-relay-status>@seen</span>@(p.MeName.Length > 0 ? "　你在 Team+ 的名字：" + p.MeName : "")@(p.AgentInfo != null ? "　" + p.AgentInfo : "")@(p.Paused ? "　（代答暫停中）" : "")@(p.RoleId == null ? "　（還沒選分身，不會回覆）" : "")</div>
+    @if (RoleStage.Server.Relay.RelayService.OutdatedAgent(p.AgentInfo) is string old)
+    {
+        <div class="alert err">瀏覽器裡的擴充功能是舊版（@old），目前是 @RoleStage.Server.Relay.RelayService.AgentVersion：
+            到 <code>chrome://extensions</code>（Edge 是 <code>edge://extensions</code>）對「RoleStage」的擴充功能按「重新載入」，再重新整理 Team+ 網頁版。</div>
+    }
+    <nav class="tabs">
+        <a class="@(Model.Tab == "conv" ? "on" : "")" href="/relay?clientId=@Model.Client.Id">對話 <span class="muted">@Model.Conversations.Count</span></a>
+        <a class="@(Model.Tab == "drafts" ? "on" : "")" href="/relay?clientId=@Model.Client.Id&amp;tab=drafts">待確認的回覆 <span class="@(nDrafts > 0 ? "pill busy" : "muted")">@nDrafts</span></a>
+        <a class="@(Model.Tab == "learn" ? "on" : "")" href="/relay?clientId=@Model.Client.Id&amp;tab=learn">學習建議 <span class="@(Model.Suggestions.Count > 0 ? "pill busy" : "muted")">@Model.Suggestions.Count</span></a>
+        <a class="@(Model.Tab == "settings" ? "on" : "")" href="/relay?clientId=@Model.Client.Id&amp;tab=settings">設定</a>
+    </nav>
+    @if (Model.Tab == "settings")
+    {
     <form method="post" asp-page-handler="settings" class="card">
         <input type="hidden" name="clientId" value="@Model.Client.Id" />
         <div class="row">
@@ -49,17 +53,17 @@ else
         <label class="chk"><input type="checkbox" name="autoLearn" value="true" checked="@(!p.LearnOff)" /><span style="white-space:nowrap">背景準備學習建議</span>
             <span class="small muted">每小時檢查一次，新訊息夠多（不含分身代答的）就先分析好，放在下面等你確認；不確認不會寫入任何角色</span></label>
         <label class="chk"><input type="checkbox" name="paused" value="true" checked="@p.Paused" /><span style="white-space:nowrap">暫停代答</span> <span class="small muted">不產生回覆；已排好的自動回覆改成草稿</span></label>
-        @if (RoleStage.Server.Relay.RelayService.OutdatedAgent(p.AgentInfo) is string old)
-        {
-            <div class="alert err">瀏覽器裡的擴充功能是舊版（@old），目前是 @RoleStage.Server.Relay.RelayService.AgentVersion：
-                到 <code>chrome://extensions</code>（Edge 是 <code>edge://extensions</code>）對「RoleStage 代答（Team+）」按「重新載入」，再重新整理 Team+ 網頁版。</div>
-        }
-        <div class="small muted">擴充功能：<span data-relay-status>@seen</span>@(p.MeName.Length > 0 ? "　你在 Team+ 的名字：" + p.MeName : "")@(p.AgentInfo != null ? "　" + p.AgentInfo : "")</div>
         <div class="actions"><button class="primary">儲存</button></div>
     </form>
-
+    }
+    else if (Model.Tab == "drafts")
+    {
     var ob = Model.Outbox!;
-    @if (ob.Send.Count > 0 || ob.Drafts.Count > 0)
+    @if (ob.Send.Count == 0 && ob.Drafts.Count == 0)
+    {
+        <p class="muted">目前沒有待確認的回覆。設成「寫草稿」的對話有新訊息、分身寫好回覆時，會出現在這裡（Team+ 裡的面板也看得到）。</p>
+    }
+    else
     {
         <h2>等你決定（@ob.Drafts.Count）與即將送出（@ob.Send.Count）</h2>
         @foreach (var s in ob.Send)
@@ -77,6 +81,9 @@ else
         }
     }
 
+    }
+    else if (Model.Tab == "learn")
+    {
     <h2 id="learn">學習建議（@Model.Suggestions.Count）</h2>
     <p class="small muted">從存下的訊息學你本人與聯絡人的人格、知識、說話方式與記憶。<b>分身代答的話不拿來學</b>（那是 AI 寫的，不一定代表你），只學你自己打的話與對方說的話。
         建議要你按「確認」逐一決定整合、新建或略過，才會寫入角色；寫入前自動存一版。代答的對話也不會自動寫進分身的記憶。</p>
@@ -94,6 +101,22 @@ else
         <a class="btn" href="/relay/learn?clientId=@Model.Client.Id">自己選對話學習…</a>
     </div>
 
+    }
+    else
+    {
+<details class="card">
+    <summary><b>處理方式的說明</b> <span class="small muted">每種處理方式會不會打開對話、存什麼、會不會回、能不能學</span></summary>
+    <table style="margin-top:8px">
+        <tr><th>處理方式</th><th>打開對話</th><th>存下什麼</th><th>回覆</th><th>拿來學習</th><th>寫進分身的記憶</th></tr>
+        @foreach (var m in RoleStage.Server.Relay.RelayModes.All)
+        {
+            <tr><td><b>@m.Name</b><div class="small muted">@m.Summary</div></td><td class="small">@m.Opens</td><td class="small">@m.Stores</td><td class="small">@m.Replies</td><td class="small">@m.Learn</td><td class="small">@m.Memory</td></tr>
+        }
+    </table>
+    <div class="small muted" style="margin-top:6px">「這個對話自己的紀錄」只在這個對話裡用得到：分身回這個對話時看最近的訊息當前文，點對話名稱可以看到。
+        「分身的記憶」是分身隨身帶著的，回覆任何對話都會帶上，所以寫進記憶的事可能在別的對話被提起；敏感的對話可以在對話頁勾「不放進學習建議」。
+        存下的內容都在你自己的 RoleStage 資料庫；分身寫回覆、整理記憶與學習時，用到的內容會送到你設定的 AI 來源。</div>
+</details>
     <h2>對話（@Model.Conversations.Count）</h2>
     <div data-lt-scope>
     <div class="list-tools">
@@ -149,6 +172,7 @@ else
         @if (Model.Conversations.Count == 0) { <tr><td colspan="5" class="muted">還沒有對話。打開 Team+ 網頁版，擴充功能會把對話列表送過來。</td></tr> }
     </table>
     </div>
+    }
 }
 @section Scripts {
 <script src="~/js/listtools.js" asp-append-version="true"></script>

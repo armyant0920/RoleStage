@@ -220,7 +220,7 @@ public class RelayTests(TestFactory f) : IClassFixture<TestFactory>
         var page = await b.GetStringAsync("/relay?clientId=" + x.ClientId);
         Assert.Contains("周文彬", page);
         Assert.Contains("下班了嗎", page);
-        Assert.Contains(x.Me.Name, page);
+        Assert.Contains(x.Me.Name, await b.GetStringAsync("/relay?clientId=" + x.ClientId + "&tab=settings"));
 
         var id = await f.DbAsync(db => db.RelayConversations.Where(c => c.ClientId == x.ClientId && c.Key == "g-09").Select(c => c.Id).FirstAsync());
         var r = await Html.PostFormAsync(b, "/relay?clientId=" + x.ClientId, "/relay?handler=mode", new Dictionary<string, string> { ["id"] = id.ToString(), ["mode"] = "Draft" });
@@ -245,7 +245,7 @@ public class RelayTests(TestFactory f) : IClassFixture<TestFactory>
         await Read(x.C, "g-09", "讀書會", true, "黃心怡：報表呢", "上午 08:01", M("黃心怡", "報表呢", "上午 08:01"));
         await TestFactory.Until(async () => (await x.C.GetJson("/api/relay/outbox"))["drafts"]!.AsArray().Count == 1, what: "草稿");
         var draftId = (await x.C.GetJson("/api/relay/outbox"))["drafts"]![0]!["id"]!.GetValue<long>();
-        Assert.Contains("草稿內容", await b.GetStringAsync("/relay?clientId=" + x.ClientId));
+        Assert.Contains("草稿內容", await b.GetStringAsync("/relay?clientId=" + x.ClientId + "&tab=drafts"));
         await Html.PostFormAsync(b, "/relay?clientId=" + x.ClientId, "/relay?handler=draft", new Dictionary<string, string>
         {
             ["clientId"] = x.ClientId.ToString(), ["id"] = draftId.ToString(), ["act"] = "send", ["text"] = "等我一下",
@@ -467,7 +467,7 @@ public class RelayTests(TestFactory f) : IClassFixture<TestFactory>
         Assert.Equal(1, (await Snapshot(x.C, [Chat("1031", "吳佩珊", false, "您：我下午寄給你")]))["suggestions"]!.GetValue<int>());
         var b = f.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         await Html.LoginAsync(b);
-        Assert.Contains("/roles/convert?suggestion=" + sug.Id, await b.GetStringAsync("/relay?clientId=" + x.ClientId));
+        Assert.Contains("/roles/convert?suggestion=" + sug.Id, await b.GetStringAsync("/relay?clientId=" + x.ClientId + "&tab=learn"));
         var boot = await ScenarioImportTests.BootAsync(b, "/roles/convert?suggestion=" + sug.Id);
         Assert.Equal(sug.Id, boot["preset"]!["id"]!.GetValue<int>());
         Assert.Contains("吳佩珊", boot["preset"]!["raw"]!.GetValue<string>());
@@ -585,5 +585,45 @@ public class RelayTests(TestFactory f) : IClassFixture<TestFactory>
         var html = await b.GetStringAsync(url);
         Assert.Contains("<option value=\"倉儲\">倉儲</option>", html);
         Assert.Contains("data-lt-tag=\"ERP\"", html);
+    }
+
+    [Fact]
+    public async Task 各平台習慣_編輯頁存下_在那個平台發言時加進發言習慣_備份帶著()
+    {
+        var x = await SetupAsync();
+        var b = f.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await Html.LoginAsync(b);
+        var r = await Html.PostFormAsync(b, "/roles/edit/" + x.Me.Id, "/roles/edit/" + x.Me.Id, new Dictionary<string, string>
+        {
+            ["Role.Name"] = x.Me.Name, ["Role.Tier"] = "default", ["Role.Persona"] = "我自己：後端工程師，說話簡短", ["Role.Style"] = "簡短",
+            ["Habits[teamplus]"] = "回同事都用「收到」開頭", ["Habits[threads]"] = "  ",
+        });
+        Assert.Equal(HttpStatusCode.Redirect, r.StatusCode);
+        Assert.Equal(["teamplus"], await f.DbAsync(db => db.RolePlatformHabits.Where(h => h.RoleId == x.Me.Id).Select(h => h.Platform).ToListAsync()));
+        Assert.Contains("回同事都用「收到」開頭", await b.GetStringAsync("/roles/edit/" + x.Me.Id));
+
+        // 在 Team+ 的對話發言：提示裡的發言習慣加上在 Team+ 的習慣
+        string? prompt = null;
+        f.Ai.Respond = p => { if (FakeAi.For(p, x.Me.Name)) { prompt = p; return FakeAi.Reply(["收到，我看看"], urgency: 9); } return FakeAi.Silent(); };
+        await Snapshot(x.C, [Chat("1061", "賴俊男", false, "在嗎")]);
+        await SetAsync(x.ClientId, "1061", c => c.Mode = RelayMode.Draft);
+        await Read(x.C, "1061", "賴俊男", false, "在嗎", "上午 10:00", M("賴俊男", "在嗎", "上午 10:00"));
+        var sid = await StageOf(x.ClientId, "1061");
+        await Read(x.C, "1061", "賴俊男", false, "報表好了嗎", "上午 10:01", M("賴俊男", "在嗎", "上午 10:00"), M("賴俊男", "報表好了嗎", "上午 10:01"));
+        await f.IdleAsync(sid);
+        Assert.NotNull(prompt);
+        Assert.Contains("簡短\n在 Team+ 上：回同事都用「收到」開頭", prompt);
+
+        // 完整備份帶著
+        using var scope = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(f.Services).CreateScope();
+        var export = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<RoleStage.Server.Stages.StageExport>(scope.ServiceProvider);
+        var backup = JsonNode.Parse(await export.BackupAsync([], default))!;
+        var me = backup["roles"]!.AsArray().First(y => y!["name"]!.GetValue<string>() == x.Me.Name)!;
+        Assert.Equal("回同事都用「收到」開頭", me["rsPlatformHabits"]!["teamplus"]!.GetValue<string>());
+
+        // 平台總覽頁
+        var hub = await b.GetStringAsync("/platforms");
+        Assert.Contains("href=\"/relay\"", hub);
+        Assert.Contains("規劃中", hub);
     }
 }

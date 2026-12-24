@@ -568,6 +568,38 @@ namespace RoleStage.Data.SqlServer.Migrations
                     b.ToTable("Roles");
                 });
 
+            modelBuilder.Entity("RoleStage.Data.Entities.RolePlatformHabit", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Platform")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<int>("RoleId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RoleId", "Platform")
+                        .IsUnique();
+
+                    b.ToTable("RolePlatformHabits");
+                });
+
             modelBuilder.Entity("RoleStage.Data.Entities.RoleTag", b =>
                 {
                     b.Property<int>("TagId")
@@ -1263,6 +1295,15 @@ namespace RoleStage.Data.SqlServer.Migrations
                     b.HasOne("RoleStage.Data.Entities.ApiClient", null)
                         .WithMany()
                         .HasForeignKey("ClientId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("RoleStage.Data.Entities.RolePlatformHabit", b =>
+                {
+                    b.HasOne("RoleStage.Data.Entities.Role", null)
+                        .WithMany()
+                        .HasForeignKey("RoleId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
