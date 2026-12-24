@@ -51,7 +51,7 @@ public sealed partial class RelayService(RoleStageDb db, StageService stages, St
 {
     public const string DefaultPlatform = "teamplus";
     /// <summary>程式資料夾裡 extensions/teamplus 的版本（manifest.json）。擴充功能比這個舊時，面板與「代答」頁提醒重新載入。</summary>
-    public const string AgentVersion = "0.4.1";
+    public const string AgentVersion = "0.4.2";
 
     /// <summary>擴充功能回報的版本（「擴充功能 0.2.0，…」），比目前的舊就傳回它。</summary>
     public static string? OutdatedAgent(string? agentInfo)
@@ -231,9 +231,27 @@ public sealed partial class RelayService(RoleStageDb db, StageService stages, St
         var known = (await db.StageMessages.Where(m => m.StageId == s.Id && m.ExternalId != null && fps.Contains(m.ExternalId)).Select(m => m.ExternalId!).ToListAsync(ct)).ToHashSet();
         var persona = s.Roles.Select(r => r.RoleId).FirstOrDefault();
         int added = 0, matched = 0;
+        // 相片：存成這一場的附圖，給看得懂圖的模型看；格式不對或太大就只留文字
+        async Task<List<long>?> ImageAsync(RelayMsgInput m)
+        {
+            if (string.IsNullOrEmpty(m.Image)) return null;
+            try { return [(await stages.UploadImageAsync(s.Id, m.Image, ct)).Id]; }
+            catch (StageException) { return null; }
+        }
         foreach (var (m, fp) in items)
         {
-            if (known.Contains(fp)) continue;
+            if (known.Contains(fp))
+            {
+                // 之前存過、但當時沒有抓到相片的（擴充功能舊版、或下載失敗）：補上
+                if (!string.IsNullOrEmpty(m.Image)
+                    && await db.StageMessages.FirstOrDefaultAsync(x => x.StageId == s.Id && x.ExternalId == fp && x.ImageIds == null, ct) is { } old
+                    && await ImageAsync(m) is { } fill)
+                {
+                    old.ImageIds = ImageIdList.Join(fill);
+                    await db.SaveChangesAsync(ct);
+                }
+                continue;
+            }
             var quote = string.IsNullOrWhiteSpace(m.Quote) ? "" : "（回覆「" + TextUtil.Clip(Normalize(m.Quote), 80) + "」）";
             var text = TextUtil.Clip(quote + m.Text!.Trim(), 4000);
             if (m.Mine)
@@ -253,27 +271,22 @@ public sealed partial class RelayService(RoleStageDb db, StageService stages, St
                 if (persona != 0)
                 {
                     var role = s.Roles.First(r => r.RoleId == persona).Role;
+                    var mine = await ImageAsync(m);
                     await store.AddMessageAsync(db, new StageMessage
                     {
                         StageId = s.Id, Kind = MessageKind.Role, RoleId = persona, SpeakerName = role.Name, Text = text, ExternalId = fp,
+                        ImageIds = mine != null ? ImageIdList.Join(mine) : null,
                     }, ct);
                 }
                 else
                 {
-                    await stages.PostHumanAsync(s, new HumanInput("rl-me", "我" + (p.MeName.Length > 0 ? "（" + p.MeName + "）" : "")), text, fp, ct, trigger: false);
+                    await stages.PostHumanAsync(s, new HumanInput("rl-me", "我" + (p.MeName.Length > 0 ? "（" + p.MeName + "）" : "")), text, fp, ct, await ImageAsync(m), trigger: false);
                 }
                 added++;
                 continue;
             }
             var sender = string.IsNullOrWhiteSpace(m.Sender) ? (conv.IsGroup ? "群組成員" : conv.Name) : m.Sender.Trim();
-            // 相片：存成這一場的附圖，給看得懂圖的模型看；格式不對或太大就只留文字
-            List<long>? images = null;
-            if (!string.IsNullOrEmpty(m.Image))
-            {
-                try { images = [(await stages.UploadImageAsync(s.Id, m.Image, ct)).Id]; }
-                catch (StageException) { }
-            }
-            await stages.PostHumanAsync(s, new HumanInput(HumanId(sender), TextUtil.Clip(sender, 64)), text, fp, ct, images, trigger: !history);
+            await stages.PostHumanAsync(s, new HumanInput(HumanId(sender), TextUtil.Clip(sender, 64)), text, fp, ct, await ImageAsync(m), trigger: !history);
             added++;
         }
         if (history) conv.FirstReadAt = Now;

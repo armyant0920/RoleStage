@@ -8,7 +8,7 @@
   window.__rsRelay = true;
 
   // 和 manifest.json 的 version 相同；RoleStage 的「代答」頁會比對，太舊時提醒重新載入
-  const VERSION = '0.4.1';
+  const VERSION = '0.4.2';
   const TICK_MS = 3000;
   const MAX_MESSAGES = 40;
   // 相片縮到最長邊幾像素再送給 RoleStage（RoleStage 收 3 MB 以內）
@@ -157,7 +157,7 @@
         const quote = rb ? [textOf(rb.querySelector('.title') || rb), textOf(rb.querySelector('.content') || rb)].filter(Boolean).join('：') : '';
         const m = { date, time: time ? time.textContent.trim() : '', sender, text, mine };
         if (quote) m.quote = quote;
-        if (photo && !mine) m.photo = photo;
+        if (photo) m.photo = photo;
         out.push(m);
       }
       return out.slice(-MAX_MESSAGES);

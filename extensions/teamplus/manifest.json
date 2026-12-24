@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "RoleStage 代答（Team+）",
   "description": "讀你在 Team+ 網頁版收到的訊息，交給 RoleStage 依你的規則寫回覆並代為送出。",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "permissions": ["storage", "scripting"],
   "host_permissions": ["http://localhost/*", "http://127.0.0.1/*"],
   "optional_host_permissions": ["https://*/*", "http://*/*"],

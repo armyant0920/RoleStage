@@ -515,11 +515,29 @@ public class RelayTests(TestFactory f) : IClassFixture<TestFactory>
         Assert.Equal("image/png", await f.DbAsync(db => db.StageImages.Where(i => i.Id == img).Select(i => i.MediaType).FirstAsync()));
         Assert.Equal("（回覆「王小明：先看報表」）這張圖的第三欄", msgs[1].Text);
         Assert.Null(msgs[2].ImageIds);
-        // 對話頁看得到附圖
+        // 再讀一次：之前沒抓到相片的那則補上；自己傳的相片附在分身的發言上
+        await Read(x.C, "1041", "蕭明哲", false, "您：傳送了相片", "上午 10:05",
+            new { date = "2026-12-23", time = "上午 10:00", sender = "蕭明哲", text = "（傳送了相片）", mine = false, image = png },
+            new { date = "2026-12-23", time = "上午 10:01", sender = "蕭明哲", text = "這張圖的第三欄", mine = false, quote = "王小明：先看報表" },
+            new { date = "2026-12-23", time = "上午 10:02", sender = "蕭明哲", text = "（傳送了相片）", mine = false, image = png },
+            new { date = "2026-12-23", time = "上午 10:05", sender = "", text = "（傳送了相片）", mine = true, image = png });
+        Assert.Single(ImageIdList.Parse(await f.DbAsync(db => db.StageMessages.Where(m => m.Id == msgs[2].Id).Select(m => m.ImageIds).FirstAsync())));
+        Assert.Equal(msgs[0].ImageIds, await f.DbAsync(db => db.StageMessages.Where(m => m.Id == msgs[0].Id).Select(m => m.ImageIds).FirstAsync()));
+        var mineMsg = await f.DbAsync(db => db.StageMessages.SingleAsync(m => m.StageId == sid && m.Kind == MessageKind.Role));
+        Assert.Equal(OutboundState.None, mineMsg.OutboundState);
+        var mineImg = Assert.Single(ImageIdList.Parse(mineMsg.ImageIds));
+
+        // 對話頁看得到附圖；完整備份帶著圖片本身
         var b = f.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         await Html.LoginAsync(b);
         var conv = await f.DbAsync(db => db.RelayConversations.Where(c => c.ClientId == x.ClientId && c.Key == "1041").Select(c => c.Id).FirstAsync());
-        Assert.Contains("/api/admin/images/" + img, await b.GetStringAsync("/relay/conv/" + conv));
+        var page = await b.GetStringAsync("/relay/conv/" + conv);
+        Assert.Contains("/api/admin/images/" + img, page);
+        Assert.Contains("/api/admin/images/" + mineImg, page);
+        using var scope = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(f.Services).CreateScope();
+        var export = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<RoleStage.Server.Stages.StageExport>(scope.ServiceProvider);
+        var backup = JsonNode.Parse(await export.BackupAsync([sid], default))!;
+        Assert.StartsWith("data:image/png;base64,", backup["images"]!["i" + mineImg]!.GetValue<string>());
     }
 
     [Fact]
