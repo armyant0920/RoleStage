@@ -53,6 +53,17 @@ public class IndexModel(RoleStageDb db, StageService stages, StageExport export,
             counts.TryGetValue(s.Id, out var x) ? x.N : 0, counts.TryGetValue(s.Id, out var y) ? y.Last : s.UpdatedAt, TagText.List(s.Tags).ToList())).ToList();
     }
 
+    /// <summary>
+    /// 備份全部：角色庫的所有角色與所有場次（含封存、不受清單只列 300 場的限制），搬到另一台 RoleStage 或成品用。
+    /// </summary>
+    public async Task<IActionResult> OnPostBackupAllAsync()
+    {
+        var ct = HttpContext.RequestAborted;
+        var ids = await db.Stages.AsNoTracking().OrderBy(s => s.Id).Select(s => s.Id).ToListAsync(ct);
+        var json = await export.BackupAsync(ids, ct);
+        return File(System.Text.Encoding.UTF8.GetBytes(json), "application/json; charset=utf-8", "multi-role-chat-all-" + DateTime.UtcNow.ToString("yyyy-MM-dd") + ".json");
+    }
+
     /// <summary>載入範例：4 個虛構角色與一場討論（成品的 loadDemo）。</summary>
     public async Task<IActionResult> OnPostDemoAsync()
     {

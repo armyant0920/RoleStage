@@ -185,4 +185,39 @@ public class ExportTests(TestFactory f) : IClassFixture<TestFactory>
         await Html.PostFormListAsync(b, "/stages", "/stages?handler=batch", [new("ids", id1.ToString()), new("ids", id2.ToString()), new("act", "delete")]);
         Assert.Equal(0, await f.DbAsync(db => db.Stages.CountAsync(s => s.Id == id1 || s.Id == id2)));
     }
+
+    [Fact]
+    public async Task 備份全部_含封存與代答的對話_匯入後成為一般場次()
+    {
+        var tag = Guid.NewGuid().ToString("N")[..4];
+        var (_, id1, a, _) = await StageAsync("全部備份甲" + tag);
+        var (_, id2, _, _) = await StageAsync("全部備份乙" + tag);
+        await f.DbAsync(async db =>
+        {
+            (await db.Stages.SingleAsync(x => x.Id == id1)).Archived = true;
+            (await db.Stages.SingleAsync(x => x.Id == id2)).Channel = StageChannel.Relay;
+            (await db.Roles.SingleAsync(r => r.Id == a.Id)).Memory = "記得上次的報價是" + tag;
+            return await db.SaveChangesAsync();
+        });
+        var b = Browser();
+        await Html.LoginAsync(b);
+        Assert.Contains("備份全部（JSON）", await b.GetStringAsync("/stages"));
+        var r = await Html.PostFormAsync(b, "/stages", "/stages?handler=backupall", []);
+        Assert.Equal("application/json", r.Content.Headers.ContentType!.MediaType);
+        var json = await r.Content.ReadAsStringAsync();
+        var j = JsonNode.Parse(json)!;
+        var rooms = j["rooms"]!.AsArray().Select(x => x!["name"]!.GetValue<string>()).ToList();
+        Assert.Contains("全部備份甲" + tag, rooms);
+        Assert.Contains("全部備份乙" + tag, rooms);
+        Assert.Contains(j["roles"]!.AsArray(), x => x!["memory"]?.GetValue<string>() == "記得上次的報價是" + tag);
+
+        // 匯入（這裡匯回同一台）：代答的對話成為一般場次，封存照舊
+        Assert.Equal(HttpStatusCode.Redirect, (await Html.PostFileAsync(b, "/stages", "/stages?handler=import", "file", "all.json", json)).StatusCode);
+        var copies = await f.DbAsync(db => db.Stages.Where(x => (x.Name == "全部備份甲" + tag || x.Name == "全部備份乙" + tag) && x.Id != id1 && x.Id != id2).ToListAsync());
+        Assert.Equal(2, copies.Count);
+        Assert.All(copies, x => Assert.Equal(StageChannel.None, x.Channel));
+        Assert.True(copies.Single(x => x.Name == "全部備份甲" + tag).Archived);
+        var copy2 = copies.Single(x => x.Name == "全部備份乙" + tag).Id;
+        Assert.Equal(await f.DbAsync(db => db.StageMessages.CountAsync(m => m.StageId == id2)), await f.DbAsync(db => db.StageMessages.CountAsync(m => m.StageId == copy2)));
+    }
 }
