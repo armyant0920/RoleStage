@@ -12,7 +12,7 @@
     <div class="card">
         <h2 style="margin-top:0">開始使用</h2>
         <ol>
-            <li>擴充功能要 0.7.0 以上（和 Team+ 用同一個擴充功能與金鑰；還沒裝的話見「<a href="/relay">Team+</a>」頁的說明）。</li>
+            <li>擴充功能要 0.8.0 以上（和 Team+ 用同一個擴充功能與金鑰；還沒裝的話見「<a href="/relay">Team+</a>」頁的說明）。</li>
             <li>在擴充功能的設定頁按「再加一個平台」，選 @pname、網址填 <code>https://www.threads.com/</code>，按「儲存並允許」。</li>
             <li>打開 @pname 網頁版並登入，右下角出現「RoleStage 讀取 @pname」的面板後，瀏覽時看到的貼文就會出現在這裡。</li>
         </ol>
@@ -40,6 +40,7 @@ else
         <a class="@(Model.Tab == "accounts" ? "on" : "")" href="/platforms/@Model.Info.Key@cidQ&amp;tab=accounts">帳號 <span class="muted">@nTracked 追蹤／@Model.Accounts.Count</span></a>
         <a class="@(Model.Tab == "notices" ? "on" : "")" href="/platforms/@Model.Info.Key@cidQ&amp;tab=notices">動態</a>
         <a class="@(Model.Tab == "trend" ? "on" : "")" href="/platforms/@Model.Info.Key@cidQ&amp;tab=trend">趨勢與預演</a>
+        <a class="@(Model.Tab == "compose" ? "on" : "")" href="/platforms/@Model.Info.Key@cidQ&amp;tab=compose">發文 <span class="@(Model.WaitingCount > 0 ? "pill busy" : "muted")">@Model.WaitingCount</span></a>
         <a class="@(Model.Tab == "learn" ? "on" : "")" href="/platforms/@Model.Info.Key@cidQ&amp;tab=learn">學習</a>
     </nav>
 
@@ -207,8 +208,103 @@ else
                     <div style="white-space:pre-wrap;margin-top:4px">@d.Text</div>
                     <div class="actions"><button>刪除</button></div>
                 </form>
+                @if (d.ReplyToCode == null)
+                {
+                    <form method="post" asp-page-handler="post" style="margin:-4px 0 0">
+                        <input type="hidden" name="clientId" value="@Model.Client.Id" /><input type="hidden" name="id" value="@d.Id" />
+                        <button name="act" value="todraft" class="small">放進發文的草稿</button>
+                    </form>
+                }
             }
         </div>
+    }
+    else if (Model.Tab == "compose")
+    {
+        var sc = Model.Schedule!;
+        <div class="card">
+            <h2 style="margin-top:0">排程發文</h2>
+            <p class="small muted">每隔一段時間，在允許的時段內由角色寫一篇貼文（參考最新的趨勢分析與角色自己最近的貼文，不會重複最近寫過的）。
+                <b>預設寫成草稿</b>，你核准後擴充功能才在 @pname 送出；勾「自動送出」的話寫好就排定，送出前等一段時間，這段時間可以在這裡或 @pname 的面板取消。
+                擴充功能要開著 @pname 才會送；核准後超過 @RoleStage.Server.Social.SocialService.StaleSendHours 小時還沒送出就改回草稿。AI 寫的貼文不會被拿來學、也不會當成角色的語氣範本。</p>
+            <form method="post" asp-page-handler="schedule">
+                <input type="hidden" name="clientId" value="@Model.Client.Id" />
+                <label class="chk"><input type="checkbox" name="enabled" value="true" checked="@sc.Enabled" /><span><b>開啟排程</b></span></label>
+                <div class="row">
+                    <div><label>用哪個角色寫</label><select name="roleId"><option value="">（你的帳號對應的角色，或 Team+ 的分身）</option>@foreach (var ro in Model.Roles) { <option value="@ro.Id" selected="@(sc.RoleId == ro.Id)">@ro.Name</option> }</select>
+                        <div class="small muted">目前會用：@(Model.ScheduleRoleId is int sr ? Model.RoleName(sr) : "還沒有，請選一個")</div></div>
+                    <div style="max-width:160px"><label>每隔幾小時</label><input type="number" name="intervalHours" min="1" max="168" value="@(Math.Max(1, sc.IntervalMinutes / 60))" /></div>
+                    <div style="max-width:160px"><label>24 小時最多幾篇</label><input type="number" name="dailyCap" min="1" max="50" value="@sc.DailyCap" /></div>
+                </div>
+                <label>發文時段 <span class="small muted">和角色的回覆時段同樣寫法，例如「09:00-22:00」（每天）或「一至五 12:00-13:00 19:00-23:00」，一行一段；空白表示隨時</span></label>
+                <textarea name="hours" rows="2">@sc.Hours</textarea>
+                <label>發文的方向 <span class="small muted">一行一個，依序輪流（例如「工作日常」「最近看的書」）；空白表示依趨勢與角色自己決定</span></label>
+                <textarea name="topics" rows="3">@sc.Topics</textarea>
+                <label class="chk"><input type="checkbox" name="refreshTrend" value="true" checked="@sc.RefreshTrend" /><span>寫之前，趨勢分析超過一天就先更新</span></label>
+                <div class="row" style="align-items:center">
+                    <label class="chk" style="margin:0"><input type="checkbox" name="autoSend" value="true" checked="@sc.AutoSend" /><span><b>自動送出</b>（不用核准）</span></label>
+                    <div style="max-width:220px"><label>送出前等幾分鐘</label><input type="number" name="autoDelayMinutes" min="0" max="1440" value="@sc.AutoDelayMinutes" /></div>
+                </div>
+                <div class="small muted" style="margin-top:6px">
+                    @if (sc.Enabled && sc.NextAt is DateTime na) { <span>下一次：<span data-utc="@na.ToString("o")">@na.ToString("MM-dd HH:mm")</span>　</span> }
+                    @if (sc.LastRunAt is DateTime lr) { <span>上一次：<span data-utc="@lr.ToString("o")">@lr.ToString("MM-dd HH:mm")</span>　</span> }
+                    @if (sc.LastError is { Length: > 0 } le) { <span class="err">上次的問題：@le</span> }
+                </div>
+                <div class="actions"><button class="primary">儲存</button></div>
+            </form>
+            <form method="post" asp-page-handler="writenow" class="actions"><input type="hidden" name="clientId" value="@Model.Client.Id" /><button>現在寫一篇草稿</button></form>
+        </div>
+
+        <h2>等你決定（@Model.Waiting.Count）</h2>
+        @if (Model.Waiting.Count == 0) { <p class="muted small">沒有草稿。排程寫的、「現在寫一篇」的、從預演放進來的草稿會出現在這裡（@pname 的面板也看得到）。</p> }
+        @foreach (var d in Model.Waiting)
+        {
+            <form method="post" asp-page-handler="post" class="card" style="margin-bottom:8px">
+                <input type="hidden" name="clientId" value="@Model.Client.Id" /><input type="hidden" name="id" value="@d.Id" />
+                <div class="small"><b>@Model.RoleName(d.RoleId)</b>　@d.Note　<span data-utc="@d.CreatedAt.ToString("o")">@d.CreatedAt.ToString("MM-dd HH:mm")</span>　<span class="muted">@d.Basis</span>
+                    @if (d.LogId is long dl) { <a href="/logs/detail/@dl">送出紀錄</a> }</div>
+                @if (d.Error is { Length: > 0 } de) { <div class="small warn">@de</div> }
+                <textarea name="text" rows="3" maxlength="@RoleStage.Server.Social.SocialService.PostLimit" style="margin-top:6px">@d.Text</textarea>
+                <div class="actions"><button class="primary" name="act" value="approve">核准送出</button><button name="act" value="save">只存內容</button><button name="act" value="reject">不要</button></div>
+            </form>
+        }
+
+        @if (Model.Queued.Count > 0)
+        {
+            <h2>排定送出（@Model.Queued.Count）</h2>
+            @foreach (var d in Model.Queued)
+            {
+                <form method="post" asp-page-handler="post" class="card" style="margin-bottom:8px">
+                    <input type="hidden" name="clientId" value="@Model.Client.Id" /><input type="hidden" name="id" value="@d.Id" />
+                    <div class="small"><b>@Model.RoleName(d.RoleId)</b>　@d.Note　@if (d.ClaimedAt != null) { <span class="pill busy">送出中</span> } else if (d.SendAfter is DateTime sa) { <span>預定 <span data-utc="@sa.ToString("o")">@sa.ToString("MM-dd HH:mm")</span> 之後送（@pname 開著時）</span> }</div>
+                    <div style="white-space:pre-wrap;margin-top:4px">@d.Text</div>
+                    @if (d.ClaimedAt == null) { <div class="actions"><button name="act" value="hold">取消，改回草稿</button></div> }
+                </form>
+            }
+        }
+
+        <h2>最近送出與失敗的</h2>
+        <table>
+            <tr><th style="width:8em">狀態</th><th>內容</th><th style="width:10em">時間</th></tr>
+            @foreach (var d in Model.History)
+            {
+                var at = d.SentAt ?? d.CreatedAt;
+                <tr>
+                    <td>@(d.Status switch { SocialDraftStatus.Sent => "已送出", SocialDraftStatus.Failed => "失敗", _ => "不要了" })</td>
+                    <td><div style="white-space:pre-wrap">@d.Text</div>
+                        @if (d.Error is { Length: > 0 } he) { <div class="small warn">@he</div> }
+                        <div class="small muted">@Model.RoleName(d.RoleId)　@d.Note</div>
+                        @if (d.Status == SocialDraftStatus.Failed)
+                        {
+                            <form method="post" asp-page-handler="post" class="actions" style="margin-top:4px">
+                                <input type="hidden" name="clientId" value="@Model.Client.Id" /><input type="hidden" name="id" value="@d.Id" />
+                                <button name="act" value="approve" onclick="return confirm('確定沒有發出去？重送可能會發兩次。')">再送一次</button><button name="act" value="reject">不要了</button>
+                            </form>
+                        }</td>
+                    <td class="small">@if (d.PostedCode is string pc) { <a href="@Model.WebUrl("/@" + (me?.A.Handle ?? "_") + "/post/" + pc)" target="_blank" rel="noopener"><span data-utc="@at.ToString("o")">@at.ToString("MM-dd HH:mm")</span></a> } else { <span data-utc="@at.ToString("o")">@at.ToString("MM-dd HH:mm")</span> }</td>
+                </tr>
+            }
+            @if (Model.History.Count == 0) { <tr><td colspan="3" class="muted">還沒有。</td></tr> }
+        </table>
     }
     else
     {

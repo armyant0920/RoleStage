@@ -153,5 +153,22 @@ async function until(f, ms, what) { const end = Date.now() + ms; while (Date.now
   await rs.goto(RS + '/platforms');
   ok((await rs.content()).includes('href="/platforms/threads"'), '平台總覽：Threads 可以管理');
   await rs.screenshot({ path: out + '8-platforms.png', fullPage: true });
+
+  // 發文：RoleStage「現在寫一篇草稿」→ Threads 面板出現草稿 → 按「發佈」→ 擴充功能打開發文視窗送出 → 讀到自己的個人頁時對上
+  await th.goto(TH + '?view=feed');
+  await th.evaluate(() => localStorage.removeItem('fakePosts'));
+  await rs.goto(RS + '/platforms/threads?tab=compose');
+  await Promise.all([rs.waitForLoadState(), rs.click('form[action*="handler=writenow"] button')]);
+  const draftText = (await rs.inputValue('form[action*="handler=post"] textarea[name=text]')).trim();
+  ok(draftText.length > 0, '寫好一篇草稿：' + draftText.slice(0, 30) + '…');
+  ok(await until(async () => (await th.locator('#rs-relay-panel [data-approve]').count()) > 0, 15000, 'Threads 面板的草稿'), 'Threads 面板出現草稿');
+  await th.screenshot({ path: out + '9-threads-draft.png' });
+  await th.click('#rs-relay-panel [data-approve]');
+  ok(await until(async () => (await th.evaluate(() => window.fakePosted || [])).length > 0, 30000, '發佈'), '擴充功能打開發文視窗送出：' + JSON.stringify(await th.evaluate(() => window.fakePosted)));
+  ok((await th.evaluate(() => window.fakePosted[0])).replace(/\s+/g, '') === draftText.replace(/\s+/g, ''), '送出的內容就是草稿');
+  ok(await until(async () => { await rs.goto(RS + '/platforms/threads?tab=compose'); return (await rs.content()).includes('已送出'); }, 15000, '已送出'), 'RoleStage 記成「已送出」');
+  await th.goto(TH + '?view=me');
+  ok(await until(async () => { await rs.goto(RS + '/platforms/threads?tab=compose'); return (await rs.locator('a[href*="/post/DXnew"]').count()) > 0; }, 20000, '對上貼文'), '讀到自己的個人頁時對上那一篇（有連結）');
+  await rs.screenshot({ path: out + '10-threads-compose.png', fullPage: true });
   await ctx.close();
 })().catch(e => { console.error(e); process.exit(1); });

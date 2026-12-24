@@ -59,6 +59,7 @@ builder.Services.AddHostedService<EngineHostedService>();
 builder.Services.AddScoped<StageService>();
 builder.Services.AddScoped<RoleStage.Server.Relay.RelayService>();
 builder.Services.AddScoped<RoleStage.Server.Social.SocialService>();
+builder.Services.AddHostedService<RoleStage.Server.Social.SocialScheduleWorker>();
 builder.Services.AddScoped<RoleLibrary>();
 builder.Services.AddSingleton<MeetingService>();
 builder.Services.AddScoped<StageExport>();

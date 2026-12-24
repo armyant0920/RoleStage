@@ -696,10 +696,13 @@ public class SocialTrend
     public DateTime CreatedAt { get; set; }
 }
 
-/// <summary>Preview：預演（只看角色會怎麼寫，不送出）。之後的排程發文、回覆留言會加上其他狀態。</summary>
-public enum SocialDraftStatus { Preview = 0 }
+/// <summary>
+/// Preview：預演（只看，不送出）；Draft：草稿，等你核准；Approved：已核准，SendAfter 之後由擴充功能送出；
+/// Sent：已送出；Failed：送出失敗（Error 是原因）；Rejected：不要了。
+/// </summary>
+public enum SocialDraftStatus { Preview = 0, Draft = 1, Approved = 2, Sent = 3, Failed = 4, Rejected = 5 }
 
-/// <summary>角色在社群平台上寫的一篇貼文或回覆（目前只有預演）。</summary>
+/// <summary>角色在社群平台上寫的一篇貼文或回覆：預演、草稿、排定送出、已送出。</summary>
 public class SocialDraft
 {
     public long Id { get; set; }
@@ -714,4 +717,46 @@ public class SocialDraft
     public SocialDraftStatus Status { get; set; }
     public long? LogId { get; set; }
     public DateTime CreatedAt { get; set; }
+    /// <summary>怎麼來的：預演、排程、手動（顯示用）。</summary>
+    public string Note { get; set; } = "";
+    /// <summary>核准後，這個時間之後才送（這段時間可以取消）。</summary>
+    public DateTime? SendAfter { get; set; }
+    /// <summary>擴充功能開始送的時間（避免兩個分頁同時送同一篇）。</summary>
+    public DateTime? ClaimedAt { get; set; }
+    public DateTime? SentAt { get; set; }
+    public string? Error { get; set; }
+    /// <summary>送出後在平台上的貼文代號（之後讀到自己的貼文時對上）。這些貼文是 AI 寫的，不拿來學、不當成角色自己的語氣範本。</summary>
+    public string? PostedCode { get; set; }
+}
+
+/// <summary>
+/// 社群平台的排程發文（每個用戶端、每個平台一份）：每隔一段時間，在允許的時段內由角色寫一篇貼文。
+/// 預設寫成草稿等你核准；開了自動送出才排定送出（送出前等一段時間，可以取消）。
+/// </summary>
+public class SocialSchedule
+{
+    public int Id { get; set; }
+    public int ClientId { get; set; }
+    public string Platform { get; set; } = "";
+    public bool Enabled { get; set; }
+    /// <summary>用哪個角色寫（null：你的帳號對應的角色）。</summary>
+    public int? RoleId { get; set; }
+    /// <summary>每隔幾分鐘寫一篇。</summary>
+    public int IntervalMinutes { get; set; } = 240;
+    /// <summary>允許發文的時段（和角色的回覆時段同一種寫法，例如「09:00-22:00」，空白表示隨時）。</summary>
+    public string Hours { get; set; } = "";
+    /// <summary>發文的方向，一行一個，依序輪流（空白表示依趨勢與角色自己決定）。</summary>
+    public string Topics { get; set; } = "";
+    public int TopicIndex { get; set; }
+    /// <summary>寫好直接排定送出（不勾：寫成草稿等你核准）。</summary>
+    public bool AutoSend { get; set; }
+    /// <summary>自動送出前等幾分鐘（這段時間可以取消）。</summary>
+    public int AutoDelayMinutes { get; set; } = 10;
+    /// <summary>24 小時內最多寫幾篇。</summary>
+    public int DailyCap { get; set; } = 3;
+    /// <summary>寫之前，趨勢分析超過一天就先更新。</summary>
+    public bool RefreshTrend { get; set; } = true;
+    public DateTime? NextAt { get; set; }
+    public DateTime? LastRunAt { get; set; }
+    public string? LastError { get; set; }
 }

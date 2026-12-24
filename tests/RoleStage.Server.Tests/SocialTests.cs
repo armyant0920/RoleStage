@@ -43,7 +43,7 @@ public class SocialTests(TestFactory f) : IClassFixture<TestFactory>
             P("DXrep001", "chen.mingde", "我都在家睡覺", 4, thread: "DXmain01"),
         ]);
         Assert.Equal((2, 2), (r["posts"]!.GetValue<int>(), r["newPosts"]!.GetValue<int>()));
-        Assert.Equal("0.7.0", r["agentVersion"]!.GetValue<string>());
+        Assert.Equal(RoleStage.Server.Relay.RelayService.AgentVersion, r["agentVersion"]!.GetValue<string>());
         // 重送：不重複；列表上只顯示開頭的話不蓋掉完整內容
         r = await Ingest(x.C, "feed", [P("DXmain01", "lin.chiaying", "今天試了新開的咖啡店…", 5), new { code = "bad/code", author = "x", text = "不合格的代號" }]);
         Assert.Equal((1, 0), (r["posts"]!.GetValue<int>(), r["newPosts"]!.GetValue<int>()));

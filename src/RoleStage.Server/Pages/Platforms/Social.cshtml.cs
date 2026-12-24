@@ -37,7 +37,14 @@ public class SocialModel(RoleStageDb db, SocialService social, PendingImports pe
     [BindProperty(SupportsGet = true)] public int? ClientId { get; set; }
     /// <summary>分頁：posts（預設）、accounts、notices、trend、learn。</summary>
     [BindProperty(SupportsGet = true, Name = "tab")] public string? TabArg { get; set; }
-    public string Tab => TabArg is "accounts" or "notices" or "trend" or "learn" ? TabArg : "posts";
+    public string Tab => TabArg is "accounts" or "notices" or "trend" or "learn" or "compose" ? TabArg : "posts";
+    public SocialSchedule? Schedule;
+    /// <summary>排程實際會用的角色。</summary>
+    public int? ScheduleRoleId;
+    /// <summary>發文分頁：等你決定的、排定送出的、最近送出或失敗的。</summary>
+    public List<SocialDraft> Waiting = [], Queued = [], History = [];
+    /// <summary>等你決定的草稿與失敗的（分頁上的數字）。</summary>
+    public int WaitingCount;
     /// <summary>貼文分頁顯示誰的：tracked（追蹤的與自己的，預設）、all。</summary>
     [BindProperty(SupportsGet = true)] public string? Who { get; set; }
     /// <summary>預演回覆的貼文代號（從貼文分頁按「預演回覆」帶過來）。</summary>
@@ -102,15 +109,29 @@ public class SocialModel(RoleStageDb db, SocialService social, PendingImports pe
             var threadCodes = Posts.Where(p => p.ThreadCode != null).Select(p => p.ThreadCode!).Distinct().ToList();
             PostByCode = await db.SocialPosts.AsNoTracking().Where(p => p.ClientId == cid && p.Platform == key && threadCodes.Contains(p.Code)).ToDictionaryAsync(p => p.Code);
         }
+        WaitingCount = await db.SocialDrafts.CountAsync(d => d.ClientId == cid && d.Platform == key && d.ReplyToCode == null && (d.Status == SocialDraftStatus.Draft || d.Status == SocialDraftStatus.Failed));
+        if (Tab == "compose") await LoadComposeAsync(cid);
         if (Tab == "notices")
             Notices = await db.SocialNotices.AsNoTracking().Where(n => n.ClientId == cid && n.Platform == key).OrderByDescending(n => n.At ?? n.SeenAt).Take(300).ToListAsync();
         if (Tab == "trend")
         {
             Trends = await db.SocialTrends.AsNoTracking().Where(t => t.ClientId == cid && t.Platform == key).OrderByDescending(t => t.CreatedAt).Take(20).ToListAsync();
-            Drafts = await db.SocialDrafts.AsNoTracking().Where(d => d.ClientId == cid && d.Platform == key).OrderByDescending(d => d.CreatedAt).Take(30).ToListAsync();
+            Drafts = await db.SocialDrafts.AsNoTracking().Where(d => d.ClientId == cid && d.Platform == key && d.Status == SocialDraftStatus.Preview).OrderByDescending(d => d.CreatedAt).Take(30).ToListAsync();
             var codes = Drafts.Where(d => d.ReplyToCode != null).Select(d => d.ReplyToCode!).Append(SocialService.Code(ReplyTo) ?? "").Distinct().ToList();
             PostByCode = await db.SocialPosts.AsNoTracking().Where(p => p.ClientId == cid && p.Platform == key && codes.Contains(p.Code)).ToDictionaryAsync(p => p.Code);
         }
+    }
+
+    private async Task LoadComposeAsync(int cid)
+    {
+        Schedule = await social.ScheduleAsync(cid, Info.Key, HttpContext.RequestAborted);
+        ScheduleRoleId = await social.ScheduleRoleAsync(Schedule, HttpContext.RequestAborted);
+        await social.OutboxAsync(cid, Info.Key, HttpContext.RequestAborted); // 順便把太久沒送的改回草稿
+        var list = await db.SocialDrafts.AsNoTracking().Where(d => d.ClientId == cid && d.Platform == Info.Key && d.ReplyToCode == null && d.Status != SocialDraftStatus.Preview)
+            .OrderByDescending(d => d.CreatedAt).Take(200).ToListAsync();
+        Waiting = list.Where(d => d.Status == SocialDraftStatus.Draft).OrderBy(d => d.CreatedAt).ToList();
+        Queued = list.Where(d => d.Status == SocialDraftStatus.Approved).OrderBy(d => d.SendAfter).ToList();
+        History = list.Where(d => d.Status is SocialDraftStatus.Sent or SocialDraftStatus.Failed or SocialDraftStatus.Rejected).Take(50).ToList();
     }
 
     public string RoleName(int id) => Roles.FirstOrDefault(r => r.Id == id).Name ?? "（已刪除的角色）";
@@ -181,6 +202,64 @@ public class SocialModel(RoleStageDb db, SocialService social, PendingImports pe
         ClientId = clientId;
         await db.SocialDrafts.Where(d => d.Id == id && d.ClientId == clientId && d.Platform == Info.Key).ExecuteDeleteAsync();
         return Redirect(Here("trend"));
+    }
+
+    /// <summary>排程設定。開啟時（原本關著）馬上開始算：第一篇在下一次檢查時寫。</summary>
+    public async Task<IActionResult> OnPostScheduleAsync(int clientId, bool enabled, int? roleId, int intervalHours, string? hours, string? topics, bool autoSend, int autoDelayMinutes, int dailyCap, bool refreshTrend)
+    {
+        if (!Resolve()) return NotFound();
+        ClientId = clientId;
+        var err = (string?)null;
+        RoleStage.Server.Engine.ReplyHours.Parse(hours, out err);
+        if (err != null) { TempData["FlashErr"] = "發文時段：" + err; return Redirect(Here("compose")); }
+        var s = await social.ScheduleAsync(clientId, Info.Key, HttpContext.RequestAborted);
+        if (enabled && !s.Enabled) s.NextAt = time.GetUtcNow().UtcDateTime;
+        s.Enabled = enabled;
+        s.RoleId = roleId is int rid && await db.Roles.AnyAsync(r => r.Id == rid) ? rid : null;
+        s.IntervalMinutes = Math.Clamp(intervalHours, 1, 168) * 60;
+        s.Hours = (hours ?? "").Trim();
+        s.Topics = string.Join("\n", (topics ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        if (s.Topics.Length > 2000) s.Topics = s.Topics[..2000];
+        s.AutoSend = autoSend;
+        s.AutoDelayMinutes = Math.Clamp(autoDelayMinutes, 0, 1440);
+        s.DailyCap = Math.Clamp(dailyCap, 1, 50);
+        s.RefreshTrend = refreshTrend;
+        await db.SaveChangesAsync();
+        TempData["Flash"] = enabled ? "已儲存排程：每 " + intervalHours + " 小時寫一篇" + (autoSend ? "，自動送出" : "，寫成草稿等你核准") : "已儲存（排程關閉中）";
+        return Redirect(Here("compose"));
+    }
+
+    /// <summary>現在寫一篇（不看時段與上限，一律寫成草稿）。</summary>
+    public async Task<IActionResult> OnPostWriteNowAsync(int clientId)
+    {
+        if (!Resolve()) return NotFound();
+        ClientId = clientId;
+        var s = await social.ScheduleAsync(clientId, Info.Key, HttpContext.RequestAborted);
+        var (d, why) = await social.RunScheduleAsync(s, true, HttpContext.RequestAborted);
+        if (d != null) TempData["Flash"] = "寫好一篇草稿，請在下面確認";
+        else TempData["FlashErr"] = why ?? "沒有寫出來";
+        return Redirect(Here("compose"));
+    }
+
+    /// <summary>草稿與排定的貼文：approve（核准送出，可以帶改過的內容）、save（只存內容）、reject、hold（取消排定）、todraft（預演改成草稿）。</summary>
+    public async Task<IActionResult> OnPostPostAsync(int clientId, long id, string act, string? text)
+    {
+        if (!Resolve()) return NotFound();
+        ClientId = clientId;
+        var ct = HttpContext.RequestAborted;
+        try
+        {
+            switch (act)
+            {
+                case "approve": await social.ApproveAsync(clientId, id, text, ct); TempData["Flash"] = "已核准：擴充功能會在 " + Info.Name + " 打開時送出"; break;
+                case "save": await social.EditAsync(clientId, id, text ?? "", ct); TempData["Flash"] = "已存內容"; break;
+                case "reject": await social.RejectAsync(clientId, id, ct); TempData["Flash"] = "已略過這篇"; break;
+                case "hold": await social.HoldAsync(clientId, id, ct); TempData["Flash"] = "已取消，改回草稿"; break;
+                case "todraft": await social.ToDraftAsync(clientId, id, ct); TempData["Flash"] = "已放進發文的草稿"; return Redirect(Here("compose"));
+            }
+        }
+        catch (StageException e) { TempData["FlashErr"] = e.Message; }
+        return Redirect(Here(act == "todraft" ? "trend" : "compose"));
     }
 
     /// <summary>選的帳號的貼文整理成對話紀錄，轉到「匯入對話」分析並逐一確認。</summary>

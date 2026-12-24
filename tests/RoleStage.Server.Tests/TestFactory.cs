@@ -99,6 +99,7 @@ public sealed class TestFactory : WebApplicationFactory<Program>, IAsyncLifetime
             ["Engine:PresenceSeconds"] = "0",
             ["Engine:AutoMemorySeconds"] = "0",
             ["Engine:RelayLearnMinutes"] = "0",
+            ["Engine:SocialScheduleSeconds"] = "0",
         }));
         builder.ConfigureServices(s =>
         {

@@ -27,12 +27,16 @@ public sealed record SocialIngestResult(int Posts, int NewPosts, int Notices, So
 
 public sealed record SocialAccountRequest(string? Platform, string? Handle, bool? Tracked, bool? IsMe);
 
+/// <summary>送出佇列的一篇：Send 是已核准、SendAfter 之後送；Drafts 是等你決定的草稿。</summary>
+public sealed record SocialOutboxItem(long Id, string Text, DateTime? SendAfter, string RoleName, string Note, string? Error);
+public sealed record SocialOutbox(List<SocialOutboxItem> Send, List<SocialOutboxItem> Drafts);
+
 /// <summary>
 /// 社群平台（Threads 等）：擴充功能把畫面上看到的貼文、個人頁、動態送來，這裡存成帳號與貼文；
 /// 使用者在管理頁設定追蹤的帳號、哪個是自己、對應到哪個角色，並做趨勢分析、預演與學習。
 /// 只存使用者自己瀏覽時畫面上出現的內容；擴充功能不會自己去開別的頁面。
 /// </summary>
-public sealed partial class SocialService(RoleStageDb db, AiService ai, RoleLibrary lib, TimeProvider time)
+public sealed partial class SocialService(RoleStageDb db, AiService ai, RoleLibrary lib, EngineOptions opt, TimeProvider time)
 {
     /// <summary>沒追蹤、也不是自己的帳號的貼文，最後看到超過幾天就刪掉。</summary>
     public const int KeepDays = 60;
@@ -128,6 +132,8 @@ public sealed partial class SocialService(RoleStageDb db, AiService ai, RoleLibr
             post.LastSeenAt = now;
             (await AccountAsync(cid, platform, author!, accounts, ct)).LastSeenAt = now;
         }
+
+        await MatchSentAsync(cid, platform, existing.Values, accounts, ct);
 
         var notices = 0;
         foreach (var n in (req.Notices ?? []).Take(100))
@@ -297,9 +303,14 @@ public sealed partial class SocialService(RoleStageDb db, AiService ai, RoleLibr
     {
         var handles = await db.SocialAccounts.AsNoTracking().Where(a => a.ClientId == cid && a.Platform == platform && a.RoleId == roleId).Select(a => a.HandleNorm).ToListAsync(ct);
         if (handles.Count == 0) return [];
-        return await db.SocialPosts.AsNoTracking().Where(p => p.ClientId == cid && p.Platform == platform && handles.Contains(p.AuthorNorm) && p.Text != "")
+        var aiCodes = AiWritten(cid, platform);
+        return await db.SocialPosts.AsNoTracking().Where(p => p.ClientId == cid && p.Platform == platform && handles.Contains(p.AuthorNorm) && p.Text != "" && !aiCodes.Contains(p.Code))
             .OrderByDescending(p => p.PostedAt ?? p.FirstSeenAt).Take(15).ToListAsync(ct);
     }
+
+    /// <summary>AI 替角色寫、送出到平台上的貼文代號：不拿來學，也不當成角色自己的語氣範本（免得把 AI 寫的學成本人）。</summary>
+    public IQueryable<string> AiWritten(int cid, string platform)
+        => db.SocialDrafts.Where(d => d.ClientId == cid && d.Platform == platform && d.PostedCode != null).Select(d => d.PostedCode!);
 
     /// <summary>模型的回覆整理成可以貼的內容：去掉前後的引號與說明，不超過平台的字數。</summary>
     public static string CleanDraft(string raw)
@@ -310,7 +321,8 @@ public sealed partial class SocialService(RoleStageDb db, AiService ai, RoleLibr
         return TextUtil.Clip(t, PostLimit);
     }
 
-    public static string RehearsePrompt(string platformName, string roleBlock, IReadOnlyList<SocialPost> own, string? trend, string? topic, SocialPost? target, IReadOnlyList<SocialPost> replies)
+    public static string RehearsePrompt(string platformName, string roleBlock, IReadOnlyList<SocialPost> own, string? trend, string? topic, SocialPost? target, IReadOnlyList<SocialPost> replies,
+        IReadOnlyList<string>? recent = null)
     {
         var sb = new StringBuilder();
         sb.Append("你要扮演下面這個角色，").Append(target == null ? "在 " + platformName + " 上自己發一篇新的貼文。" : "在 " + platformName + " 上回覆一篇貼文。").Append("\n\n【角色】\n").Append(roleBlock);
@@ -318,6 +330,11 @@ public sealed partial class SocialService(RoleStageDb db, AiService ai, RoleLibr
         {
             sb.Append("\n【這個角色最近在 ").Append(platformName).Append(" 的貼文】（參考語氣與長短，不要重複內容）\n");
             foreach (var p in own) sb.Append("- ").Append(p.Text.Replace("\n", " ")).Append('\n');
+        }
+        if (target == null && recent is { Count: > 0 })
+        {
+            sb.Append("\n【最近已經替這個角色寫好、排定或剛發出的貼文】（不要重複這些內容與開頭）\n");
+            foreach (var t in recent) sb.Append("- ").Append(t.Replace("\n", " ")).Append('\n');
         }
         if (target != null)
         {
@@ -336,7 +353,11 @@ public sealed partial class SocialService(RoleStageDb db, AiService ai, RoleLibr
     }
 
     /// <summary>預演：角色會怎麼發文或回覆（只存起來給你看，不送出）。</summary>
-    public async Task<SocialDraft> RehearseAsync(int cid, string platform, int roleId, string? topic, string? replyTo, CancellationToken ct)
+    public Task<SocialDraft> RehearseAsync(int cid, string platform, int roleId, string? topic, string? replyTo, CancellationToken ct)
+        => WriteAsync(cid, platform, roleId, topic, replyTo, SocialDraftStatus.Preview, "預演", ct);
+
+    /// <summary>角色寫一篇貼文或回覆，存成指定的狀態（預演、草稿或已核准）。</summary>
+    public async Task<SocialDraft> WriteAsync(int cid, string platform, int roleId, string? topic, string? replyTo, SocialDraftStatus status, string note, CancellationToken ct)
     {
         var info = Platform(platform);
         var role = await db.Roles.AsNoTracking().FirstOrDefaultAsync(r => r.Id == roleId, ct) ?? throw new StageException(404, "role_not_found", "找不到角色");
@@ -354,22 +375,259 @@ public sealed partial class SocialService(RoleStageDb db, AiService ai, RoleLibr
             ? await db.SocialTrends.AsNoTracking().Where(t => t.ClientId == cid && t.Platform == info.Key).OrderByDescending(t => t.CreatedAt).Select(t => t.Text).FirstOrDefaultAsync(ct)
             : null;
         var own = await OwnPostsAsync(cid, info.Key, role.Id, ct);
-        var prompt = RehearsePrompt(info.Name, await RoleBlockAsync(role, info, ct), own, trend, TextUtil.Clip(topic ?? "", 500), target, replies);
-        var (text, err, logId) = await AskAsync(PromptPurpose.Rehearse, prompt, "default", role.Id, target == null ? "預演發文" : "預演回覆", ct);
-        if (err != null || string.IsNullOrWhiteSpace(text)) throw new StageException(502, "rehearse_failed", "預演失敗：" + (err ?? "沒有回覆"));
+        var since = Now.AddDays(-7);
+        var recent = target != null ? new List<string>() : await db.SocialDrafts.AsNoTracking()
+            .Where(d => d.ClientId == cid && d.Platform == info.Key && d.RoleId == role.Id && d.ReplyToCode == null && d.CreatedAt >= since
+                && (d.Status == SocialDraftStatus.Draft || d.Status == SocialDraftStatus.Approved || d.Status == SocialDraftStatus.Sent))
+            .OrderByDescending(d => d.CreatedAt).Take(10).Select(d => d.Text).ToListAsync(ct);
+        var prompt = RehearsePrompt(info.Name, await RoleBlockAsync(role, info, ct), own, trend, TextUtil.Clip(topic ?? "", 500), target, replies, recent);
+        var summary = status == SocialDraftStatus.Preview ? (target == null ? "預演發文" : "預演回覆") : "寫貼文（" + note + "）";
+        var (text, err, logId) = await AskAsync(PromptPurpose.Rehearse, prompt, "default", role.Id, summary, ct);
+        if (err != null || string.IsNullOrWhiteSpace(text)) throw new StageException(502, "rehearse_failed", (status == SocialDraftStatus.Preview ? "預演失敗：" : "寫貼文失敗：") + (err ?? "沒有回覆"));
         var basis = target != null ? "回覆 @" + target.AuthorHandle + "：" + TextUtil.Clip(target.Text.Replace("\n", " "), 80)
             : (string.IsNullOrWhiteSpace(topic) ? "" : "方向：" + topic.Trim() + "；") + (trend != null ? "參考最近的趨勢整理" : "沒有趨勢整理");
         var d = new SocialDraft
         {
             ClientId = cid, Platform = info.Key, RoleId = role.Id, ReplyToCode = target?.Code, Text = CleanDraft(text), Basis = TextUtil.Clip(basis, 1000),
-            Status = SocialDraftStatus.Preview, LogId = logId, CreatedAt = Now,
+            Status = status, Note = note, LogId = logId, CreatedAt = Now, SendAfter = status == SocialDraftStatus.Approved ? Now : null,
         };
         db.SocialDrafts.Add(d);
         await db.SaveChangesAsync(ct);
-        var old = await db.SocialDrafts.Where(x => x.ClientId == cid && x.Platform == info.Key && x.Status == SocialDraftStatus.Preview)
-            .OrderByDescending(x => x.CreatedAt).Skip(50).Select(x => x.Id).ToListAsync(ct);
-        if (old.Count > 0) await db.SocialDrafts.Where(x => old.Contains(x.Id)).ExecuteDeleteAsync(ct);
+        // 預演只留最近 50 篇；已送出、不要的留最近 200 篇
+        foreach (var (keep, states) in new[] { (50, new[] { SocialDraftStatus.Preview }), (200, new[] { SocialDraftStatus.Sent, SocialDraftStatus.Rejected }) })
+        {
+            var old = await db.SocialDrafts.Where(x => x.ClientId == cid && x.Platform == info.Key && states.Contains(x.Status))
+                .OrderByDescending(x => x.CreatedAt).Skip(keep).Select(x => x.Id).ToListAsync(ct);
+            if (old.Count > 0) await db.SocialDrafts.Where(x => old.Contains(x.Id)).ExecuteDeleteAsync(ct);
+        }
         return d;
+    }
+
+    // ---------------------------------------------------------------- 送出佇列（擴充功能取回、送出、回報）
+
+    /// <summary>核准後超過幾小時擴充功能還沒送，就改回草稿（不要很久以後才發出過時的內容）。</summary>
+    public const int StaleSendHours = 2;
+    /// <summary>擴充功能開始送之後，幾分鐘沒有回報結果就當成不確定。</summary>
+    public const int ClaimMinutes = 3;
+
+    private async Task ExpireAsync(int cid, PlatformInfo info, CancellationToken ct)
+    {
+        var now = Now;
+        var stale = now.AddHours(-StaleSendHours);
+        var lost = now.AddMinutes(-ClaimMinutes);
+        var list = await db.SocialDrafts.Where(d => d.ClientId == cid && d.Platform == info.Key && d.Status == SocialDraftStatus.Approved
+            && ((d.ClaimedAt == null && d.SendAfter < stale) || (d.ClaimedAt != null && d.ClaimedAt < lost))).ToListAsync(ct);
+        foreach (var d in list)
+        {
+            if (d.ClaimedAt != null)
+            {
+                d.Status = SocialDraftStatus.Failed;
+                d.Error = "送出時擴充功能沒有回報結果，請到 " + info.Name + " 確認有沒有發出去（之後讀到你的個人頁時會自動對上）";
+            }
+            else
+            {
+                d.Status = SocialDraftStatus.Draft;
+                d.SendAfter = null;
+                d.Error = "核准後超過 " + StaleSendHours + " 小時擴充功能都沒有送出（沒有連線，或沒有打開 " + info.Name + "），改回草稿";
+            }
+        }
+        if (list.Count > 0) await db.SaveChangesAsync(ct);
+    }
+
+    public async Task<SocialOutbox> OutboxAsync(int cid, string? platform, CancellationToken ct)
+    {
+        var info = Platform(platform);
+        await ExpireAsync(cid, info, ct);
+        var items = await db.SocialDrafts.AsNoTracking().Where(d => d.ClientId == cid && d.Platform == info.Key && d.ReplyToCode == null
+            && (d.Status == SocialDraftStatus.Draft || (d.Status == SocialDraftStatus.Approved && d.ClaimedAt == null))).OrderBy(d => d.CreatedAt).ToListAsync(ct);
+        var ids = items.Select(d => d.RoleId).Distinct().ToList();
+        var names = await db.Roles.AsNoTracking().Where(r => ids.Contains(r.Id)).ToDictionaryAsync(r => r.Id, r => r.Name, ct);
+        SocialOutboxItem Item(SocialDraft d) => new(d.Id, d.Text, d.SendAfter, names.GetValueOrDefault(d.RoleId, ""), d.Note, d.Error);
+        return new SocialOutbox(
+            items.Where(d => d.Status == SocialDraftStatus.Approved).OrderBy(d => d.SendAfter).Select(Item).ToList(),
+            items.Where(d => d.Status == SocialDraftStatus.Draft).Select(Item).ToList());
+    }
+
+    private async Task<SocialDraft> DraftOfAsync(int cid, long id, CancellationToken ct)
+        => await db.SocialDrafts.FirstOrDefaultAsync(d => d.Id == id && d.ClientId == cid, ct) ?? throw new StageException(404, "draft_not_found", "找不到這篇");
+
+    /// <summary>擴充功能要開始送這篇：只有一個分頁拿得到（同時兩個分頁開著也不會發兩次）。</summary>
+    public async Task ClaimAsync(int cid, long id, CancellationToken ct)
+    {
+        var now = Now;
+        var n = await db.SocialDrafts.Where(d => d.Id == id && d.ClientId == cid && d.Status == SocialDraftStatus.Approved && d.ClaimedAt == null && d.SendAfter <= now)
+            .ExecuteUpdateAsync(x => x.SetProperty(d => d.ClaimedAt, now), ct);
+        if (n == 0) throw new StageException(409, "not_sendable", "這篇已經在送、已經送出、被取消，或還沒到時間");
+    }
+
+    /// <summary>送出的結果。</summary>
+    public async Task AckAsync(int cid, long id, bool ok, string? error, CancellationToken ct)
+    {
+        var d = await DraftOfAsync(cid, id, ct);
+        if (d.Status is not (SocialDraftStatus.Approved or SocialDraftStatus.Failed)) return;
+        if (ok) { d.Status = SocialDraftStatus.Sent; d.SentAt = Now; d.Error = null; }
+        else { d.Status = SocialDraftStatus.Failed; d.Error = TextUtil.Clip(string.IsNullOrWhiteSpace(error) ? "送出失敗" : error.Trim(), 500); }
+        d.ClaimedAt = null;
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>倒數中取消（改回草稿）。</summary>
+    public async Task HoldAsync(int cid, long id, CancellationToken ct)
+    {
+        var d = await DraftOfAsync(cid, id, ct);
+        if (d.Status != SocialDraftStatus.Approved || d.ClaimedAt != null) throw new StageException(409, "not_holdable", "這篇已經在送或已經送出");
+        d.Status = SocialDraftStatus.Draft;
+        d.SendAfter = null;
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>核准（可以帶改過的內容）：馬上可以送。預演的發文、草稿、失敗的都可以核准。</summary>
+    public async Task ApproveAsync(int cid, long id, string? text, CancellationToken ct)
+    {
+        var d = await DraftOfAsync(cid, id, ct);
+        if (d.ReplyToCode != null) throw new StageException(400, "reply_not_supported", "回覆留言之後的版本才會送出；目前只能預演");
+        if (d.Status is not (SocialDraftStatus.Draft or SocialDraftStatus.Failed or SocialDraftStatus.Preview or SocialDraftStatus.Rejected))
+            throw new StageException(409, "not_approvable", "這篇已經排定或已經送出");
+        if (!string.IsNullOrWhiteSpace(text)) d.Text = CleanDraft(text);
+        if (d.Text.Length == 0) throw new StageException(400, "empty", "內容是空的");
+        d.Status = SocialDraftStatus.Approved;
+        d.SendAfter = Now;
+        d.ClaimedAt = null;
+        d.Error = null;
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task RejectAsync(int cid, long id, CancellationToken ct)
+    {
+        var d = await DraftOfAsync(cid, id, ct);
+        if (d.Status == SocialDraftStatus.Sent || (d.Status == SocialDraftStatus.Approved && d.ClaimedAt != null)) throw new StageException(409, "not_rejectable", "這篇已經在送或已經送出");
+        d.Status = SocialDraftStatus.Rejected;
+        d.SendAfter = null;
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>改內容（草稿、失敗的、預演）。</summary>
+    public async Task EditAsync(int cid, long id, string text, CancellationToken ct)
+    {
+        var d = await DraftOfAsync(cid, id, ct);
+        if (d.Status is SocialDraftStatus.Sent or SocialDraftStatus.Approved) throw new StageException(409, "not_editable", "已經排定或送出的不能改；先取消再改");
+        if (!string.IsNullOrWhiteSpace(text)) d.Text = CleanDraft(text);
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>預演的發文改成草稿（放進發文的草稿裡等你核准）。</summary>
+    public async Task ToDraftAsync(int cid, long id, CancellationToken ct)
+    {
+        var d = await DraftOfAsync(cid, id, ct);
+        if (d.ReplyToCode != null) throw new StageException(400, "reply_not_supported", "回覆留言之後的版本才會送出；目前只能預演");
+        if (d.Status != SocialDraftStatus.Preview) return;
+        d.Status = SocialDraftStatus.Draft;
+        d.Note = "預演改成草稿";
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// 讀到自己的貼文時，和送出的草稿對上（記下平台上的代號）。送出時沒回報結果、標成失敗的，對上了就改成已送出。
+    /// 對上的貼文是 AI 寫的：之後不拿來學，也不當成角色自己的語氣範本。
+    /// </summary>
+    private async Task MatchSentAsync(int cid, string platform, IEnumerable<SocialPost> posts, Dictionary<string, SocialAccount> accounts, CancellationToken ct)
+    {
+        var me = accounts.Values.FirstOrDefault(a => a.IsMe)
+            ?? await db.SocialAccounts.FirstOrDefaultAsync(a => a.ClientId == cid && a.Platform == platform && a.IsMe, ct);
+        if (me == null) return;
+        var mine = posts.Where(p => p.AuthorNorm == me.HandleNorm && p.ThreadCode == null && p.Text.Length > 0).ToList();
+        if (mine.Count == 0) return;
+        var since = Now.AddDays(-14);
+        var used = await AiWritten(cid, platform).ToListAsync(ct);
+        var sent = await db.SocialDrafts.Where(d => d.ClientId == cid && d.Platform == platform && d.PostedCode == null && d.CreatedAt >= since
+            && (d.Status == SocialDraftStatus.Sent || d.Status == SocialDraftStatus.Failed)).ToListAsync(ct);
+        static string N(string t) => new string(t.Where(c => !char.IsWhiteSpace(c)).ToArray()).TrimEnd('…');
+        foreach (var d in sent)
+        {
+            var dt = N(d.Text);
+            var hit = mine.FirstOrDefault(p => !used.Contains(p.Code) && N(p.Text) is var pt && pt.Length > 0
+                && (pt == dt || (Math.Min(pt.Length, dt.Length) >= 10 && (pt.StartsWith(dt, StringComparison.Ordinal) || dt.StartsWith(pt, StringComparison.Ordinal)))));
+            if (hit == null) continue;
+            used.Add(hit.Code);
+            d.PostedCode = hit.Code;
+            if (d.Status == SocialDraftStatus.Failed) { d.Status = SocialDraftStatus.Sent; d.Error = null; d.SentAt ??= hit.PostedAt ?? Now; }
+        }
+    }
+
+    // ---------------------------------------------------------------- 排程發文
+
+    public async Task<SocialSchedule> ScheduleAsync(int cid, string platform, CancellationToken ct)
+    {
+        var info = Platform(platform);
+        var s = await db.SocialSchedules.FirstOrDefaultAsync(x => x.ClientId == cid && x.Platform == info.Key, ct);
+        if (s != null) return s;
+        s = new SocialSchedule { ClientId = cid, Platform = info.Key };
+        db.SocialSchedules.Add(s);
+        await db.SaveChangesAsync(ct);
+        return s;
+    }
+
+    /// <summary>排程用哪個角色：排程選的，否則你的帳號對應的角色，再不然是 Team+ 代答的分身。</summary>
+    public async Task<int?> ScheduleRoleAsync(SocialSchedule s, CancellationToken ct)
+    {
+        if (s.RoleId is int rid && await db.Roles.AnyAsync(r => r.Id == rid, ct)) return rid;
+        var mine = await db.SocialAccounts.Where(a => a.ClientId == s.ClientId && a.Platform == s.Platform && a.IsMe).Select(a => a.RoleId).FirstOrDefaultAsync(ct);
+        if (mine != null) return mine;
+        return await db.RelayProfiles.Where(p => p.ClientId == s.ClientId).Select(p => p.RoleId).FirstOrDefaultAsync(ct);
+    }
+
+    /// <summary>排程最多累積幾篇沒處理的草稿（你不核准就先不寫新的）。</summary>
+    public const int MaxWaitingDrafts = 3;
+
+    /// <summary>
+    /// 跑一次排程：時段外、24 小時內已經寫到上限、草稿堆著沒處理時不寫，晚一點再看。manual＝「現在寫一篇」：不看時段與上限，一律寫成草稿。
+    /// 傳回寫好的那篇，或沒寫的原因。
+    /// </summary>
+    public async Task<(SocialDraft? Draft, string? Skipped)> RunScheduleAsync(SocialSchedule s, bool manual, CancellationToken ct)
+    {
+        var info = Platform(s.Platform);
+        var now = Now;
+        var interval = Math.Clamp(s.IntervalMinutes, 30, 7 * 24 * 60);
+        string? skipped = null;
+        if (!manual)
+        {
+            if (!ReplyHours.IsOpen(s.Hours, now, ReplyHours.Zone(opt.TimeZone))) { s.NextAt = now.AddMinutes(15); skipped = "不在發文時段"; }
+            else if (await db.SocialDrafts.CountAsync(d => d.ClientId == s.ClientId && d.Platform == info.Key && d.Note == "排程" && d.CreatedAt > now.AddHours(-24), ct) >= Math.Max(1, s.DailyCap))
+            { s.NextAt = now.AddMinutes(30); skipped = "24 小時內已經寫了 " + s.DailyCap + " 篇"; }
+            else if (!s.AutoSend && await db.SocialDrafts.CountAsync(d => d.ClientId == s.ClientId && d.Platform == info.Key && d.Note == "排程" && d.Status == SocialDraftStatus.Draft, ct) >= MaxWaitingDrafts)
+            { s.NextAt = now.AddMinutes(interval); skipped = "還有 " + MaxWaitingDrafts + " 篇排程的草稿等你決定，先不寫新的"; }
+            if (skipped != null) { await db.SaveChangesAsync(ct); return (null, skipped); }
+        }
+        SocialDraft? d = null;
+        var roleId = await ScheduleRoleAsync(s, ct);
+        if (roleId == null) s.LastError = "還沒選用哪個角色寫（排程設定、你的帳號對應的角色、或 Team+ 的分身都沒有）";
+        else
+        {
+            try
+            {
+                if (s.RefreshTrend)
+                {
+                    var last = await db.SocialTrends.Where(t => t.ClientId == s.ClientId && t.Platform == info.Key).MaxAsync(t => (DateTime?)t.CreatedAt, ct);
+                    if (last == null || last < now.AddDays(-1))
+                    {
+                        try { await AnalyzeTrendAsync(s.ClientId, info.Key, 7, ct); }
+                        catch (StageException e) when (e.Code == "no_posts") { /* 沒有貼文可以分析：不用趨勢 */ }
+                    }
+                }
+                var topics = s.Topics.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                string? topic = null;
+                if (topics.Length > 0) { topic = topics[s.TopicIndex % topics.Length]; s.TopicIndex = (s.TopicIndex + 1) % topics.Length; }
+                var auto = s.AutoSend && !manual;
+                d = await WriteAsync(s.ClientId, info.Key, roleId.Value, topic, null, auto ? SocialDraftStatus.Approved : SocialDraftStatus.Draft, manual ? "手動" : "排程", ct);
+                if (auto) d.SendAfter = now.AddMinutes(Math.Clamp(s.AutoDelayMinutes, 0, 24 * 60));
+                s.LastError = null;
+            }
+            catch (StageException e) { s.LastError = TextUtil.Clip(e.Message, 500); }
+        }
+        s.LastRunAt = now;
+        if (!manual) s.NextAt = now.AddMinutes(interval);
+        await db.SaveChangesAsync(ct);
+        return (d, d == null ? s.LastError : null);
     }
 
     /// <summary>每個帳號最多帶幾篇自己的貼文、每篇底下最多幾則別人的留言。</summary>
@@ -393,7 +651,8 @@ public sealed partial class SocialService(RoleStageDb db, AiService ai, RoleLibr
                 role.Aliases = string.Join("\n", role.AliasList().Append(a.Handle));
                 await lib.SaveAsync(role, ct);
             }
-            var posts = (await db.SocialPosts.AsNoTracking().Where(p => p.ClientId == cid && p.Platform == info.Key && p.AuthorNorm == a.HandleNorm && p.Text != "")
+            var aiCodes = AiWritten(cid, info.Key);
+            var posts = (await db.SocialPosts.AsNoTracking().Where(p => p.ClientId == cid && p.Platform == info.Key && p.AuthorNorm == a.HandleNorm && p.Text != "" && !aiCodes.Contains(p.Code))
                 .OrderByDescending(p => p.PostedAt ?? p.FirstSeenAt).Take(LearnPosts).ToListAsync(ct)).OrderBy(p => p.PostedAt ?? p.FirstSeenAt).ToList();
             if (posts.Count == 0) continue;
             var codes = posts.Select(p => p.Code).ToList();
@@ -414,5 +673,35 @@ public sealed partial class SocialService(RoleStageDb db, AiService ai, RoleLibr
             sb.Append('\n');
         }
         return RelayLearn.Clip(sb.ToString());
+    }
+}
+
+/// <summary>
+/// 排程發文：每隔 Engine:SocialScheduleSeconds 秒（預設 60，0 表示不做）看看哪些排程到時間了，各寫一篇。失敗記在排程上，下次再試。
+/// </summary>
+public sealed class SocialScheduleWorker(IServiceScopeFactory scopes, EngineOptions opt, TimeProvider time, ILogger<SocialScheduleWorker> log) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stop)
+    {
+        if (opt.SocialScheduleSeconds <= 0) return;
+        while (!stop.IsCancellationRequested)
+        {
+            try { await Task.Delay(TimeSpan.FromSeconds(opt.SocialScheduleSeconds), time, stop); }
+            catch (OperationCanceledException) { break; }
+            try
+            {
+                using var scope = scopes.CreateScope();
+                var db = scope.ServiceProvider.GetRequiredService<RoleStageDb>();
+                var social = scope.ServiceProvider.GetRequiredService<SocialService>();
+                var now = time.GetUtcNow().UtcDateTime;
+                foreach (var s in await db.SocialSchedules.Where(x => x.Enabled && (x.NextAt == null || x.NextAt <= now)).ToListAsync(stop))
+                {
+                    var (d, skipped) = await social.RunScheduleAsync(s, false, stop);
+                    if (d != null) log.LogInformation("排程寫好一篇 {Id}（{Status}）", d.Id, d.Status);
+                    else log.LogInformation("排程沒有寫：{Why}", skipped);
+                }
+            }
+            catch (Exception e) when (!stop.IsCancellationRequested) { log.LogWarning(e, "排程發文失敗"); }
+        }
     }
 }

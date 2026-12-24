@@ -8,7 +8,7 @@
   window.__rsRelay = true;
 
   // 和 manifest.json 的 version 相同；RoleStage 的「代答」頁會比對，太舊時提醒重新載入
-  const VERSION = '0.7.0';
+  const VERSION = '0.8.0';
   const TICK_MS = 3000;
   // 相片縮到最長邊幾像素再送給 RoleStage（RoleStage 收 3 MB 以內）
   const MAX_IMAGE_SIDE = 1280;
@@ -354,7 +354,7 @@
     panel.id = 'rs-relay-panel';
     panel.innerHTML = PANEL_STYLE +
       '<div class="hd"><span class="dot"></span><span>RoleStage 讀取 ' + escHtml(TP.name) + '</span><span class="st">' + VERSION + '</span></div>' +
-      '<div class="bd"><div class="st" data-status>啟動中…</div><div class="sec" data-here></div><div class="sec st" data-tracked></div>' +
+      '<div class="bd"><div class="st" data-status>啟動中…</div><div class="sec" data-here></div><div class="sec st" data-tracked></div><div data-items></div>' +
       '<div class="ft"><button data-pause></button><button data-copy title="複製目前畫面的結構（文字、名字、網址都會換掉），用來調整擴充功能">複製畫面結構</button>' +
       '<a data-manage target="_blank" rel="noopener">在 RoleStage 管理</a></div></div>';
     document.body.appendChild(panel);
@@ -426,8 +426,71 @@
         : '追蹤中：' + tracked.map(t => '<a href="/@' + encodeURIComponent(t.handle) + '">@' + escHtml(t.handle) + '</a>' + (t.isMe ? '（你）' : '') + ' ' + t.posts + ' 篇').join('、');
     }
 
+    // ---------------------------------------------------------------- 發文：草稿、排定送出的貼文
+
+    const due = s => Date.parse(s.endsWith('Z') ? s : s + 'Z');
+    let itemsSig = '';
+    let note = '';
+
+    function renderItems(box) {
+      const now = Date.now();
+      const rows = [];
+      for (const s of box.send) {
+        const left = Math.ceil((due(s.sendAfter) - now) / 1000);
+        rows.push('<div class="it"><b>' + escHtml(s.roleName || '貼文') + '</b>　' + (left > 0 ? (left > 120 ? Math.ceil(left / 60) + ' 分鐘' : left + ' 秒') + '後發佈' : '發佈中…') +
+          '<div class="tx">' + escHtml(s.text) + '</div>' + (left > 0 ? '<button data-hold="' + s.id + '">取消，改成草稿</button>' : '') + '</div>');
+      }
+      for (const d of box.drafts) {
+        rows.push('<div class="it"><b>' + escHtml(d.roleName || '草稿') + '</b>　' + escHtml(d.note || '草稿') + '　草稿' +
+          (d.error ? '<div class="st warn">' + escHtml(d.error) + '</div>' : '') + '<div class="tx">' + escHtml(d.text) + '</div>' +
+          '<button class="pri" data-approve="' + d.id + '">發佈</button><button data-reject="' + d.id + '">不要</button></div>');
+      }
+      const html = (note ? '<div class="st warn sec">' + escHtml(note) + '</div>' : '') + (rows.length ? '<div class="sec">' + rows.join('') + '</div>' : '');
+      const sig = html.replace(/\d+ (秒|分鐘)後/g, '');
+      if (sig !== itemsSig || box.send.length) { itemsSig = sig; $p('[data-items]').innerHTML = html; }
+    }
+
+    $p('[data-items]').addEventListener('click', async e => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      e.stopPropagation();
+      b.disabled = true;
+      let r = { ok: true };
+      if (b.dataset.hold) r = await api('POST', '/api/social/outbox/' + b.dataset.hold + '/hold');
+      if (b.dataset.approve) r = await api('POST', '/api/social/drafts/' + b.dataset.approve + '/approve', {});
+      if (b.dataset.reject) r = await api('POST', '/api/social/drafts/' + b.dataset.reject + '/reject');
+      if (!r.ok) status(r.error, 'err');
+      itemsSig = '';
+    });
+
+    /** 到時間的貼文：先向 RoleStage 認領（只有一個分頁拿得到），打開發文視窗送出，回報結果。 */
+    async function sendDue(box) {
+      note = '';
+      if (!TP.post) return;
+      for (const item of box.send) {
+        if (due(item.sendAfter) > Date.now()) continue;
+        if (TP.busy()) { note = '有貼文到時間了：你正在用發文視窗，關掉後才發佈'; return; }
+        const c = await api('POST', '/api/social/outbox/' + item.id + '/claim');
+        if (!c.ok) continue;
+        status('發佈中：' + item.text.slice(0, 20) + '…', 'on');
+        try {
+          await TP.post(item.text);
+          await api('POST', '/api/social/outbox/' + item.id + '/ack', { ok: true });
+          status('已發佈 ' + new Date().toLocaleTimeString(), 'on');
+        } catch (e) {
+          await api('POST', '/api/social/outbox/' + item.id + '/ack', { ok: false, error: e.message || String(e) });
+          status('發佈失敗：' + (e.message || e), 'err');
+          note = '發佈失敗：' + (e.message || e) + '（在 RoleStage 的「發文」分頁可以再送一次）';
+        }
+        lastSig = '';
+        return; // 一次只發一篇
+      }
+    }
+
     async function tick() {
       if (localPause || !TP.ready()) return;
+      const box = await api('GET', '/api/social/outbox?platform=' + encodeURIComponent(TP.id));
+      if (box.ok) { await sendDue(box.data); renderItems(box.data); }
       const r = TP.read();
       const sig = location.pathname + '|' + JSON.stringify([r.posts.map(p => [p.code, p.text.length, p.stats || '']), r.notices.length, r.profile]);
       if (sig !== lastSig || Date.now() - lastAt > 60000) {

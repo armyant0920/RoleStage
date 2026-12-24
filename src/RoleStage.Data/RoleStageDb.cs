@@ -34,6 +34,7 @@ public class RoleStageDb(DbContextOptions<RoleStageDb> options) : DbContext(opti
     public DbSet<SocialNotice> SocialNotices => Set<SocialNotice>();
     public DbSet<SocialTrend> SocialTrends => Set<SocialTrend>();
     public DbSet<SocialDraft> SocialDrafts => Set<SocialDraft>();
+    public DbSet<SocialSchedule> SocialSchedules => Set<SocialSchedule>();
     public DbSet<PromptLog> PromptLogs => Set<PromptLog>();
 
     /// <summary>時間一律存 UTC；從資料庫讀回時標成 UTC，序列化時才會帶 Z。</summary>
@@ -199,8 +200,21 @@ public class RoleStageDb(DbContextOptions<RoleStageDb> options) : DbContext(opti
             e.Property(x => x.ReplyToCode).HasMaxLength(64);
             e.Property(x => x.Text).HasMaxLength(4000);
             e.Property(x => x.Basis).HasMaxLength(1000);
+            e.Property(x => x.Note).HasMaxLength(40);
+            e.Property(x => x.Error).HasMaxLength(500);
+            e.Property(x => x.PostedCode).HasMaxLength(64);
             e.HasOne<ApiClient>().WithMany().HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<Role>().WithMany().HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<SocialSchedule>(e =>
+        {
+            e.HasIndex(x => new { x.ClientId, x.Platform }).IsUnique();
+            e.Property(x => x.Platform).HasMaxLength(16);
+            e.Property(x => x.Hours).HasMaxLength(300);
+            e.Property(x => x.Topics).HasMaxLength(2000);
+            e.Property(x => x.LastError).HasMaxLength(500);
+            e.HasOne<ApiClient>().WithMany().HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Role>().WithMany().HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.SetNull);
         });
         b.Entity<RoleTag>(e =>
         {

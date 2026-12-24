@@ -151,6 +151,36 @@
     return { notices, posts };
   }
 
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const norm = t => (t || '').replace(/\s+/g, '');
+  const OPEN_TEXT = /^(有什麼新鮮事|What'?s new)/i;
+  const POST_TEXT = /^(發佈|發布|Post)$/i;
+
+  /** 發文視窗（Threads 的發文視窗有 data-barcelona-composer-* 標記）。 */
+  const composerBody = () => document.querySelector('[data-barcelona-composer-body]');
+  function composerRoot() {
+    const head = document.querySelector('[data-barcelona-composer-header]');
+    const foot = document.querySelector('[data-barcelona-composer-footer]');
+    if (!head || !foot) return composerBody();
+    let r = head.parentElement;
+    while (r && !r.contains(foot)) r = r.parentElement;
+    return r;
+  }
+
+  /** 打開發文視窗的地方：首頁上方的「有什麼新鮮事？」，或側邊欄的「建立」圖示。 */
+  function opener() {
+    const textHit = [...document.querySelectorAll('[role=button], [tabindex], span, div')].find(el => el.children.length <= 2 && OPEN_TEXT.test(el.textContent.trim()) && el.textContent.trim().length < 30
+      && !el.closest('#rs-relay-panel'));
+    if (textHit) return textHit.closest('[role=button]') || textHit;
+    const icon = document.querySelector('svg[aria-label="建立"], svg[aria-label="Create"], svg[aria-label="新串文"], svg[aria-label="New thread"]');
+    return icon ? icon.closest('[role=button], a') : null;
+  }
+
+  async function waitFor(f, ms) {
+    for (let t = 0; t < ms; t += 200) { const v = f(); if (v) return v; await sleep(200); }
+    return f();
+  }
+
   const TH = {
     id: 'threads',
     name: 'Threads',
@@ -190,6 +220,41 @@
         out.label = '個人頁 @' + h;
       } else out.label = '動態消息';
       return out;
+    },
+
+    /** 你正在發文（發文視窗開著）：這時不要動它。 */
+    busy() { return !!composerBody(); },
+
+    /**
+     * 發一篇貼文：打開發文視窗、打字、按「發佈」，等發文視窗關掉。
+     * 傳回 'sent'；還沒按發佈就失敗時丟出 Error（message 說原因，sent: false）；按了發佈但不確定有沒有發出去時丟出 Error（sent: null）。
+     */
+    async post(text) {
+      const fail = (msg, sent) => Object.assign(new Error(msg), { sent });
+      if (composerBody()) throw fail('發文視窗已經開著（你可能正在發文），等你關掉再送', false);
+      const open = opener();
+      if (!open) throw fail('找不到「有什麼新鮮事？」或「建立」，請回到 Threads 首頁', false);
+      open.click();
+      const box = await waitFor(() => { const b = composerBody(); return b && b.querySelector('[contenteditable="true"][role="textbox"], [contenteditable="true"]'); }, 8000);
+      if (!box) throw fail('發文視窗沒有打開', false);
+      box.focus();
+      document.execCommand('selectAll', false);
+      document.execCommand('delete', false);
+      text.split('\n').forEach((line, i) => {
+        if (i > 0) document.execCommand('insertParagraph', false);
+        if (line) document.execCommand('insertText', false, line);
+      });
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+      await sleep(400);
+      const want = norm(text).slice(0, 20);
+      if (!norm(box.textContent).includes(want)) throw fail('文字沒有打進發文視窗（請檢查發文視窗，內容還沒送出）', false);
+      const root = composerRoot() || document;
+      const btn = await waitFor(() => [...root.querySelectorAll('[role=button], button')].find(b => POST_TEXT.test(b.textContent.trim()) && b.getAttribute('aria-disabled') !== 'true' && !b.disabled), 4000);
+      if (!btn) throw fail('找不到可以按的「發佈」（請檢查發文視窗，內容還沒送出）', false);
+      btn.click();
+      const closed = await waitFor(() => !composerBody(), 20000);
+      if (!closed) throw fail('按了「發佈」但發文視窗沒有關，請到 Threads 確認有沒有發出去', null);
+      return 'sent';
     },
 
     /** 「複製畫面結構」：中間欄（有的話），否則整頁。 */

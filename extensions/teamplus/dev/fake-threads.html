@@ -83,7 +83,7 @@ if (view === 'post') {
   const mine = view === 'me';
   const h = mine ? 'xiaoming.demo' : 'lin.chiaying';
   topBar.innerHTML = '<div><a href="/@' + h + '" role="link"><h1>' + h + '</h1></a></div>' + header;
-  main.innerHTML = mine ? profileHead(h, '王小明', '後端工程師（虛構）', '12 位粉絲', true) + post(posts.me1)
+  main.innerHTML = mine ? profileHead(h, '王小明', '後端工程師（虛構）', '12 位粉絲', true) + posted().map(post).join('') + post(posts.me1)
     : profileHead(h, '林佳穎', '喜歡咖啡與散步（虛構）\n台北', '1,234 位粉絲', false) + post(posts.main) + post(posts.p1);
 } else if (view === 'activity') {
   topBar.innerHTML = '<div><h1>動態</h1></div>' + header;
@@ -92,8 +92,39 @@ if (view === 'post') {
     '<h2>最近 7 天</h2>' + notice('lin.chiaying', '說你的貼文讚', { href: '/@xiaoming.demo/post/DXmine01', text: '終於把報表做完了，下班！' }, 30);
 } else {
   topBar.innerHTML = '<div><h1>為你推薦</h1></div>' + header;
-  main.innerHTML = post(posts.f1) + post(posts.f2) + post(posts.main);
+  main.innerHTML = '<div id="opener-row"><img class="av" alt=""><div role="button" tabindex="0"><span>有什麼新鮮事？</span></div><div role="button" aria-disabled="true">發佈</div></div>' +
+    post(posts.f1) + post(posts.f2) + post(posts.main);
 }
+
+// 發文：自己發的貼文記在 localStorage（換頁後「自己的個人頁」看得到），window.fakePosted 是這一頁發出的文字
+function posted() { try { return JSON.parse(localStorage.getItem('fakePosts') || '[]'); } catch (e) { return []; } }
+window.fakePosted = [];
+document.addEventListener('click', e => {
+  const open = e.target.closest('#opener-row [role=button][tabindex]');
+  if (!open || document.querySelector('[data-barcelona-composer-body]')) return;
+  const dlg = document.createElement('div');
+  dlg.setAttribute('role', 'dialog');
+  dlg.style.cssText = 'position:fixed;left:50%;top:80px;transform:translateX(-50%);width:520px;background:#fff;border:1px solid #ccc;border-radius:16px;padding:12px;z-index:10';
+  dlg.innerHTML = '<div data-barcelona-composer-header="1"><div role="button">取消</div><h1>新串文</h1></div>' +
+    '<div data-barcelona-composer-post-row="1"><div data-barcelona-composer-body="1"><span>xiaoming.demo</span>' +
+    '<div contenteditable="true" role="textbox" data-lexical-editor="true" style="min-height:60px;border:1px dashed #ddd"><p><br></p></div>' +
+    '<div data-composer-attachment-toolbar="1"><div role="button">' + svg('附加媒體') + '</div></div></div></div>' +
+    '<div data-barcelona-composer-footer="1"><div role="button"><span>任何人都可以回覆</span></div><div role="button" aria-disabled="true" data-post>發佈</div></div>';
+  document.body.appendChild(dlg);
+  const ed = dlg.querySelector('[contenteditable]'), btn = dlg.querySelector('[data-post]');
+  ed.addEventListener('input', () => btn.setAttribute('aria-disabled', ed.textContent.trim() ? 'false' : 'true'));
+  btn.addEventListener('click', () => {
+    if (btn.getAttribute('aria-disabled') === 'true') return;
+    // 段落換成換行（和 Threads 一樣，一段一行）
+    const text = [...ed.querySelectorAll('p')].map(p => p.textContent).join('\n').trim() || ed.innerText.trim();
+    window.fakePosted.push(text);
+    const list = posted();
+    list.unshift({ author: 'xiaoming.demo', code: 'DXnew' + String(Date.now()).slice(-6), at: new Date().toISOString(), stats: ['', '', '', ''], text });
+    localStorage.setItem('fakePosts', JSON.stringify(list));
+    setTimeout(() => dlg.remove(), 300);
+  });
+  dlg.querySelector('[data-barcelona-composer-header] [role=button]').addEventListener('click', () => dlg.remove());
+});
 </script>
 </body>
 </html>
