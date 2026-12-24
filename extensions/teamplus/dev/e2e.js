@@ -104,5 +104,16 @@ async function until(f, ms, what) { const end = Date.now() + ms; while (Date.now
   await rs.screenshot({ path: out + '4-relay.png', fullPage: true });
   await sleep(1500);
   ok(await rs.locator('#rs-relay-panel').count() === 0, '不是 Team+ 的頁面不出現面板');
+
+  // 右鍵選單「複製這一頁的畫面結構」：由擴充功能把挑選工具放進別的網頁（這裡直接呼叫，等同按了選單）
+  const other = await ctx.newPage();
+  await other.goto(TP.replace('fake-teamplus.html', 'fake-other-chat.html'));
+  ok(await sw.evaluate(() => typeof chrome.contextMenus.create === 'function'), '右鍵選單可以使用');
+  await sw.evaluate(async url => {
+    const [tab] = await chrome.tabs.query({ url });
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['sanitize.js', 'pick.js'] });
+  }, TP.replace('fake-teamplus.html', 'fake-other-chat.html'));
+  ok(await until(async () => (await other.locator('[data-rs-pick]').count()) === 1, 5000, '挑選工具'), '在別的網頁叫出挑選工具');
+  await other.keyboard.press('Escape');
   await ctx.close();
 })().catch(e => { console.error(e); process.exit(1); });

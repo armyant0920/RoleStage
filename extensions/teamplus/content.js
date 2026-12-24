@@ -8,7 +8,7 @@
   window.__rsRelay = true;
 
   // 和 manifest.json 的 version 相同；RoleStage 的「代答」頁會比對，太舊時提醒重新載入
-  const VERSION = '0.4.2';
+  const VERSION = '0.5.0';
   const TICK_MS = 3000;
   const MAX_MESSAGES = 40;
   // 相片縮到最長邊幾像素再送給 RoleStage（RoleStage 收 3 MB 以內）
@@ -371,27 +371,8 @@
         const input = pane.querySelector('.chatRoomBottomPane');
         if (input) pick.push(input);
       }
-      const out = pick.map(el => {
-        const c = el.cloneNode(true);
-        c.querySelectorAll('svg, style, script').forEach(x => x.replaceWith(document.createComment(x.tagName)));
-        const walk = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
-        const texts = [];
-        while (walk.nextNode()) texts.push(walk.currentNode);
-        texts.forEach(t => { if (t.nodeValue.trim()) t.nodeValue = '文字'; });
-        [c, ...c.querySelectorAll('*')].forEach(x => {
-          for (const a of [...x.attributes]) {
-            if (a.name === 'class' || a.name === 'contenteditable') continue;
-            if (a.name === 'id' || a.name.startsWith('data-')) x.setAttribute(a.name, a.name === 'id' && !/[0-9a-f]{8}-/i.test(a.value) ? a.value : 'X');
-            else x.removeAttribute(a.name);
-          }
-        });
-        return c.outerHTML;
-      }).join('\n\n');
-      try { await navigator.clipboard.writeText(out); }
-      catch (err) {
-        const t = document.createElement('textarea');
-        t.value = out; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove();
-      }
+      const out = globalThis.RSStructure.sanitize(pick);
+      await globalThis.RSStructure.copy(out);
       status('已複製畫面結構（' + out.length + ' 字，已去除內容）', 'on');
     });
 

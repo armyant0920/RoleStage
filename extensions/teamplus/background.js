@@ -16,7 +16,7 @@ async function register() {
   if (!tpUrl) return { ok: false, error: '還沒有設定 Team+ 網址' };
   const p = pattern(tpUrl);
   if (!(await chrome.permissions.contains({ origins: [p] }))) return { ok: false, error: '還沒有允許存取 ' + p };
-  await chrome.scripting.registerContentScripts([{ id: SCRIPT_ID, matches: [p], js: ['content.js'], runAt: 'document_idle' }]);
+  await chrome.scripting.registerContentScripts([{ id: SCRIPT_ID, matches: [p], js: ['sanitize.js', 'content.js'], runAt: 'document_idle' }]);
   return { ok: true };
 }
 
@@ -65,6 +65,28 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   return false;
 });
 
-chrome.runtime.onInstalled.addListener(() => { register(); });
-chrome.runtime.onStartup.addListener(() => { register(); });
+// 右鍵選單：在任何網頁挑一個區塊、複製它的結構（給維護擴充功能的人看新的通訊軟體怎麼組成）。
+// 只用「目前分頁」權限：按了才在這一頁執行，不需要事先允許網站。
+const PICK_MENU = 'rs-pick-structure';
+
+function menus() {
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({ id: PICK_MENU, title: 'RoleStage：複製這一頁的畫面結構…', contexts: ['all'] });
+  });
+}
+
+chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (info.menuItemId !== PICK_MENU || !tab || tab.id === undefined) return;
+  try {
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['sanitize.js', 'pick.js'] });
+  } catch (e) {
+    // chrome:// 頁面、擴充功能商店、別的擴充功能的頁面（例如 LINE 的 Chrome 版）不允許放程式進去
+    chrome.action.setBadgeText({ tabId: tab.id, text: '不行' });
+    chrome.action.setTitle({ tabId: tab.id, title: '這一頁不允許擴充功能執行（瀏覽器內建頁面或別的擴充功能的頁面）' });
+    setTimeout(() => chrome.action.setBadgeText({ tabId: tab.id, text: '' }), 4000);
+  }
+});
+
+chrome.runtime.onInstalled.addListener(() => { register(); menus(); });
+chrome.runtime.onStartup.addListener(() => { register(); menus(); });
 chrome.action.onClicked.addListener(() => chrome.runtime.openOptionsPage());

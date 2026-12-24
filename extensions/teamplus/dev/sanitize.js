@@ -10,6 +10,7 @@ const path = require('path');
   await pg.goto('http://localhost:5399/fake-teamplus.html');
   await pg.evaluate(() => { window.fakeOpen('3f2a9c10-0b1d-4e5f-9a7b-1c2d3e4f5a6b'); window.fakeIncoming('3f2a9c10-0b1d-4e5f-9a7b-1c2d3e4f5a6b', '陳美玲', '機密：明年的預算是 123 萬 https://example.com/secret'); });
   await pg.addScriptTag({ content: "window.chrome = { runtime: { sendMessage: (m, cb) => cb({ ok: false, error: 'stub' }) }, storage: { local: { get: (k, cb) => cb({}), set: () => {} } } };" });
+  await pg.addScriptTag({ content: fs.readFileSync(path.resolve(__dirname, '..', 'sanitize.js'), 'utf8') });
   await pg.addScriptTag({ content: fs.readFileSync(path.resolve(__dirname, '..', 'content.js'), 'utf8') });
   await pg.waitForSelector('#rs-relay-panel');
   await pg.click('#rs-relay-panel [data-copy]');
