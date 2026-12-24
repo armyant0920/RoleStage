@@ -176,6 +176,22 @@ public class RelayConversation
     public bool NoMemory { get; set; }
     /// <summary>背景學習已經整理到這一場的第幾則（之後的才是新的）。</summary>
     public int LearnedSeq { get; set; }
+    /// <summary>
+    /// 使用者給對話的標籤（一行一個）。只用來在「代答」頁分類、篩選；和角色的標籤分開，不佔角色標籤的數量。
+    /// </summary>
+    public string Tags { get; set; } = "";
+    /// <summary>在 Team+ 對話列表上的位置（0 在最上面；Team+ 依最近的訊息排序，釘選的在前）。</summary>
+    public int ListOrder { get; set; }
+
+    public const int MaxTags = 10;
+    public const int MaxTagLength = 20;
+
+    public IEnumerable<string> TagList() => Tags.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    /// <summary>整理標籤：去空白、去重複（不分大小寫）、限制長度與數量。</summary>
+    public static string NormalizeTags(IEnumerable<string> tags)
+        => string.Join("\n", tags.Select(t => t.Trim()).Where(t => t.Length > 0).Select(t => t.Length > MaxTagLength ? t[..MaxTagLength] : t)
+            .DistinctBy(t => t.ToLowerInvariant()).Take(MaxTags));
     /// <summary>列表上看到的最後一則（平台截短過）與時間、未讀數。</summary>
     public string Preview { get; set; } = "";
     public string PreviewTime { get; set; } = "";

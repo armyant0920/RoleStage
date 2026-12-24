@@ -88,6 +88,7 @@ public class RoleStageDb(DbContextOptions<RoleStageDb> options) : DbContext(opti
             e.Property(x => x.Key).HasMaxLength(100);
             e.Property(x => x.Name).HasMaxLength(200);
             e.Property(x => x.Include).HasMaxLength(500);
+            e.Property(x => x.Tags).HasMaxLength(300);
             e.Property(x => x.Exclude).HasMaxLength(500);
             e.Property(x => x.ReplyHours).HasMaxLength(300);
             e.Property(x => x.Preview).HasMaxLength(300);

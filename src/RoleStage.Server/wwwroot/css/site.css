@@ -100,3 +100,9 @@ label.tagpick{display:inline-flex;align-items:center;gap:5px;font-weight:normal;
 button.ri{border:none;background:none;color:var(--acc);padding:0 4px;font-size:14px;line-height:1;cursor:pointer}
 button.ri:hover{color:#0b4f8f}
 tr.fresh td{background:#e8f6ee;transition:background 1s}
+/* 代答：對話列表的篩選列、批次設定列、標籤 */
+.relay-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+.relay-filters input[type=search],.relay-filters select{width:auto;max-width:280px;margin:0}
+.relay-batch{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px;padding:6px 10px;background:#f7f9fc;border:1px solid #e3e8ef;border-radius:8px}
+.relay-batch select,.relay-batch input{width:auto;margin:0}
+.tag-pill{border:0;cursor:pointer;margin-left:4px;background:#e8eefb;color:#2c4f9e}

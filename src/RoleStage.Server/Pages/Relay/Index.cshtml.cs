@@ -38,12 +38,16 @@ public class IndexModel(RoleStageDb db, RelayService relay, RelayLearn learn, Ti
         Profile = await db.RelayProfiles.AsNoTracking().FirstAsync(p => p.ClientId == Client.Id);
         Conversations = await db.RelayConversations.AsNoTracking().Where(c => c.ClientId == Client.Id)
             .OrderByDescending(c => c.Mode == RelayMode.Auto || c.Mode == RelayMode.Draft || c.Mode == RelayMode.ReadOnly)
-            .ThenBy(c => c.Mode == RelayMode.Ignore).ThenByDescending(c => c.UpdatedAt).ToListAsync();
+            .ThenBy(c => c.Mode == RelayMode.Ignore).ThenBy(c => c.ListOrder).ToListAsync();
+        AllTags = Conversations.SelectMany(c => c.TagList()).DistinctBy(t => t.ToLowerInvariant()).Order(StringComparer.Ordinal).ToList();
         Outbox = await relay.OutboxAsync(Client.Id, HttpContext.RequestAborted);
         var hasPersona = Profile.RoleId is int rid && await db.Roles.AnyAsync(r => r.Id == rid);
         Suggestions = await db.RelaySuggestions.AsNoTracking().Where(s => s.ClientId == Client.Id && s.Status == RelaySuggestionStatus.New).OrderBy(s => s.Id).ToListAsync();
         Activity = await relay.ActivityAsync(Conversations.Where(c => RelayModes.Reads(c.Mode)).ToList(), Profile, hasPersona, HttpContext.RequestAborted);
     }
+
+    /// <summary>這個使用者的對話用過的所有標籤。</summary>
+    public List<string> AllTags = [];
 
     /// <summary>還沒處理的學習建議。</summary>
     public List<RelaySuggestion> Suggestions = [];
@@ -88,6 +92,41 @@ public class IndexModel(RoleStageDb db, RelayService relay, RelayLearn learn, Ti
         p.LearnOff = !autoLearn;
         await db.SaveChangesAsync();
         TempData["Flash"] = paused ? "已儲存；代答暫停中" : "已儲存代答設定";
+        return Redirect("/relay?clientId=" + clientId);
+    }
+
+    /// <summary>勾選的對話一次設定處理方式、加或移除標籤。</summary>
+    public async Task<IActionResult> OnPostBatchAsync(int clientId, int[] ids, string act, RelayMode? mode, string? tag)
+    {
+        var list = await db.RelayConversations.Where(c => c.ClientId == clientId && ids.Contains(c.Id)).ToListAsync();
+        if (list.Count == 0) { TempData["FlashErr"] = "請先勾選對話"; return Redirect("/relay?clientId=" + clientId); }
+        tag = (tag ?? "").Trim();
+        if (tag.Length > RelayConversation.MaxTagLength) tag = tag[..RelayConversation.MaxTagLength];
+        switch (act)
+        {
+            case "mode" when mode is RelayMode picked && Enum.IsDefined(picked):
+                var m = picked;
+                foreach (var c in list)
+                {
+                    c.Mode = m;
+                    if (m == RelayMode.Ignore) (c.Preview, c.PreviewTime, c.Unread) = ("", "", 0);
+                }
+                TempData["Flash"] = list.Count + " 個對話設成「" + RelayModes.Of(m).Name + "」";
+                break;
+            case "addtag" when tag.Length > 0:
+                var full = list.Count(c => c.TagList().Count() >= RelayConversation.MaxTags && !c.TagList().Contains(tag, StringComparer.OrdinalIgnoreCase));
+                foreach (var c in list) c.Tags = RelayConversation.NormalizeTags(c.TagList().Append(tag));
+                TempData["Flash"] = list.Count + " 個對話加上標籤「" + tag + "」" + (full > 0 ? "（其中 " + full + " 個已經有 " + RelayConversation.MaxTags + " 個標籤，沒有加上）" : "");
+                break;
+            case "removetag" when tag.Length > 0:
+                foreach (var c in list) c.Tags = RelayConversation.NormalizeTags(c.TagList().Where(t => !t.Equals(tag, StringComparison.OrdinalIgnoreCase)));
+                TempData["Flash"] = list.Count + " 個對話移除標籤「" + tag + "」";
+                break;
+            default:
+                TempData["FlashErr"] = act == "mode" ? "請先選要設成哪一種處理方式" : "請輸入標籤";
+                return Redirect("/relay?clientId=" + clientId);
+        }
+        await db.SaveChangesAsync();
         return Redirect("/relay?clientId=" + clientId);
     }
 

@@ -521,4 +521,51 @@ public class RelayTests(TestFactory f) : IClassFixture<TestFactory>
         var conv = await f.DbAsync(db => db.RelayConversations.Where(c => c.ClientId == x.ClientId && c.Key == "1041").Select(c => c.Id).FirstAsync());
         Assert.Contains("/api/admin/images/" + img, await b.GetStringAsync("/relay/conv/" + conv));
     }
+
+    [Fact]
+    public async Task 對話列表_記住Team加的順序_批次設定處理方式與標籤_不影響別人的對話()
+    {
+        var x = await SetupAsync();
+        var other = await SetupAsync();
+        f.Ai.Respond = _ => FakeAi.Silent();
+        await Snapshot(x.C, [Chat("1051", "財務群", true, "a"), Chat("1052", "游志偉", false, "b"), Chat("1053", "倉庫群", true, "c")]);
+        await Snapshot(other.C, [Chat("1051", "別人的財務群", true, "z")]);
+        var convs = await f.DbAsync(db => db.RelayConversations.Where(c => c.ClientId == x.ClientId).ToDictionaryAsync(c => c.Key));
+        Assert.Equal((0, 1, 2), (convs["1051"].ListOrder, convs["1052"].ListOrder, convs["1053"].ListOrder));
+        var otherId = await f.DbAsync(db => db.RelayConversations.Where(c => c.ClientId == other.ClientId).Select(c => c.Id).FirstAsync());
+
+        var b = f.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await Html.LoginAsync(b);
+        var url = "/relay?clientId=" + x.ClientId;
+        async Task Batch(string act, string? tag = null, string mode = "Record", params int[] ids)
+        {
+            var form = new List<KeyValuePair<string, string>> { new("clientId", x.ClientId.ToString()), new("act", act), new("mode", mode), new("tag", tag ?? "") };
+            form.AddRange(ids.Select(i => new KeyValuePair<string, string>("ids", i.ToString())));
+            var page = await b.GetStringAsync(url);
+            var token = System.Text.RegularExpressions.Regex.Match(page, "name=\"__RequestVerificationToken\" type=\"hidden\" value=\"([^\"]+)\"").Groups[1].Value;
+            form.Add(new("__RequestVerificationToken", token));
+            Assert.Equal(HttpStatusCode.Redirect, (await b.PostAsync(url + "&handler=batch", new FormUrlEncodedContent(form))).StatusCode);
+        }
+        await Batch("mode", mode: "ReadOnly", ids: [convs["1051"].Id, convs["1053"].Id, otherId]);
+        await Batch("addtag", "ERP", ids: [convs["1051"].Id, convs["1052"].Id, otherId]);
+        await Batch("addtag", "erp", ids: [convs["1051"].Id]);
+        await Batch("removetag", "ERP", ids: [convs["1052"].Id]);
+        var after = await f.DbAsync(db => db.RelayConversations.Where(c => c.ClientId == x.ClientId).ToDictionaryAsync(c => c.Key));
+        Assert.Equal((RelayMode.ReadOnly, RelayMode.Record, RelayMode.ReadOnly), (after["1051"].Mode, after["1052"].Mode, after["1053"].Mode));
+        Assert.Equal(("ERP", ""), (after["1051"].Tags, after["1052"].Tags));
+        // 沒選處理方式：不改
+        await Batch("mode", mode: "", ids: [convs["1051"].Id]);
+        Assert.Equal(RelayMode.ReadOnly, await f.DbAsync(db => db.RelayConversations.Where(c => c.Id == convs["1051"].Id).Select(c => c.Mode).FirstAsync()));
+        var theirs = await f.DbAsync(db => db.RelayConversations.FirstAsync(c => c.Id == otherId));
+        Assert.Equal((RelayMode.Record, ""), (theirs.Mode, theirs.Tags));
+
+        // 對話頁編輯標籤；代答頁的篩選看得到標籤
+        var conv = after["1053"].Id;
+        var r = await Html.PostFormAsync(b, "/relay/conv/" + conv, "/relay/conv/" + conv, new Dictionary<string, string> { ["Mode"] = "ReadOnly", ["TagText"] = "倉儲、 重要 ,倉儲,這個標籤名稱超過二十個字一定會被截斷的那種" });
+        Assert.Equal(HttpStatusCode.Redirect, r.StatusCode);
+        Assert.Equal("倉儲\n重要\n這個標籤名稱超過二十個字一定會被截斷的那", await f.DbAsync(db => db.RelayConversations.Where(c => c.Id == conv).Select(c => c.Tags).FirstAsync()));
+        var html = await b.GetStringAsync(url);
+        Assert.Contains("<option value=\"倉儲\">倉儲</option>", html);
+        Assert.Contains("data-tag-pill=\"ERP\"", html);
+    }
 }

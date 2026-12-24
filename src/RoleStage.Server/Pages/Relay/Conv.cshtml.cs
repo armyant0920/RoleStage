@@ -22,6 +22,8 @@ public class ConvModel(RoleStageDb db) : PageModel
     [BindProperty] public string? Hours { get; set; }
     [BindProperty] public int? RoleId { get; set; }
     [BindProperty] public bool NoMemory { get; set; }
+    /// <summary>標籤，以逗號或頓號分開。</summary>
+    [BindProperty] public string? TagText { get; set; }
 
     private async Task<bool> LoadAsync(int id)
     {
@@ -39,6 +41,7 @@ public class ConvModel(RoleStageDb db) : PageModel
     {
         if (!await LoadAsync(id)) return NotFound();
         (Mode, Include, Exclude, MentionOnly, Hours, RoleId, NoMemory) = (Conv.Mode, Conv.Include, Conv.Exclude, Conv.MentionOnly, Conv.ReplyHours, Conv.RoleId, Conv.NoMemory);
+        TagText = string.Join("、", Conv.TagList());
         return Page();
     }
 
@@ -55,6 +58,7 @@ public class ConvModel(RoleStageDb db) : PageModel
         Conv.ReplyHours = hours;
         Conv.RoleId = RoleId is int r && Roles.Any(x => x.Id == r) ? r : null;
         Conv.NoMemory = NoMemory;
+        Conv.Tags = RelayConversation.NormalizeTags((TagText ?? "").Split(new[] { ',', '，', '、', '\n' }));
         if (Conv.Mode == RelayMode.Ignore) (Conv.Preview, Conv.PreviewTime, Conv.Unread) = ("", "", 0);
         await db.SaveChangesAsync();
         TempData["Flash"] = "已儲存「" + Conv.Name + "」的規則";

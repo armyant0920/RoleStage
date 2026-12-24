@@ -320,6 +320,9 @@ namespace RoleStage.Data.SqlServer.Migrations
                     b.Property<int>("LearnedSeq")
                         .HasColumnType("int");
 
+                    b.Property<int>("ListOrder")
+                        .HasColumnType("int");
+
                     b.Property<bool>("MentionOnly")
                         .HasColumnType("bit");
 
@@ -364,6 +367,11 @@ namespace RoleStage.Data.SqlServer.Migrations
 
                     b.Property<int?>("StageId")
                         .HasColumnType("int");
+
+                    b.Property<string>("Tags")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
 
                     b.Property<int>("Unread")
                         .HasColumnType("int");

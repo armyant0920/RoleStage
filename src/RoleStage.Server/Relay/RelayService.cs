@@ -100,6 +100,7 @@ public sealed partial class RelayService(RoleStageDb db, StageService stages, St
         var keys = chats.Select(c => c.Key.Trim()).ToList();
         var existing = await db.RelayConversations.Where(x => x.ClientId == clientId && x.Platform == platform && keys.Contains(x.Key)).ToDictionaryAsync(x => x.Key, ct);
         var read = new List<string>();
+        var order = 0;
         foreach (var c in chats)
         {
             var key = TextUtil.Clip(c.Key.Trim(), 100);
@@ -111,6 +112,7 @@ public sealed partial class RelayService(RoleStageDb db, StageService stages, St
             }
             if (!string.IsNullOrWhiteSpace(c.Name)) conv.Name = TextUtil.Clip(c.Name.Trim(), 200);
             conv.IsGroup = c.IsGroup;
+            conv.ListOrder = order++;
             // 忽略的對話：連預覽都不存
             var ignore = conv.Mode == RelayMode.Ignore;
             conv.Preview = ignore ? "" : TextUtil.Clip((c.Preview ?? "").Trim(), 300);

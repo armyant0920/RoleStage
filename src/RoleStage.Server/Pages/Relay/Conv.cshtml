@@ -21,6 +21,8 @@
     <label>回覆時段 <span class="small muted">格式同角色的回覆時段，例如「一至五 09:00-18:00」；空白表示不限</span></label>
     <textarea name="Hours" rows="2" maxlength="300">@Model.Hours</textarea>
     @if (c.IsGroup) { <label class="chk"><input type="checkbox" name="MentionOnly" value="true" checked="@Model.MentionOnly" /><span style="white-space:nowrap">只在有人 @@我 時回</span></label> }
+    <div style="max-width:420px"><label>標籤 <span class="small muted">用來在「代答」頁分類與篩選，以頓號或逗號分開，最多 @RelayConversation.MaxTags 個</span></label>
+        <input name="TagText" value="@Model.TagText" placeholder="例如：ERP、客戶、重要" /></div>
     <label class="chk"><input type="checkbox" name="NoMemory" value="true" checked="@Model.NoMemory" /><span style="white-space:nowrap">不放進學習建議</span>
         <span class="small muted">訊息仍存在這個對話自己的紀錄（分身回這個對話時看得到），但背景準備的學習建議不用這個對話，所以不會被整理進任何角色的設定或記憶、不會被帶到其他對話（「自己選對話學習」時你仍可以選它）</span></label>
     <div class="small muted">「只讀不回」「寫草稿」「自動送出」的對話，擴充功能會在列表有變動時打開它讀完整訊息（對方會看到已讀）。第一次讀到的舊訊息只當背景，不會回覆。</div>
