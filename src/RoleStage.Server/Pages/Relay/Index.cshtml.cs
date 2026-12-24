@@ -9,7 +9,7 @@ using RoleStage.Server.Stages;
 namespace RoleStage.Server.Pages.Relay;
 
 /// <summary>代答的收件匣：整體設定（分身、暫停、上限）、等待決定的草稿、對話與規則。</summary>
-public class IndexModel(RoleStageDb db, RelayService relay, TimeProvider time) : PageModel
+public class IndexModel(RoleStageDb db, RelayService relay, RelayLearn learn, TimeProvider time) : PageModel
 {
     public List<ApiClient> Clients = [];
     public ApiClient? Client;
@@ -41,19 +41,51 @@ public class IndexModel(RoleStageDb db, RelayService relay, TimeProvider time) :
             .ThenBy(c => c.Mode == RelayMode.Ignore).ThenByDescending(c => c.UpdatedAt).ToListAsync();
         Outbox = await relay.OutboxAsync(Client.Id, HttpContext.RequestAborted);
         var hasPersona = Profile.RoleId is int rid && await db.Roles.AnyAsync(r => r.Id == rid);
+        Suggestions = await db.RelaySuggestions.AsNoTracking().Where(s => s.ClientId == Client.Id && s.Status == RelaySuggestionStatus.New).OrderBy(s => s.Id).ToListAsync();
         Activity = await relay.ActivityAsync(Conversations.Where(c => RelayModes.Reads(c.Mode)).ToList(), Profile, hasPersona, HttpContext.RequestAborted);
     }
+
+    /// <summary>還沒處理的學習建議。</summary>
+    public List<RelaySuggestion> Suggestions = [];
+    [BindProperty(SupportsGet = true)] public string? Msg { get; set; }
 
     /// <summary>會讀的對話現在的狀況（key → 說明）。</summary>
     public Dictionary<string, string> Activity = [];
 
-    public async Task<IActionResult> OnPostSettingsAsync(int clientId, int? roleId, int autoDelaySeconds, int hourlyCap, bool paused)
+    /// <summary>現在就準備一次學習建議（不管新訊息夠不夠多）。</summary>
+    public async Task<IActionResult> OnPostLearnNowAsync(int clientId)
+    {
+        try
+        {
+            var s = await learn.PrepareAsync(clientId, HttpContext.RequestAborted, force: true);
+            if (s != null) TempData["Flash"] = "學習建議準備好了，請在下面確認";
+            else TempData["FlashErr"] = "沒有準備：還有沒處理的學習建議，或沒有新的訊息可以學（分身代答的不算）";
+        }
+        catch (StageException e) { TempData["FlashErr"] = e.Message; }
+        return Redirect("/relay?clientId=" + clientId + "#learn");
+    }
+
+    public async Task<IActionResult> OnPostDismissAsync(int clientId, int id)
+    {
+        var s = await db.RelaySuggestions.FirstOrDefaultAsync(x => x.Id == id && x.ClientId == clientId);
+        if (s is { Status: RelaySuggestionStatus.New })
+        {
+            s.Status = RelaySuggestionStatus.Dismissed;
+            s.DoneAt = time.GetUtcNow().UtcDateTime;
+            await db.SaveChangesAsync();
+            TempData["Flash"] = "已略過這個學習建議（那些訊息之後不會再被準備成建議）";
+        }
+        return Redirect("/relay?clientId=" + clientId + "#learn");
+    }
+
+    public async Task<IActionResult> OnPostSettingsAsync(int clientId, int? roleId, int autoDelaySeconds, int hourlyCap, bool paused, bool autoLearn)
     {
         var p = await relay.ProfileAsync(clientId, HttpContext.RequestAborted);
         p.RoleId = roleId is int r && await db.Roles.AnyAsync(x => x.Id == r) ? r : null;
         p.AutoDelaySeconds = Math.Clamp(autoDelaySeconds, 0, 300);
         p.HourlyCap = Math.Clamp(hourlyCap, 0, 500);
         p.Paused = paused;
+        p.LearnOff = !autoLearn;
         await db.SaveChangesAsync();
         TempData["Flash"] = paused ? "已儲存；代答暫停中" : "已儲存代答設定";
         return Redirect("/relay?clientId=" + clientId);

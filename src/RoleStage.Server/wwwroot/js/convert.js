@@ -310,14 +310,14 @@
     if (btn) { btn.disabled = true; btn.textContent = '儲存中…'; }
     try {
       const r = await call('conversation/commit', {
-        pk: c.src === 'pkg', roomName: R.roomName, topic: R.topic, makeRoom: !!c.makeRoom && c.src !== 'pkg', scene: c.scene ? c.scene.token : null,
+        pk: c.src === 'pkg', roomName: R.roomName, topic: R.topic, makeRoom: !!c.makeRoom && c.src !== 'pkg', scene: c.scene ? c.scene.token : null, suggestion: c.suggestion || null,
         roles: R.roles.map(x => ({ action: String(x.action), name: x.name, labels: x.labels, tier: x.tier, color: x.color, persona: x.persona, skills: x.skills, style: x.style, memory: x.memory, srcId: x.srcId || null, srcName: x.srcName || null, tags: x.tags || [] })),
         merges: (c.step === 'merge' ? c.merges : []).map(m => ({ roleId: m.roleId, idxs: m.idxs, persona: m.out.persona, skills: m.out.skills, style: m.out.style, memory: m.out.memory, newAliases: m.newAliases })),
         messages: parsed.msgs.map(m => ({ idx: m.sp.host ? null : m.sp.idx, host: !!m.sp.host, name: m.sp.name || '', text: m.text })),
       });
       const msg = [r.created ? '新建 ' + r.created + ' 個角色' : '', r.updated ? '更新 ' + r.updated + ' 個角色' : '', r.stageId ? '開了一場' : ''].filter(Boolean).join('、') || '沒有變更';
       // 匯入場景檔：結果由伺服器放在下一頁的提示
-      location.href = r.stageId ? '/host/' + r.stageId : c.scene ? '/stages' : '/roles?msg=' + encodeURIComponent(msg);
+      location.href = r.stageId ? '/host/' + r.stageId : c.scene ? '/stages' : c.suggestion ? '/relay?msg=' + encodeURIComponent(msg) : '/roles?msg=' + encodeURIComponent(msg);
     } catch (e) {
       alert('儲存失敗：' + e.message);
       if (btn) { btn.disabled = false; btn.textContent = '儲存'; }
@@ -361,8 +361,20 @@
     if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (err) { } }
   }
   draw();
+  // 代答的學習建議：已經分析好，直接進確認畫面；新建的角色貼上「Team+ 聯絡人」標籤，預設不開新場次
+  if (boot.preset) {
+    const j = parseJSON(boot.preset.raw);
+    const h = document.querySelector('h1');
+    if (h) h.textContent = '學習建議：逐一決定每個人';
+    if (j) {
+      const result = cleanConv(j);
+      result.roles.forEach(r => { if (r.action === 'new') r.tags = ['Team+ 聯絡人']; });
+      C = { step: 'review', text: boot.text || '', result, raw: boot.preset.raw || '', makeRoom: false, merges: null, suggestion: boot.preset.id };
+    } else C = { step: 'input', text: boot.text || '', err: '學習建議的分析結果讀不出來，可以按「分析」重新分析。' };
+    draw();
+  }
   // 「場次」頁匯入的場景檔，有角色和角色庫相符：先逐一決定
-  if (boot.scene) { const h = document.querySelector('h1'); if (h) h.textContent = '匯入場景：先決定角色怎麼處理'; openPkg({ roles: boot.scene.roles }, boot.scene); }
+  else if (boot.scene) { const h = document.querySelector('h1'); if (h) h.textContent = '匯入場景：先決定角色怎麼處理'; openPkg({ roles: boot.scene.roles }, boot.scene); }
   // 從角色庫頁貼上或選檔送來的：直接開始
   else if (boot.autostart) analyze();
 })();

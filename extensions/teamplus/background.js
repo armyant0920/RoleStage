@@ -39,7 +39,27 @@ async function callApi(method, path, body) {
   }
 }
 
+/** 下載 Team+ 的相片（頁面裡下載不了時，例如放在另一個網址）：傳回 data URL，8 MB 以內。只下載已允許存取的網址。 */
+async function fetchImage(url) {
+  try {
+    const u = new URL(url);
+    if (!(await chrome.permissions.contains({ origins: [u.protocol + '//' + u.hostname + '/*'] }))) return { ok: false };
+    const r = await fetch(url, { credentials: 'include' });
+    if (!r.ok) return { ok: false };
+    const type = (r.headers.get('content-type') || '').split(';')[0];
+    if (!type.startsWith('image/')) return { ok: false };
+    const buf = new Uint8Array(await r.arrayBuffer());
+    if (buf.length > 8_000_000) return { ok: false };
+    let bin = '';
+    for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+    return { ok: true, dataUrl: 'data:' + type + ';base64,' + btoa(bin) };
+  } catch (e) {
+    return { ok: false };
+  }
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (msg && msg.type === 'image') { fetchImage(msg.url).then(reply); return true; }
   if (msg && msg.type === 'api') { callApi(msg.method, msg.path, msg.body).then(reply); return true; }
   if (msg && msg.type === 'register') { register().then(reply, e => reply({ ok: false, error: String(e) })); return true; }
   return false;

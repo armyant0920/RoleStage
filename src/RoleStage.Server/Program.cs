@@ -42,6 +42,8 @@ builder.Services.AddScoped<RoleStage.Server.Channels.IStageChannel, RoleStage.Se
 builder.Services.AddSingleton<RoleStage.Server.Channels.ChannelWorker>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RoleStage.Server.Channels.ChannelWorker>());
 builder.Services.AddSingleton<RoleStage.Server.Channels.PresenceWorker>();
+builder.Services.AddScoped<RoleStage.Server.Relay.RelayLearn>();
+builder.Services.AddHostedService<RoleStage.Server.Relay.RelayLearnWorker>();
 builder.Services.AddSingleton<RoleStage.Server.Stages.AutoMemoryWorker>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RoleStage.Server.Stages.AutoMemoryWorker>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RoleStage.Server.Channels.PresenceWorker>());

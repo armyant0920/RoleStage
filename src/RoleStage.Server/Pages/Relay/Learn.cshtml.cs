@@ -12,12 +12,12 @@ namespace RoleStage.Server.Pages.Relay;
 /// 從對話學習：把選的 Team+ 對話整理成對話紀錄，交給「匯入對話」分析每個發言者，
 /// 再由使用者逐一決定整合進分身（自己）、整合進既有角色、新建角色或略過。分析與整合沿用和成品一致的提示。
 /// </summary>
-public class LearnModel(RoleStageDb db, PendingImports pending, RoleLibrary lib) : PageModel
+public class LearnModel(RoleStageDb db, PendingImports pending, RoleStage.Server.Relay.RelayLearn learn) : PageModel
 {
-    public sealed record Row(int Id, string Name, bool IsGroup, RelayMode Mode, int Count, int Mine);
+    /// <summary>Count：可以學的訊息；Mine：其中你自己打的；Ai：分身代答的（不拿來學）。</summary>
+    public sealed record Row(int Id, string Name, bool IsGroup, RelayMode Mode, int Count, int Mine, int Ai);
 
-    /// <summary>每個對話最多帶最近幾則。</summary>
-    public const int PerConversation = 300;
+    public const int PerConversation = RoleStage.Server.Relay.RelayLearn.PerConversation;
 
     public List<Row> Rows = [];
     public RelayProfile? Profile;
@@ -41,10 +41,16 @@ public class LearnModel(RoleStageDb db, PendingImports pending, RoleLibrary lib)
         var ids = convs.Select(c => c.StageId!.Value).ToList();
         var counts = await db.StageMessages.AsNoTracking()
             .Where(m => ids.Contains(m.StageId) && !m.HostOnly && m.RetractedAt == null && (m.Kind == MessageKind.Human || m.Kind == MessageKind.Role))
-            .GroupBy(m => m.StageId).Select(g => new { g.Key, All = g.Count(), Mine = g.Count(m => m.Kind == MessageKind.Role) }).ToListAsync();
+            .GroupBy(m => m.StageId).Select(g => new
+            {
+                g.Key,
+                Ai = g.Count(m => m.Kind == MessageKind.Role && !m.Puppet && m.OutboundState != OutboundState.None),
+                Mine = g.Count(m => m.Kind == MessageKind.Role && (m.Puppet || m.OutboundState == OutboundState.None)),
+                Human = g.Count(m => m.Kind == MessageKind.Human),
+            }).ToListAsync();
         Rows = convs.Select(c => (c, n: counts.FirstOrDefault(x => x.Key == c.StageId)))
-            .Where(x => x.n != null && x.n.All > 0)
-            .Select(x => new Row(x.c.Id, x.c.Name, x.c.IsGroup, x.c.Mode, x.n!.All, x.n.Mine))
+            .Where(x => x.n != null && x.n.Human + x.n.Mine > 0)
+            .Select(x => new Row(x.c.Id, x.c.Name, x.c.IsGroup, x.c.Mode, x.n!.Human + x.n.Mine, x.n.Mine, x.n.Ai))
             .OrderByDescending(r => r.Mine).ThenByDescending(r => r.Count).ToList();
     }
 
@@ -54,29 +60,14 @@ public class LearnModel(RoleStageDb db, PendingImports pending, RoleLibrary lib)
         if (Profile == null) return Redirect("/relay");
         var chosen = await db.RelayConversations.AsNoTracking().Where(c => c.ClientId == Profile.ClientId && ids.Contains(c.Id) && c.StageId != null).ToListAsync();
         if (chosen.Count == 0) { TempData["FlashErr"] = "請至少勾選一個對話"; return Redirect("/relay/learn?clientId=" + Profile.ClientId); }
-        // 自己的發言以你在 Team+ 的名字標示；分身加上這個別名，分析出來的「你」就會對到分身
-        var me = Profile.MeName.Length > 0 ? Profile.MeName : PersonaName ?? "我";
-        if (Profile.RoleId is int rid && Profile.MeName.Length > 0)
-        {
-            var persona = await db.Roles.FirstOrDefaultAsync(r => r.Id == rid);
-            if (persona != null && persona.Name != Profile.MeName && !persona.AliasList().Contains(Profile.MeName))
-            {
-                persona.Aliases = string.Join("\n", persona.AliasList().Append(Profile.MeName));
-                await lib.SaveAsync(persona, HttpContext.RequestAborted);
-            }
-        }
+        var profile = await db.RelayProfiles.FirstAsync(p => p.ClientId == Profile.ClientId);
+        var me = await learn.MeLabelAsync(profile, HttpContext.RequestAborted);
         var sb = new StringBuilder();
         foreach (var c in chosen)
         {
-            var msgs = (await db.StageMessages.AsNoTracking()
-                .Where(m => m.StageId == c.StageId && !m.HostOnly && m.RetractedAt == null && (m.Kind == MessageKind.Human || m.Kind == MessageKind.Role))
-                .OrderByDescending(m => m.Seq).Take(PerConversation).ToListAsync()).OrderBy(m => m.Seq).ToList();
-            sb.Append("【Team+ ").Append(c.IsGroup ? "群組" : "私訊").Append("：").Append(c.Name).Append("】\n");
-            foreach (var m in msgs) sb.Append(m.Kind == MessageKind.Role ? me : m.SpeakerName).Append('：').Append(m.Text.Replace("\n", " ")).Append('\n');
-            sb.Append('\n');
+            var msgs = (await learn.Material(c.StageId!.Value).OrderByDescending(m => m.Seq).Take(PerConversation).ToListAsync()).OrderBy(m => m.Seq).ToList();
+            RoleStage.Server.Relay.RelayLearn.Append(sb, c, msgs, me);
         }
-        var text = sb.ToString();
-        if (text.Length > Pages.Roles.ConvertModel.MaxChars) text = text[^Pages.Roles.ConvertModel.MaxChars..];
-        return Redirect("/roles/convert?pending=" + pending.Put(text));
+        return Redirect("/roles/convert?pending=" + pending.Put(RoleStage.Server.Relay.RelayLearn.Clip(sb.ToString())));
     }
 }

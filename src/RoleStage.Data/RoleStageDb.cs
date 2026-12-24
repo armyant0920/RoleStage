@@ -26,6 +26,7 @@ public class RoleStageDb(DbContextOptions<RoleStageDb> options) : DbContext(opti
     public DbSet<SelfCheck> SelfChecks => Set<SelfCheck>();
     public DbSet<RelayProfile> RelayProfiles => Set<RelayProfile>();
     public DbSet<RelayConversation> RelayConversations => Set<RelayConversation>();
+    public DbSet<RelaySuggestion> RelaySuggestions => Set<RelaySuggestion>();
     public DbSet<PromptLog> PromptLogs => Set<PromptLog>();
 
     /// <summary>時間一律存 UTC；從資料庫讀回時標成 UTC，序列化時才會帶 Z。</summary>
@@ -71,6 +72,12 @@ public class RoleStageDb(DbContextOptions<RoleStageDb> options) : DbContext(opti
             e.HasKey(x => x.ClientId);
             e.Property(x => x.MeName).HasMaxLength(100);
             e.Property(x => x.AgentInfo).HasMaxLength(300);
+            e.HasOne<ApiClient>().WithMany().HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<RelaySuggestion>(e =>
+        {
+            e.HasIndex(x => new { x.ClientId, x.Status });
+            e.Property(x => x.Summary).HasMaxLength(500);
             e.HasOne<ApiClient>().WithMany().HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<RelayConversation>(e =>

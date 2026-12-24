@@ -3,6 +3,7 @@
 @using RoleStage.Data.Entities
 @{ ViewData["Title"] = "代答"; }
 <h1>代答</h1>
+@if (!string.IsNullOrEmpty(Model.Msg)) { <div class="alert ok">學習建議已寫入：@Model.Msg</div> }
 <p class="muted">瀏覽器擴充功能讀你在 Team+ 收到的訊息，依每個對話的處理方式，由「分身」角色以你的口吻寫回覆，擴充功能再替你送出。
     也可以在 Team+ 裡打開對話，直接在右下角的面板選處理方式。沒設定過的對話是「不代答」。安裝與設定見 README 的「Team+ 代答」。</p>
 <details class="card" open>
@@ -15,7 +16,7 @@
         }
     </table>
     <div class="small muted" style="margin-top:6px">「這個對話自己的紀錄」只在這個對話裡用得到：分身回這個對話時看最近的訊息當前文，點對話名稱可以看到。
-        「分身的記憶」是分身隨身帶著的，回覆任何對話都會帶上，所以寫進記憶的事可能在別的對話被提起；敏感的對話可以在對話頁勾「不寫進記憶」。
+        「分身的記憶」是分身隨身帶著的，回覆任何對話都會帶上，所以寫進記憶的事可能在別的對話被提起；敏感的對話可以在對話頁勾「不放進學習建議」。
         存下的內容都在你自己的 RoleStage 資料庫；分身寫回覆、整理記憶與學習時，用到的內容會送到你設定的 AI 來源。</div>
 </details>
 @if (Model.Client == null)
@@ -45,6 +46,8 @@ else
             <div style="max-width:200px"><label>自動送出前等幾秒</label><input type="number" name="autoDelaySeconds" min="0" max="300" value="@p.AutoDelaySeconds" /></div>
             <div style="max-width:200px"><label>每小時最多自動送出</label><input type="number" name="hourlyCap" min="0" max="500" value="@p.HourlyCap" /></div>
         </div>
+        <label class="chk"><input type="checkbox" name="autoLearn" value="true" checked="@(!p.LearnOff)" /><span style="white-space:nowrap">背景準備學習建議</span>
+            <span class="small muted">每小時檢查一次，新訊息夠多（不含分身代答的）就先分析好，放在下面等你確認；不確認不會寫入任何角色</span></label>
         <label class="chk"><input type="checkbox" name="paused" value="true" checked="@p.Paused" /><span style="white-space:nowrap">暫停代答</span> <span class="small muted">不產生回覆；已排好的自動回覆改成草稿</span></label>
         @if (RoleStage.Server.Relay.RelayService.OutdatedAgent(p.AgentInfo) is string old)
         {
@@ -74,9 +77,24 @@ else
         }
     }
 
+    <h2 id="learn">學習建議（@Model.Suggestions.Count）</h2>
+    <p class="small muted">從存下的訊息學你本人與聯絡人的人格、知識、說話方式與記憶。<b>分身代答的話不拿來學</b>（那是 AI 寫的，不一定代表你），只學你自己打的話與對方說的話。
+        建議要你按「確認」逐一決定整合、新建或略過，才會寫入角色；寫入前自動存一版。代答的對話也不會自動寫進分身的記憶。</p>
+    @foreach (var s in Model.Suggestions)
+    {
+        <form method="post" asp-page-handler="dismiss" class="card" style="margin-bottom:8px">
+            <input type="hidden" name="clientId" value="@Model.Client.Id" /><input type="hidden" name="id" value="@s.Id" />
+            <div><b><span data-utc="@s.CreatedAt.ToString("o")">@s.CreatedAt.ToString("MM-dd HH:mm")</span> 準備的學習建議</b></div>
+            <div class="small" style="margin-top:4px">@s.Summary</div>
+            <div class="actions"><a class="btn primary" href="/roles/convert?suggestion=@s.Id">確認…</a><button>不要</button></div>
+        </form>
+    }
+    <div class="actions">
+        <form method="post" asp-page-handler="learnnow" style="margin:0"><input type="hidden" name="clientId" value="@Model.Client.Id" /><button>現在準備一次</button></form>
+        <a class="btn" href="/relay/learn?clientId=@Model.Client.Id">自己選對話學習…</a>
+    </div>
+
     <h2>對話（@Model.Conversations.Count）</h2>
-    <p class="small"><a class="btn" href="/relay/learn?clientId=@Model.Client.Id">從對話學習…</a>
-        <span class="muted">用「只讀不回」「寫草稿」「自動送出」存下的訊息，學你本人與聯絡人的人格與說話方式（先給你看，確認後才寫入角色）。</span></p>
     <input type="search" placeholder="搜尋對話名稱" aria-label="搜尋對話" data-relay-filter style="max-width:320px" />
     <table>
         <tr><th>對話</th><th>最後一則（列表上看到的）</th><th>處理方式</th><th></th></tr>
@@ -94,7 +112,7 @@ else
                         </select>
                     </form>
                 </td>
-                <td class="small">@(c.Include.Length > 0 || c.Exclude.Length > 0 || c.MentionOnly || c.ReplyHours.Length > 0 ? "有其他規則" : "")@(c.NoMemory ? "　不寫進記憶" : "")</td>
+                <td class="small">@(c.Include.Length > 0 || c.Exclude.Length > 0 || c.MentionOnly || c.ReplyHours.Length > 0 ? "有其他規則" : "")@(c.NoMemory ? "　不放進學習建議" : "")</td>
             </tr>
         }
         @if (Model.Conversations.Count == 0) { <tr><td colspan="4" class="muted">還沒有對話。打開 Team+ 網頁版，擴充功能會把對話列表送過來。</td></tr> }

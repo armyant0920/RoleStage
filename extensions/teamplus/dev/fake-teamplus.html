@@ -50,7 +50,7 @@
   function preview(c) {
     const m = last(c);
     if (!m) return '';
-    return (m.mine ? '您：' : c.group ? m.who + '：' : '') + m.text;
+    return (m.mine ? '您：' : c.group ? m.who + '：' : '') + (m.photo ? '傳送了相片' : m.text);
   }
   function renderList() {
     document.getElementById('list').innerHTML = chats.map(c =>
@@ -69,8 +69,12 @@
     for (const m of c.msgs) {
       if (m.date !== date) { date = m.date; html.push('<div class="date chatMsgPart systemMessage ignorePart"><div>' + date + '</div></div>'); }
       if (m.unreadMark) html.push('<div class="unReadNotice systemMessage ignorePart chatMsgPart"><div>以下為未讀訊息</div></div>');
-      const body = '<div class="chatMsgContentPart"><div class="chatMsgContentHorm text"><div class="chatMsgContent"><div class="messageContentPane"><div class="textTruncateBox">' +
-        esc(m.text).replace(/\n/g, '<br>') + '</div></div></div><div class="chatInfo"><div class="chatRead"></div><div class="chatFlag"><div class="chatTime">' + m.time + '</div></div></div></div></div>';
+      // 相片（.chatMsgContentHorm.photo .chatPhoto img）與回覆（.text.reply 加 .replyMessageItemView）照 Team+ 的結構
+      const reply = m.reply ? '<div class="replyMessageItemView"><div class="replyContent replyTextType"><div class="replyBlock"><div class="title">' + esc(m.reply.title) + '</div><div class="content">' + esc(m.reply.content) + '</div></div></div></div>' : '';
+      const content = m.photo
+        ? '<div class="chatMsgContentHorm photo"><div class="chatMsgContent"><div class="chatPhoto"><img src="' + m.photo + '"></div></div>'
+        : '<div class="chatMsgContentHorm text' + (m.reply ? ' reply' : '') + '"><div class="chatMsgContent">' + reply + '<div class="messageContentPane"><div class="textTruncateBox">' + esc(m.text).replace(/\n/g, '<br>') + '</div></div></div>';
+      const body = '<div class="chatMsgContentPart">' + content + '<div class="chatInfo"><div class="chatRead"></div><div class="chatFlag"><div class="chatTime">' + m.time + '</div></div></div></div></div>';
       html.push(m.mine
         ? '<div class="chatMsgPart hasOption"><div class="myMsg">' + body + '</div></div>'
         : '<div class="chatMsgPart hasOption"><div class="disabledOverlay"></div><div class="chatMsgCheckBox"></div><div class="yourMsg"><div class="chatMsgPhoto cirthumb"><img class="mthumb circle popupCard"></div>' +
@@ -103,9 +107,10 @@
   }
   btn.addEventListener('click', send);
   box.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
-  window.fakeIncoming = (key, who, text) => {
+  // extra：{ photo: 圖片網址 } 或 { reply: { title, content } }
+  window.fakeIncoming = (key, who, text, extra) => {
     const c = chats.find(x => x.key === key);
-    c.msgs.push({ date: today(), time: now(), who, text });
+    c.msgs.push(Object.assign({ date: today(), time: now(), who, text }, extra || {}));
     if (openKey !== key) { if (!c.unread) c.msgs[c.msgs.length - 1].unreadMark = true; c.unread = (c.unread || 0) + 1; }
     chats.splice(chats.indexOf(c), 1); chats.splice(1, 0, c);
     renderList(); if (openKey === key) renderMsgs();

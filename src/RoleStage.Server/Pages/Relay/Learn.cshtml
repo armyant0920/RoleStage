@@ -10,7 +10,8 @@
         <li>下一頁會列出每個發言的人，逐一決定：<b>整合</b>進既有角色（你本人整合進分身「@(Model.PersonaName ?? "還沒選分身")」）、<b>新建</b>角色、或<b>略過</b>。整合會再請 AI 把新舊設定合在一起，先給你看。</li>
         <li>按下最後的確認才會寫入角色庫；整合或覆蓋前會自動存一版，可以在角色的編輯頁還原。</li>
     </ol>
-    <p class="small muted" style="margin-bottom:0">只有「只讀不回」「寫草稿」「自動送出」的對話有存訊息；「不代答」與「忽略」的對話沒有可學的內容。
+    <p class="small muted" style="margin-bottom:0"><b>分身代答的話不拿來學</b>（不論是自動送出，還是你按了送出的草稿）：那是 AI 寫的，不一定代表你的立場；只學你自己打的話與對方說的話。
+        只有「只讀不回」「寫草稿」「自動送出」的對話有存訊息；「不代答」與「忽略」的對話沒有可學的內容。
         @if (Model.Profile.MeName.Length > 0 && Model.PersonaName != null) { <span>分析前會把「@Model.Profile.MeName」加為分身的別名，讓分析出來的你對到分身。</span> }</p>
 </div>
 @if (Model.Rows.Count == 0)
@@ -22,11 +23,11 @@ else
     <form method="post">
         <input type="hidden" name="clientId" value="@Model.ClientId" />
         <table>
-            <tr><th><input type="checkbox" checked onclick="document.querySelectorAll('input[name=ids]').forEach(x => x.checked = this.checked)" aria-label="全選" /></th><th>對話</th><th>處理方式</th><th>存下的訊息</th><th>其中你說的</th></tr>
+            <tr><th><input type="checkbox" checked onclick="document.querySelectorAll('input[name=ids]').forEach(x => x.checked = this.checked)" aria-label="全選" /></th><th>對話</th><th>處理方式</th><th>可以學的訊息</th><th>其中你自己打的</th><th>分身代答的（不拿來學）</th></tr>
             @foreach (var r in Model.Rows)
             {
                 <tr><td><input type="checkbox" name="ids" value="@r.Id" checked /></td><td>@r.Name <span class="small muted">@(r.IsGroup ? "群組" : "私訊")</span></td>
-                    <td class="small">@RoleStage.Server.Relay.RelayModes.Of(r.Mode).Name</td><td>@r.Count</td><td>@r.Mine</td></tr>
+                    <td class="small">@RoleStage.Server.Relay.RelayModes.Of(r.Mode).Name</td><td>@r.Count</td><td>@r.Mine</td><td class="muted">@r.Ai</td></tr>
             }
         </table>
         <p class="small muted">每個對話最多帶最近 @RoleStage.Server.Pages.Relay.LearnModel.PerConversation 則。你說得越多、越有內容的對話，學到的越多；只有「好」「收到」的對話幫助不大。</p>

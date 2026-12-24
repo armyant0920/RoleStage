@@ -62,6 +62,8 @@ public sealed class ConvCommitRequest
     public List<ConvMessage> Messages { get; set; } = [];
     /// <summary>匯入場景檔或完整備份時的權杖（PendingImports）：角色處理完後接著匯入場次。</summary>
     public string? Scene { get; set; }
+    /// <summary>代答的學習建議：寫入後標成已處理。</summary>
+    public int? Suggestion { get; set; }
 }
 
 public sealed record ConvCommitResult(int Created, int Updated, int? StageId)

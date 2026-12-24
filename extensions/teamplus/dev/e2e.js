@@ -93,6 +93,12 @@ async function until(f, ms, what) { const end = Date.now() + ms; while (Date.now
   // 群組裡的傳送者
   await rs.goto(RS + '/relay/conv/' + gid);
   ok((await rs.content()).includes('陳美玲'), '群組訊息的傳送者是陳美玲');
+
+  // 相片與回覆：擴充功能從頁面下載相片、縮過送給 RoleStage；回覆帶引用
+  await tp.evaluate(() => window.fakeIncoming('3f2a9c10-0b1d-4e5f-9a7b-1c2d3e4f5a6b', '陳美玲', '', { photo: 'sample-photo.png' }));
+  await tp.evaluate(() => window.fakeIncoming('3f2a9c10-0b1d-4e5f-9a7b-1c2d3e4f5a6b', '陳美玲', '第二欄的數字不對', { reply: { title: '王小明', content: '報表在這' } }));
+  ok(await until(async () => { await rs.goto(RS + '/relay/conv/' + gid); return (await rs.locator('img[alt=附圖]').count()) > 0; }, 30000, '相片'), '相片存進 RoleStage（對話頁看得到附圖）');
+  ok(await until(async () => { await rs.goto(RS + '/relay/conv/' + gid); return (await rs.content()).includes('（回覆「王小明：報表在這」）第二欄的數字不對'); }, 20000, '回覆的引用'), '回覆帶上引用的那一則');
   await rs.screenshot({ path: out + '3-conv.png', fullPage: true });
   await rs.goto(RS + '/relay');
   await rs.screenshot({ path: out + '4-relay.png', fullPage: true });

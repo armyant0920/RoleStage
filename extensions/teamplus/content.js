@@ -8,9 +8,11 @@
   window.__rsRelay = true;
 
   // 和 manifest.json 的 version 相同；RoleStage 的「代答」頁會比對，太舊時提醒重新載入
-  const VERSION = '0.3.1';
+  const VERSION = '0.4.0';
   const TICK_MS = 3000;
   const MAX_MESSAGES = 40;
+  // 相片縮到最長邊幾像素再送給 RoleStage（RoleStage 收 3 MB 以內）
+  const MAX_IMAGE_SIDE = 1280;
 
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const norm = s => (s || '').replace(/\s+/g, ' ').trim();
@@ -31,7 +33,7 @@
 
   function settings() {
     return new Promise(resolve => {
-      try { chrome.storage.local.get(['allowSwitch', 'localPause'], v => resolve(v || {})); }
+      try { chrome.storage.local.get(['allowSwitch', 'localPause', 'rsUrl'], v => resolve(v || {})); }
       catch (e) { resolve({}); }
     });
   }
@@ -125,9 +127,14 @@
         const horm = part.querySelector('.chatMsgContentHorm');
         const kinds = horm ? [...horm.classList].filter(c => c !== 'chatMsgContentHorm') : [];
         let text = '';
+        let photo = '';
         const box = part.querySelector('.textTruncateBox');
         if (box) text = textOf(box);
-        else if (kinds.includes('photo')) text = '（傳送了相片）';
+        else if (kinds.includes('photo')) {
+          text = '（傳送了相片）';
+          const img = part.querySelector('.chatPhoto img, .chatMsgContent img');
+          photo = img ? (img.currentSrc || img.src || '') : '';
+        }
         else if (kinds.includes('file')) {
           const title = part.querySelector('.infomationBlock .title, .title');
           text = '（傳送了檔案' + (title ? '：' + title.textContent.trim() : '') + '）';
@@ -140,7 +147,13 @@
           lastSender = sender;
         }
         const time = part.querySelector('.chatTime');
-        out.push({ date, time: time ? time.textContent.trim() : '', sender, text, mine });
+        // 「回覆」某一則：引用的那一則（誰：內容）
+        const rb = part.querySelector('.replyMessageItemView .replyBlock');
+        const quote = rb ? [textOf(rb.querySelector('.title') || rb), textOf(rb.querySelector('.content') || rb)].filter(Boolean).join('：') : '';
+        const m = { date, time: time ? time.textContent.trim() : '', sender, text, mine };
+        if (quote) m.quote = quote;
+        if (photo && !mine) m.photo = photo;
+        out.push(m);
       }
       return out.slice(-MAX_MESSAGES);
     },
@@ -231,7 +244,7 @@
       '</style>' +
       '<div class="hd"><span class="dot"></span><span>RoleStage 代答</span><span class="st">' + VERSION + '</span><span class="st" data-count style="margin-left:auto"></span></div>' +
       '<div class="bd"><div class="st" data-status>啟動中…</div><div data-guide></div><div class="sec" data-here></div>' +
-      '<div class="st" data-summary></div><div data-items></div>' +
+      '<div class="st" data-summary></div><div class="st warn" data-learn></div><div data-items></div>' +
       '<div class="ft"><button data-pause></button><button data-copy title="複製目前畫面的結構（文字、名字、網址都會換掉），用來調整擴充功能">複製畫面結構</button>' +
       '<a data-manage target="_blank" rel="noopener">在 RoleStage 管理</a></div></div>';
     document.body.appendChild(panel);
@@ -279,7 +292,7 @@
       const info = MODES.find(m => m[0] === mode) || MODES[0];
       $p('[data-here]').innerHTML = '這個對話：<b>' + esc(chat.name) + '</b>' + (chat.isGroup ? '（群組）' : '') +
         '<select data-mode>' + MODES.map(m => '<option value="' + m[0] + '"' + (m[0] === mode ? ' selected' : '') + '>' + m[1] + '</option>').join('') + '</select>' +
-        '<div class="st">' + esc(info[2]) + '。' + (mode === 'Draft' || mode === 'Auto' ? '關鍵字、只在被 @ 時、時段、不寫進記憶等規則在 RoleStage 設定。' : '') + '</div>' +
+        '<div class="st">' + esc(info[2]) + '。' + (mode === 'Draft' || mode === 'Auto' ? '關鍵字、只在被 @ 時、時段、不放進學習建議等規則在 RoleStage 設定。' : '') + '</div>' +
         (activity[chat.key] ? '<div class="st">現在：<b>' + esc(activity[chat.key]) + '</b></div>' : '');
       $p('[data-mode]').addEventListener('change', async e => {
         const r = await api('POST', '/api/relay/mode', { platform: 'teamplus', key: chat.key, mode: e.target.value });
@@ -384,14 +397,51 @@
     let wake = null;
     const kick = () => { if (wake) wake(); };
 
+    // 已經送過的相片（對話代號|網址）：同一張不重複下載、上傳
+    const sentPhotos = new Set();
+
+    /** 把相片縮成 JPEG（data URL）。先在頁面裡下載（帶 Team+ 的登入），不行再請背景下載；都不行傳回 null。 */
+    async function shrinkPhoto(src) {
+      let blob = null;
+      try {
+        const res = await fetch(src, { credentials: 'include' });
+        if (res.ok) blob = await res.blob();
+      } catch (e) { blob = null; }
+      if (!blob || !blob.type.startsWith('image/')) {
+        const r = await new Promise(res => chrome.runtime.sendMessage({ type: 'image', url: src }, res));
+        if (!r || !r.ok) return null;
+        try { blob = await (await fetch(r.dataUrl)).blob(); } catch (e) { return null; }
+      }
+      try {
+        const bmp = await createImageBitmap(blob);
+        const scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(bmp.width, bmp.height));
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(bmp.width * scale));
+        c.height = Math.max(1, Math.round(bmp.height * scale));
+        c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+        return c.toDataURL('image/jpeg', 0.85);
+      } catch (e) { return null; }
+    }
+
     async function readChat(chat) {
       const msgs = TP.messages(chat);
       const sig = JSON.stringify(msgs);
       if (lastSent.get(chat.key) === sig) return { ok: true, skipped: true };
+      // 相片：只附最近 20 則裡、還沒送過的（RoleStage 第一次讀只保留最近 20 則）
+      const body = [];
+      const fresh = [];
+      for (const [i, m] of msgs.entries()) {
+        const { photo, ...rest } = m;
+        if (photo && i >= msgs.length - 20 && !sentPhotos.has(chat.key + '|' + photo)) {
+          const data = await shrinkPhoto(photo);
+          if (data) { rest.image = data; fresh.push(chat.key + '|' + photo); }
+        }
+        body.push(rest);
+      }
       const r = await api('POST', '/api/relay/messages', {
-        platform: 'teamplus', key: chat.key, name: chat.name, isGroup: chat.isGroup, preview: chat.preview, time: chat.time, messages: msgs,
+        platform: 'teamplus', key: chat.key, name: chat.name, isGroup: chat.isGroup, preview: chat.preview, time: chat.time, messages: body,
       });
-      if (r.ok) lastSent.set(chat.key, sig);
+      if (r.ok) { lastSent.set(chat.key, sig); fresh.forEach(k => sentPhotos.add(k)); }
       return r;
     }
 
@@ -463,6 +513,9 @@
       const chatsNow = TP.chats();
       renderHere(TP.openChat(chatsNow), modes, !!snap.data.hasPersona, activity);
       renderSummary(modes, activity, chatsNow);
+      const n = snap.data.suggestions || 0;
+      const learnHtml = n ? '有 ' + n + ' 個學習建議等你確認：<a target="_blank" rel="noopener" href="' + esc(((cfg.rsUrl || '').replace(/\/+$/, '')) + '/relay#learn') + '">到 RoleStage 確認</a>（不確認不會寫入角色）' : '';
+      if ($p('[data-learn]').innerHTML !== learnHtml) $p('[data-learn]').innerHTML = learnHtml;
       const paused = snap.data.paused ? '（RoleStage 設定為暫停）' : '';
       status('已連線 ' + new Date().toLocaleTimeString() + paused + (pendingOpen ? '　有 ' + pendingOpen + ' 個對話有新訊息，打開後才會讀' : ''), 'on');
     }

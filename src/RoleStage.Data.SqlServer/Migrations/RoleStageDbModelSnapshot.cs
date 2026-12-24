@@ -317,6 +317,9 @@ namespace RoleStage.Data.SqlServer.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<int>("LearnedSeq")
+                        .HasColumnType("int");
+
                     b.Property<bool>("MentionOnly")
                         .HasColumnType("bit");
 
@@ -398,6 +401,9 @@ namespace RoleStage.Data.SqlServer.Migrations
                     b.Property<DateTime?>("LastSeenAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<bool>("LearnOff")
+                        .HasColumnType("bit");
+
                     b.Property<string>("MeName")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -412,6 +418,49 @@ namespace RoleStage.Data.SqlServer.Migrations
                     b.HasKey("ClientId");
 
                     b.ToTable("RelayProfiles");
+                });
+
+            modelBuilder.Entity("RoleStage.Data.Entities.RelaySuggestion", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("ClientId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("DoneAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("LogId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Raw")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Summary")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClientId", "Status");
+
+                    b.ToTable("RelaySuggestions");
                 });
 
             modelBuilder.Entity("RoleStage.Data.Entities.Role", b =>
@@ -1162,6 +1211,15 @@ namespace RoleStage.Data.SqlServer.Migrations
                 });
 
             modelBuilder.Entity("RoleStage.Data.Entities.RelayProfile", b =>
+                {
+                    b.HasOne("RoleStage.Data.Entities.ApiClient", null)
+                        .WithMany()
+                        .HasForeignKey("ClientId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("RoleStage.Data.Entities.RelaySuggestion", b =>
                 {
                     b.HasOne("RoleStage.Data.Entities.ApiClient", null)
                         .WithMany()

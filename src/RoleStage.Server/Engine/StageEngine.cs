@@ -24,6 +24,10 @@ public sealed class EngineOptions
     public int AutoMemoryQuietMinutes { get; set; } = 30;
     /// <summary>上次寫記憶之後至少有幾則新對話才寫。</summary>
     public int AutoMemoryMinMessages { get; set; } = 6;
+    /// <summary>代答的背景學習每隔幾分鐘檢查一次；0 表示不做（測試用）。</summary>
+    public int RelayLearnMinutes { get; set; } = 60;
+    /// <summary>累積幾則新訊息（不含分身代答的）才準備一次學習建議。</summary>
+    public int RelayLearnMinMessages { get; set; } = 30;
 }
 
 /// <summary>每場的執行期狀態（成品的 RS(r)）。伺服器重啟後歸零。</summary>

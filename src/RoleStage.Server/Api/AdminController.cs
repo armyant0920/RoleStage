@@ -17,7 +17,7 @@ namespace RoleStage.Server.Api;
 [Authorize(Policy = AuthNames.AdminPolicy)]
 [ApiExplorerSettings(IgnoreApi = true)]
 public sealed class AdminController(ConversationImport conv, StageService stages, StageExport export, PendingImports pending,
-    Microsoft.AspNetCore.Mvc.ViewFeatures.ITempDataDictionaryFactory tempData, RoleStage.Data.RoleStageDb db) : ControllerBase, IActionFilter
+    Microsoft.AspNetCore.Mvc.ViewFeatures.ITempDataDictionaryFactory tempData, RoleStage.Data.RoleStageDb db, TimeProvider time) : ControllerBase, IActionFilter
 {
     [NonAction]
     public void OnActionExecuting(ActionExecutingContext ctx)
@@ -72,7 +72,17 @@ public sealed class AdminController(ConversationImport conv, StageService stages
     [HttpPost("conversation/commit")]
     public async Task<ConvCommitResult> Commit(ConvCommitRequest req, CancellationToken ct)
     {
-        if (string.IsNullOrEmpty(req.Scene)) return await conv.CommitAsync(req, ct);
+        if (string.IsNullOrEmpty(req.Scene))
+        {
+            var r = await conv.CommitAsync(req, ct);
+            if (req.Suggestion is int sid && await db.RelaySuggestions.FindAsync([sid], ct) is { } s)
+            {
+                s.Status = RoleStage.Data.Entities.RelaySuggestionStatus.Done;
+                s.DoneAt = time.GetUtcNow().UtcDateTime;
+                await db.SaveChangesAsync(ct);
+            }
+            return r;
+        }
         var json = pending.Get(req.Scene) ?? throw new StageException(410, "import_expired", "匯入的內容已經過期（超過一小時或伺服器重新啟動過），請重新匯入");
         StageExport.ParseBackup(json);
         req.Pk = true;

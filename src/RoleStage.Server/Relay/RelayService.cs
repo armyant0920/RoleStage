@@ -20,12 +20,16 @@ public sealed record RelaySnapshotRequest(string? Platform, string? Me, string? 
 /// Modes：列表上每個對話的處理方式（面板顯示、讓使用者直接在 Team+ 裡設定）。
 /// </summary>
 public sealed record RelaySnapshotResult(List<string> Read, bool Paused, bool HasPersona, Dictionary<string, RelayMode> Modes, string AgentVersion,
-    Dictionary<string, string> Activity);
+    Dictionary<string, string> Activity, int Suggestions = 0);
 
 public sealed record RelayModeRequest(string? Platform, string Key, RelayMode Mode);
 
 /// <summary>畫面上的一則訊息。Date 是畫面上的日期分隔，Time 是訊息旁的時間；平台沒有訊息編號，用這些加上內容辨認同一則。</summary>
-public sealed record RelayMsgInput(string? Date, string? Time, string? Sender, string? Text, bool Mine);
+/// <summary>
+/// 讀到的一則訊息。Image：相片（data:image/…;base64，擴充功能縮過），會附在訊息上給看得懂圖的模型；
+/// Quote：這則回覆了哪一則（「回覆」的引用），加在內容前面。兩者都不影響辨認碼。
+/// </summary>
+public sealed record RelayMsgInput(string? Date, string? Time, string? Sender, string? Text, bool Mine, string? Image = null, string? Quote = null);
 
 /// <summary>打開的對話裡看得到的訊息（由舊到新）。Preview/Time 是讀的當下列表上的內容，用來判斷之後有沒有新訊息。</summary>
 public sealed record RelayMessagesRequest(string? Platform, string Key, string? Name, bool IsGroup, string? Preview, string? Time, List<RelayMsgInput>? Messages);
@@ -47,7 +51,7 @@ public sealed partial class RelayService(RoleStageDb db, StageService stages, St
 {
     public const string DefaultPlatform = "teamplus";
     /// <summary>程式資料夾裡 extensions/teamplus 的版本（manifest.json）。擴充功能比這個舊時，面板與「代答」頁提醒重新載入。</summary>
-    public const string AgentVersion = "0.3.1";
+    public const string AgentVersion = "0.4.0";
 
     /// <summary>擴充功能回報的版本（「擴充功能 0.2.0，…」），比目前的舊就傳回它。</summary>
     public static string? OutdatedAgent(string? agentInfo)
@@ -119,7 +123,8 @@ public sealed partial class RelayService(RoleStageDb db, StageService stages, St
         await db.SaveChangesAsync(ct);
         var hasPersona = p.RoleId is int rid && await db.Roles.AnyAsync(r => r.Id == rid, ct);
         var activity = await ActivityAsync(existing.Values.Where(c => RelayModes.Reads(c.Mode)).ToList(), p, hasPersona, ct);
-        return new RelaySnapshotResult(read, p.Paused, hasPersona, existing.Values.ToDictionary(c => c.Key, c => c.Mode), AgentVersion, activity);
+        var suggestions = await db.RelaySuggestions.CountAsync(x => x.ClientId == clientId && x.Status == RelaySuggestionStatus.New, ct);
+        return new RelaySnapshotResult(read, p.Paused, hasPersona, existing.Values.ToDictionary(c => c.Key, c => c.Mode), AgentVersion, activity, suggestions);
     }
 
     /// <summary>
@@ -227,7 +232,8 @@ public sealed partial class RelayService(RoleStageDb db, StageService stages, St
         foreach (var (m, fp) in items)
         {
             if (known.Contains(fp)) continue;
-            var text = TextUtil.Clip(m.Text!.Trim(), 4000);
+            var quote = string.IsNullOrWhiteSpace(m.Quote) ? "" : "（回覆「" + TextUtil.Clip(Normalize(m.Quote), 80) + "」）";
+            var text = TextUtil.Clip(quote + m.Text!.Trim(), 4000);
             if (m.Mine)
             {
                 // 我們送出的回覆出現在畫面上：對到那一則，不重複記
@@ -258,7 +264,14 @@ public sealed partial class RelayService(RoleStageDb db, StageService stages, St
                 continue;
             }
             var sender = string.IsNullOrWhiteSpace(m.Sender) ? (conv.IsGroup ? "群組成員" : conv.Name) : m.Sender.Trim();
-            await stages.PostHumanAsync(s, new HumanInput(HumanId(sender), TextUtil.Clip(sender, 64)), text, fp, ct, trigger: !history);
+            // 相片：存成這一場的附圖，給看得懂圖的模型看；格式不對或太大就只留文字
+            List<long>? images = null;
+            if (!string.IsNullOrEmpty(m.Image))
+            {
+                try { images = [(await stages.UploadImageAsync(s.Id, m.Image, ct)).Id]; }
+                catch (StageException) { }
+            }
+            await stages.PostHumanAsync(s, new HumanInput(HumanId(sender), TextUtil.Clip(sender, 64)), text, fp, ct, images, trigger: !history);
             added++;
         }
         if (history) conv.FirstReadAt = Now;

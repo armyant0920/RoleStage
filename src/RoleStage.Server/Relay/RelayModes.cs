@@ -9,8 +9,8 @@ public sealed record RelayModeInfo(RelayMode Mode, string Name, string Summary, 
 public static class RelayModes
 {
     private const string Stored = "對話名稱、列表上的預覽，以及打開後看到的完整訊息（存在這個對話自己的紀錄）";
-    private const string CanLearn = "可以：你按「從對話學習」並選了這個對話時才用";
-    private const string MemoryIf = "分身勾了「自動累積記憶」、而且這個對話沒勾「不寫進記憶」時，對話安靜後把重點摘要寫進分身的記憶";
+    private const string CanLearn = "可以：背景準備的學習建議與「自己選對話學習」會用（分身代答的話不算）；都要你確認才寫入角色";
+    private const string MemoryIf = "不會自動寫入。學習建議經你確認時，才把你自己說的話與對方說的話整理進記憶（分身代答的話不算）";
 
     /// <summary>由少到多的順序。</summary>
     public static readonly IReadOnlyList<RelayModeInfo> All =

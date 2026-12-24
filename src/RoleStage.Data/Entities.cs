@@ -122,6 +122,30 @@ public class RelayProfile
     public DateTime? LastSeenAt { get; set; }
     /// <summary>擴充功能回報的狀態（版本、是否允許切換對話）。</summary>
     public string? AgentInfo { get; set; }
+    /// <summary>不在背景準備學習建議（預設會準備，但都要使用者確認才寫入角色）。</summary>
+    public bool LearnOff { get; set; }
+}
+
+public enum RelaySuggestionStatus { New = 0, Done = 1, Dismissed = 2 }
+
+/// <summary>
+/// 背景準備好的學習建議：從代答存下的新訊息（不含分身代答的話）整理成對話紀錄並分析好，
+/// 使用者在「匯入對話」的確認畫面逐一決定整合、新建或略過，確認後才寫入角色。
+/// </summary>
+public class RelaySuggestion
+{
+    public int Id { get; set; }
+    public int ClientId { get; set; }
+    /// <summary>整理好的對話紀錄（分析的輸入）。</summary>
+    public string Text { get; set; } = "";
+    /// <summary>AI 的分析結果（JSON）。</summary>
+    public string Raw { get; set; } = "";
+    /// <summary>給人看的摘要：哪些對話、幾則、分析出哪些人。</summary>
+    public string Summary { get; set; } = "";
+    public RelaySuggestionStatus Status { get; set; }
+    public long? LogId { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime? DoneAt { get; set; }
 }
 
 /// <summary>代答的一個對話（個人或群組）。訊息存在對應的場次。</summary>
@@ -148,8 +172,10 @@ public class RelayConversation
     public string ReplyHours { get; set; } = "";
     /// <summary>這個對話用的分身（空白用整體設定）。</summary>
     public int? RoleId { get; set; }
-    /// <summary>不寫進記憶：分身的「自動累積記憶」略過這個對話（訊息仍存在這個對話自己的紀錄）。</summary>
+    /// <summary>不放進學習建議：背景學習略過這個對話（訊息仍存在這個對話自己的紀錄；「自己選對話學習」時仍可選）。</summary>
     public bool NoMemory { get; set; }
+    /// <summary>背景學習已經整理到這一場的第幾則（之後的才是新的）。</summary>
+    public int LearnedSeq { get; set; }
     /// <summary>列表上看到的最後一則（平台截短過）與時間、未讀數。</summary>
     public string Preview { get; set; } = "";
     public string PreviewTime { get; set; } = "";

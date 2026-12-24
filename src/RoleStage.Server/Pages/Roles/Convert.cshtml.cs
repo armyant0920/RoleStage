@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
 using RoleStage.Data;
+using RoleStage.Data.Entities;
 using RoleStage.Server.Infrastructure;
 using RoleStage.Server.Stages;
 
@@ -19,8 +20,16 @@ public class ConvertModel(RoleStageDb db, PendingImports store) : PageModel
     public string BootJson = "{}";
     public const int MaxChars = 200_000;
 
-    public async Task OnGetAsync(string? pending, string? scene)
+    public async Task OnGetAsync(string? pending, string? scene, int? suggestion)
     {
+        if (suggestion is int sid)
+        {
+            // 代答的學習建議：已經分析好，直接進確認畫面
+            var s = await db.RelaySuggestions.AsNoTracking().FirstOrDefaultAsync(x => x.Id == sid);
+            if (s == null || s.Status != RelaySuggestionStatus.New) { await BootAsync(null, false, err: "這個學習建議已經處理過或不存在，請回「代答」頁看看。"); return; }
+            await BootAsync(s.Text, false, preset: new { id = s.Id, raw = s.Raw, summary = s.Summary, createdAt = s.CreatedAt });
+            return;
+        }
         if (!string.IsNullOrEmpty(scene))
         {
             var json = store.Get(scene);
@@ -51,11 +60,11 @@ public class ConvertModel(RoleStageDb db, PendingImports store) : PageModel
         await BootAsync(text, text.Trim().Length > 0);
     }
 
-    private async Task BootAsync(string? text, bool autostart, string? err = null, object? sceneBoot = null)
+    private async Task BootAsync(string? text, bool autostart, string? err = null, object? sceneBoot = null, object? preset = null)
     {
         var tagNames = await db.Tags.AsNoTracking().ToDictionaryAsync(t => t.Id, t => t.Name);
         var roles = (await db.Roles.AsNoTracking().Include(r => r.Tags).OrderBy(r => r.Name).ToListAsync())
             .Select(r => new { r.Id, r.Key, r.Name, r.Color, r.Persona, r.Skills, r.Style, r.Memory, aliases = r.AliasList().ToArray(), tags = r.Tags.Select(t => tagNames.GetValueOrDefault(t.TagId, "")).Where(n => n.Length > 0).Order().ToArray() });
-        BootJson = JsonSerializer.Serialize(new { roles, colors = RoleLibrary.Colors, text = text ?? "", autostart, err, scene = sceneBoot }, new JsonSerializerOptions(JsonSerializerDefaults.Web)).Replace("<", "\\u003c");
+        BootJson = JsonSerializer.Serialize(new { roles, colors = RoleLibrary.Colors, text = text ?? "", autostart, err, scene = sceneBoot, preset }, new JsonSerializerOptions(JsonSerializerDefaults.Web)).Replace("<", "\\u003c");
     }
 }

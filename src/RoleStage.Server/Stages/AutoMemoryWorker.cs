@@ -50,9 +50,8 @@ public sealed class AutoMemoryWorker(
         {
             var db = scope.ServiceProvider.GetRequiredService<RoleStageDb>();
             var candidates = await db.StageRoles.AsNoTracking()
-                .Where(x => x.Role.AutoMemory && db.Stages.Any(s => s.Id == x.StageId && s.Channel != StageChannel.None && s.Status == StageStatus.Open)
-                    // 代答的對話勾了「不寫進記憶」：略過
-                    && !db.RelayConversations.Any(c => c.StageId == x.StageId && c.NoMemory))
+                // 代答（Relay）的場次不自動寫記憶：分身代答的話不代表使用者，記憶只經使用者確認的學習建議更新
+                .Where(x => x.Role.AutoMemory && db.Stages.Any(s => s.Id == x.StageId && s.Channel != StageChannel.None && s.Channel != StageChannel.Relay && s.Status == StageStatus.Open))
                 .Select(x => new { x.StageId, x.RoleId, x.MemorySeq })
                 .ToListAsync(ct);
             foreach (var c in candidates)
