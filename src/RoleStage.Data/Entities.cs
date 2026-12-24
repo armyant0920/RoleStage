@@ -183,15 +183,12 @@ public class RelayConversation
     /// <summary>在 Team+ 對話列表上的位置（0 在最上面；Team+ 依最近的訊息排序，釘選的在前）。</summary>
     public int ListOrder { get; set; }
 
-    public const int MaxTags = 10;
-    public const int MaxTagLength = 20;
+    public const int MaxTags = TagText.MaxTags;
+    public const int MaxTagLength = TagText.MaxLength;
 
-    public IEnumerable<string> TagList() => Tags.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    public IEnumerable<string> TagList() => TagText.List(Tags);
 
-    /// <summary>整理標籤：去空白、去重複（不分大小寫）、限制長度與數量。</summary>
-    public static string NormalizeTags(IEnumerable<string> tags)
-        => string.Join("\n", tags.Select(t => t.Trim()).Where(t => t.Length > 0).Select(t => t.Length > MaxTagLength ? t[..MaxTagLength] : t)
-            .DistinctBy(t => t.ToLowerInvariant()).Take(MaxTags));
+    public static string NormalizeTags(IEnumerable<string> tags) => TagText.Normalize(tags);
     /// <summary>列表上看到的最後一則（平台截短過）與時間、未讀數。</summary>
     public string Preview { get; set; } = "";
     public string PreviewTime { get; set; } = "";
@@ -286,6 +283,8 @@ public class Stage
     /// <summary>用戶端那邊的編號（例如 ChatNow 的對話編號），同一個用戶端內唯一。</summary>
     public string? ExternalRef { get; set; }
     public string Name { get; set; } = "";
+    /// <summary>使用者給場次的標籤（一行一個，見 <see cref="TagText"/>）。只用來在「場次」頁分類、篩選；和角色的標籤分開。</summary>
+    public string Tags { get; set; } = "";
     public string Topic { get; set; } = "";
     public StageStatus Status { get; set; }
     public int MaxTurns { get; set; } = 8;
@@ -551,4 +550,25 @@ public class PromptLog
     /// <summary>這次隨附送出的圖片編號（逗號分隔）。</summary>
     public string? ImageIds { get; set; }
     public DateTime CreatedAt { get; set; }
+}
+
+/// <summary>
+/// 存成文字欄位的簡單標籤（一行一個）：代答的對話與場次用來分類、篩選。
+/// 和角色的標籤（<see cref="Tag"/>，有顏色、總數上限、和 ChatNow 對齊）分開，不佔角色標籤的數量。
+/// </summary>
+public static class TagText
+{
+    public const int MaxTags = 10;
+    public const int MaxLength = 20;
+
+    public static IEnumerable<string> List(string? tags) => (tags ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    /// <summary>整理標籤：去空白、去重複（不分大小寫）、限制長度與數量。</summary>
+    public static string Normalize(IEnumerable<string> tags)
+        => string.Join("\n", tags.Select(t => t.Trim()).Where(t => t.Length > 0).Select(t => t.Length > MaxLength ? t[..MaxLength] : t)
+            .DistinctBy(t => t.ToLowerInvariant()).Take(MaxTags));
+
+    public static string Add(string? tags, string tag) => Normalize(List(tags).Append(tag));
+
+    public static string Remove(string? tags, string tag) => Normalize(List(tags).Where(t => !t.Equals(tag.Trim(), StringComparison.OrdinalIgnoreCase)));
 }

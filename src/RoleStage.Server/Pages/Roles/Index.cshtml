@@ -8,6 +8,9 @@
 <div class="card" style="padding:10px 14px">
     <div class="row" style="align-items:center">
         <div style="flex:2"><input type="search" id="rl-q" placeholder="搜尋：名字、別名、標籤或人格裡的字" aria-label="搜尋角色" /></div>
+        <div style="flex:0 0 auto"><select id="rl-sort" aria-label="排序" style="width:auto;margin:0">
+            <option value="">依名字</option><option value="updated">最近更新的在前</option><option value="stages">參加場次多的在前</option><option value="tier">依等級</option>
+        </select></div>
         <div class="small muted" id="rl-count" style="flex:1"></div>
     </div>
     @if (Model.Tags.Count > 0)
@@ -35,7 +38,7 @@
     {
         var c = Model.CountOf(r.Id);
         var rt = Model.Tags.Where(t => r.Tags.Any(x => x.TagId == t.Id)).ToList();
-        <tr data-role="@r.Id" data-name="@r.Name" data-tags="@string.Join(",", rt.Select(t => t.Id))" data-stages="@Model.StageList(r.Id)"
+        <tr data-role="@r.Id" data-name="@r.Name" data-updated="@r.UpdatedAt.ToString("o")" data-nstages="@c.All" data-tier="@(r.Tier switch { "quick" => 0, "complex" => 2, _ => 1 })" data-tags="@string.Join(",", rt.Select(t => t.Id))" data-stages="@Model.StageList(r.Id)"
             data-search="@((r.Name + " " + string.Join(" ", r.AliasList()) + " " + string.Join(" ", rt.Select(t => t.Name)) + " " + r.Persona).ToLowerInvariant())">
             <td><input type="checkbox" name="ids" value="@r.Id" /></td>
             <td><span class="dot" style="background:@r.Color"></span><a href="/roles/edit/@r.Id">@r.Name</a></td>

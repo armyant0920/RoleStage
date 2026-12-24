@@ -167,6 +167,17 @@ public class ExportTests(TestFactory f) : IClassFixture<TestFactory>
         var two = await Html.PostFormListAsync(b, "/stages", "/stages?handler=batch", form);
         Assert.Equal("application/zip", two.Content.Headers.ContentType!.MediaType);
 
+        // 標籤：批次加上、移除；清單看得到、搜尋找得到
+        await Html.PostFormListAsync(b, "/stages", "/stages?handler=batch", [new("ids", id1.ToString()), new("ids", id2.ToString()), new("act", "addtag"), new("tag", "客戶訪談")]);
+        await Html.PostFormListAsync(b, "/stages", "/stages?handler=batch", [new("ids", id2.ToString()), new("act", "removetag"), new("tag", "客戶訪談")]);
+        Assert.Equal(("客戶訪談", ""), await f.DbAsync(async db => ((await db.Stages.SingleAsync(x => x.Id == id1)).Tags, (await db.Stages.SingleAsync(x => x.Id == id2)).Tags)));
+        var list = await b.GetStringAsync("/stages");
+        Assert.Contains("data-lt-tag=\"客戶訪談\"", list);
+        Assert.Contains("data-lt-f=\"source\"", list);
+        var byTag = await b.GetStringAsync("/stages?q=" + Uri.EscapeDataString("客戶訪談"));
+        Assert.Contains("/host/" + id1 + "\"", byTag);
+        Assert.DoesNotContain("/host/" + id2 + "\"", byTag);
+
         await Html.PostFormListAsync(b, "/stages", "/stages?handler=batch", [new("ids", id1.ToString()), new("act", "archive")]);
         Assert.DoesNotContain("/host/" + id1 + "\"", await b.GetStringAsync("/stages"));
         Assert.Contains("/host/" + id1 + "\"", await b.GetStringAsync("/stages?show=archived"));

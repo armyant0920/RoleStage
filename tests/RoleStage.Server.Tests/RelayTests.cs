@@ -566,6 +566,6 @@ public class RelayTests(TestFactory f) : IClassFixture<TestFactory>
         Assert.Equal("倉儲\n重要\n這個標籤名稱超過二十個字一定會被截斷的那", await f.DbAsync(db => db.RelayConversations.Where(c => c.Id == conv).Select(c => c.Tags).FirstAsync()));
         var html = await b.GetStringAsync(url);
         Assert.Contains("<option value=\"倉儲\">倉儲</option>", html);
-        Assert.Contains("data-tag-pill=\"ERP\"", html);
+        Assert.Contains("data-lt-tag=\"ERP\"", html);
     }
 }

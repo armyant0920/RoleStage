@@ -20,17 +20,52 @@
 }
 else
 {
-    <form method="post">
+    <form method="post" data-lt-scope>
         <input type="hidden" name="clientId" value="@Model.ClientId" />
-        <table>
-            <tr><th><input type="checkbox" checked onclick="document.querySelectorAll('input[name=ids]').forEach(x => x.checked = this.checked)" aria-label="全選" /></th><th>對話</th><th>處理方式</th><th>可以學的訊息</th><th>其中你自己打的</th><th>分身代答的（不拿來學）</th></tr>
+        <div class="list-tools">
+            <input type="search" placeholder="搜尋對話名稱" aria-label="搜尋對話" data-lt-q />
+            <select data-lt-f="mode" aria-label="依處理方式篩選">
+                <option value="">全部處理方式</option>
+                @foreach (var m in RoleStage.Server.Relay.RelayModes.All.Where(m => Model.Rows.Any(r => r.Mode == m.Mode))) { <option value="@m.Mode">@m.Name</option> }
+            </select>
+            <select data-lt-f="group" aria-label="依類型篩選"><option value="">群組與私訊</option><option value="1">只看群組</option><option value="0">只看私訊</option></select>
+            @if (Model.AllTags.Count > 0)
+            {
+                <select data-lt-f="tags" aria-label="依標籤篩選"><option value="">全部標籤</option><option value="-">沒有標籤</option>@foreach (var tg in Model.AllTags) { <option value="@tg">@tg</option> }</select>
+            }
+            <label class="chk" style="margin:0"><input type="checkbox" data-lt-f="mine" /><span>只看有你自己打的</span></label>
+            <select data-lt-sort aria-label="排序">
+                <option value="mine:num:desc,count:num:desc">你說得多的在前</option><option value="count:num:desc">訊息多的在前</option><option value="order:num">照 Team+ 列表（最近的在前）</option><option value="name:text">依名稱</option>
+            </select>
+            <span class="small muted" data-lt-count></span>
+        </div>
+        <table data-lt="relay-learn">
+            <tr><th><input type="checkbox" data-lt-all aria-label="全選看得到的對話" /></th><th>對話</th><th>處理方式</th><th>可以學的訊息</th><th>其中你自己打的</th><th>分身代答的（不拿來學）</th></tr>
             @foreach (var r in Model.Rows)
             {
-                <tr><td><input type="checkbox" name="ids" value="@r.Id" checked /></td><td>@r.Name <span class="small muted">@(r.IsGroup ? "群組" : "私訊")</span></td>
+                <tr data-lt-row data-name="@r.Name" data-mode="@r.Mode" data-group="@(r.IsGroup ? 1 : 0)" data-tags="@string.Join("\n", r.Tags)" data-count="@r.Count" data-mine="@r.Mine" data-order="@r.Order">
+                    <td><input type="checkbox" name="ids" value="@r.Id" /></td>
+                    <td>@r.Name <span class="small muted">@(r.IsGroup ? "群組" : "私訊")</span>@foreach (var tg in r.Tags) { <button type="button" class="pill tag-pill" data-lt-tag="@tg" title="只看這個標籤">@tg</button> }</td>
                     <td class="small">@RoleStage.Server.Relay.RelayModes.Of(r.Mode).Name</td><td>@r.Count</td><td>@r.Mine</td><td class="muted">@r.Ai</td></tr>
             }
         </table>
+        <p class="small" data-learn-picked></p>
         <p class="small muted">每個對話最多帶最近 @RoleStage.Server.Pages.Relay.LearnModel.PerConversation 則。你說得越多、越有內容的對話，學到的越多；只有「好」「收到」的對話幫助不大。</p>
-        <div class="actions"><button class="primary">分析</button></div>
+        <div class="actions"><button class="primary">分析勾選的對話</button></div>
     </form>
+}
+@section Scripts {
+<script src="~/js/listtools.js" asp-append-version="true"></script>
+<script>
+(function () {
+  const table = document.querySelector('table[data-lt]');
+  if (!table) return;
+  const show = n => {
+    document.querySelector('[data-learn-picked]').textContent = n ? '已勾選 ' + n + ' 個對話' : '勾選要分析的對話（可以先篩選，再勾表頭全選看得到的）';
+    document.querySelector('form[data-lt-scope] button.primary').disabled = n === 0;
+  };
+  table.addEventListener('lt:change', e => show(e.detail.picked));
+  show(table.querySelectorAll('input[name=ids]:checked').length);
+})();
+</script>
 }

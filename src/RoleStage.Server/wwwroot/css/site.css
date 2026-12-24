@@ -35,7 +35,7 @@ button.sm,.btn.sm{padding:3px 9px;font-size:13px}
 .secret{font-family:ui-monospace,Consolas,monospace;background:#fff8e1;border:1px dashed #e0b84a;padding:8px 10px;border-radius:6px;word-break:break-all}
 code,pre{font-family:ui-monospace,Consolas,"Cascadia Mono",monospace;font-size:13px}
 pre{background:#f3f4f6;border:1px solid var(--line);border-radius:8px;padding:10px 12px;white-space:pre-wrap;word-break:break-word;max-height:70vh;overflow:auto}
-.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;background:#eef1f5;color:#4a5568}
+.pill{display:inline-block;white-space:nowrap;padding:1px 8px;border-radius:999px;font-size:12px;background:#eef1f5;color:#4a5568}
 .pill.on{background:#e3f4ec;color:#0c5f48}.pill.off{background:#f3e6e6;color:#8f1d1d}.pill.busy{background:#fff4dc;color:#8a5600}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;vertical-align:middle;margin-right:4px}
 .grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
@@ -100,9 +100,13 @@ label.tagpick{display:inline-flex;align-items:center;gap:5px;font-weight:normal;
 button.ri{border:none;background:none;color:var(--acc);padding:0 4px;font-size:14px;line-height:1;cursor:pointer}
 button.ri:hover{color:#0b4f8f}
 tr.fresh td{background:#e8f6ee;transition:background 1s}
-/* 代答：對話列表的篩選列、批次設定列、標籤 */
-.relay-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
-.relay-filters input[type=search],.relay-filters select{width:auto;max-width:280px;margin:0}
+/* 清單工具列（listtools.js）、代答的批次設定列、標籤 */
+.list-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+.list-tools input[type=search],.list-tools select{width:auto;max-width:280px;margin:0}
 .relay-batch{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px;padding:6px 10px;background:#f7f9fc;border:1px solid #e3e8ef;border-radius:8px}
 .relay-batch select,.relay-batch input{width:auto;margin:0}
 .tag-pill{border:0;cursor:pointer;margin-left:4px;background:#e8eefb;color:#2c4f9e}
+/* 送出後捲回原位時，結果訊息浮在畫面上方 */
+.flash-float{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:1000;min-width:280px;max-width:90vw;cursor:pointer;transition:opacity .5s;box-shadow:0 6px 20px rgba(0,0,0,.15);border-radius:8px}
+.flash-float .alert{margin:0}
+.flash-float.gone{opacity:0}

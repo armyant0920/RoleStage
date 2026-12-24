@@ -38,8 +38,8 @@
     }
 </header>
 <main class="@(ViewData["Wide"] is true ? "wide" : "")">
-    @if (TempData["Flash"] is string flash) { <div class="alert ok">@flash</div> }
-    @if (TempData["FlashErr"] is string flashErr) { <div class="alert err">@flashErr</div> }
+    @if (TempData["Flash"] is string flash) { <div class="alert ok" data-flash>@flash</div> }
+    @if (TempData["FlashErr"] is string flashErr) { <div class="alert err" data-flash>@flashErr</div> }
     @RenderBody()
 </main>
 @await RenderSectionAsync("Scripts", required: false)
@@ -58,6 +58,30 @@ document.addEventListener('submit', e => {
 });
 // 伺服器存的是 UTC：有 data-utc 的元素改顯示成這台電腦的當地時間
 document.querySelectorAll('[data-utc]').forEach(e => { const d = new Date(e.dataset.utc); if (!isNaN(d)) e.textContent = d.toLocaleString('zh-TW', { hour12: false }); });
+// 送出表單（包括選單改了就送出的）後回到同一頁時，捲回原本的位置，不跳回最上面；
+// 這時頁面上方的結果訊息另外浮在畫面上方幾秒，免得看不到
+(function () {
+  const KEY = 'rs-scroll';
+  window.addEventListener('pagehide', () => {
+    try { sessionStorage.setItem(KEY, JSON.stringify({ path: location.pathname, y: window.scrollY, t: Date.now() })); } catch (e) { }
+  });
+  let s = null;
+  try { s = JSON.parse(sessionStorage.getItem(KEY) || 'null'); sessionStorage.removeItem(KEY); } catch (e) { }
+  if (!s || s.path !== location.pathname || location.hash || Date.now() - s.t > 60000 || s.y < 50) return;
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+  const go = () => window.scrollTo(0, s.y);
+  go();
+  window.addEventListener('load', go);
+  const flashes = [...document.querySelectorAll('[data-flash]')];
+  if (flashes.length === 0) return;
+  const box = document.createElement('div');
+  box.className = 'flash-float';
+  flashes.forEach(f => box.appendChild(f.cloneNode(true)));
+  box.addEventListener('click', () => box.remove());
+  document.body.appendChild(box);
+  setTimeout(() => box.classList.add('gone'), 5000);
+  setTimeout(() => box.remove(), 5600);
+})();
 // 按上一頁回來時，瀏覽器可能保留停用的狀態
 window.addEventListener('pageshow', e => {
   if (!e.persisted) return;

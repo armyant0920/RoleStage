@@ -66,7 +66,7 @@ public class IndexModel(RoleStageDb db, RelayService relay, RelayLearn learn, Ti
             else TempData["FlashErr"] = "沒有準備：還有沒處理的學習建議，或沒有新的訊息可以學（分身代答的不算）";
         }
         catch (StageException e) { TempData["FlashErr"] = e.Message; }
-        return Redirect("/relay?clientId=" + clientId + "#learn");
+        return Redirect("/relay?clientId=" + clientId);
     }
 
     public async Task<IActionResult> OnPostDismissAsync(int clientId, int id)
@@ -79,7 +79,7 @@ public class IndexModel(RoleStageDb db, RelayService relay, RelayLearn learn, Ti
             await db.SaveChangesAsync();
             TempData["Flash"] = "已略過這個學習建議（那些訊息之後不會再被準備成建議）";
         }
-        return Redirect("/relay?clientId=" + clientId + "#learn");
+        return Redirect("/relay?clientId=" + clientId);
     }
 
     public async Task<IActionResult> OnPostSettingsAsync(int clientId, int? roleId, int autoDelaySeconds, int hourlyCap, bool paused, bool autoLearn)
@@ -136,7 +136,7 @@ public class IndexModel(RoleStageDb db, RelayService relay, RelayLearn learn, Ti
         if (c == null) return NotFound();
         c.Mode = Enum.IsDefined(mode) ? mode : RelayMode.Record;
         await db.SaveChangesAsync();
-        return Redirect("/relay?clientId=" + c.ClientId + "#c" + c.Id);
+        return Redirect("/relay?clientId=" + c.ClientId);
     }
 
     public async Task<IActionResult> OnPostDraftAsync(int clientId, long id, string act, string? text)

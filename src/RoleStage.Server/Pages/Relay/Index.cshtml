@@ -95,23 +95,24 @@ else
     </div>
 
     <h2>對話（@Model.Conversations.Count）</h2>
-    <div class="relay-filters">
-        <input type="search" placeholder="搜尋對話名稱" aria-label="搜尋對話" data-f="q" />
-        <select data-f="mode" aria-label="依處理方式篩選">
+    <div data-lt-scope>
+    <div class="list-tools">
+        <input type="search" placeholder="搜尋對話名稱" aria-label="搜尋對話" data-lt-q />
+        <select data-lt-f="mode" aria-label="依處理方式篩選">
             <option value="">全部處理方式</option>
-            <option value="reading">處理中（只讀不回、寫草稿、自動送出）</option>
+            <option value="ReadOnly|Draft|Auto">處理中（只讀不回、寫草稿、自動送出）</option>
             @foreach (var m in RoleStage.Server.Relay.RelayModes.All) { <option value="@m.Mode">@m.Name</option> }
         </select>
-        <select data-f="kind" aria-label="依類型篩選"><option value="">群組與個人</option><option value="1">只看群組</option><option value="0">只看個人</option></select>
-        <select data-f="tag" aria-label="依標籤篩選">
+        <select data-lt-f="group" aria-label="依類型篩選"><option value="">群組與個人</option><option value="1">只看群組</option><option value="0">只看個人</option></select>
+        <select data-lt-f="tags" aria-label="依標籤篩選">
             <option value="">全部標籤</option><option value="-">沒有標籤</option>
             @foreach (var tg in Model.AllTags) { <option value="@tg">@tg</option> }
         </select>
-        <label class="chk" style="margin:0"><input type="checkbox" data-f="unread" /><span>只看有未讀</span></label>
-        <select data-f="sort" aria-label="排序">
-            <option value="">處理中的在前</option><option value="order">照 Team+ 列表（最近的在前）</option><option value="name">依名稱</option><option value="mode">依處理方式</option>
+        <label class="chk" style="margin:0"><input type="checkbox" data-lt-f="unread" /><span>只看有未讀</span></label>
+        <select data-lt-sort aria-label="排序">
+            <option value="rank:num,order:num">處理中的在前</option><option value="order:num">照 Team+ 列表（最近的在前）</option><option value="name:text">依名稱</option><option value="moderank:num,order:num">依處理方式</option>
         </select>
-        <span class="small muted" data-shown></span>
+        <span class="small muted" data-lt-count></span>
     </div>
     <form method="post" asp-page-handler="batch" id="batch" class="relay-batch">
         <input type="hidden" name="clientId" value="@Model.Client.Id" />
@@ -122,15 +123,16 @@ else
         <button name="act" value="addtag">加標籤</button><button name="act" value="removetag">移除標籤</button>
         <datalist id="relay-tags">@foreach (var tg in Model.AllTags) { <option value="@tg"></option> }</datalist>
     </form>
-    <table class="relay-convs">
-        <tr><th style="width:28px"><input type="checkbox" data-pick-all aria-label="全選看得到的對話" /></th><th>對話</th><th>最後一則（列表上看到的）</th><th style="width:8.5em">處理方式</th><th></th></tr>
+    <table class="relay-convs" data-lt="relay-convs">
+        <tr><th style="width:28px"><input type="checkbox" data-lt-all aria-label="全選看得到的對話" /></th><th>對話</th><th>最後一則（列表上看到的）</th><th style="width:8.5em">處理方式</th><th></th></tr>
         @foreach (var c in Model.Conversations)
         {
             var tags = c.TagList().ToList();
-            <tr id="c@(c.Id)" data-name="@c.Name" data-mode="@c.Mode" data-group="@(c.IsGroup ? 1 : 0)" data-unread="@c.Unread" data-order="@c.ListOrder" data-tags="@string.Join("\n", tags)">
+            <tr id="c@(c.Id)" data-lt-row data-name="@c.Name" data-mode="@c.Mode" data-group="@(c.IsGroup ? 1 : 0)" data-unread="@c.Unread" data-order="@c.ListOrder" data-tags="@string.Join("\n", tags)"
+                data-rank="@(RoleStage.Server.Relay.RelayModes.Reads(c.Mode) ? 0 : c.Mode == RelayMode.Ignore ? 2 : 1)" data-moderank="@(c.Mode switch { RelayMode.Auto => 0, RelayMode.Draft => 1, RelayMode.ReadOnly => 2, RelayMode.Record => 3, _ => 4 })">
                 <td><input type="checkbox" name="ids" value="@c.Id" form="batch" aria-label="勾選 @c.Name" /></td>
                 <td><a href="/relay/conv/@c.Id">@(c.Name.Length > 0 ? c.Name : c.Key)</a> <span class="small muted">@(c.IsGroup ? "群組" : "個人")</span>@if (c.Unread > 0) { <span class="pill busy">@c.Unread</span> }
-                    @foreach (var tg in tags) { <button type="button" class="pill tag-pill" data-tag-pill="@tg" title="只看這個標籤">@tg</button> }</td>
+                    @foreach (var tg in tags) { <button type="button" class="pill tag-pill" data-lt-tag="@tg" title="只看這個標籤">@tg</button> }</td>
                 <td class="small">@c.Preview <span class="muted">@c.PreviewTime</span>
                     @if (Model.Activity.TryGetValue(c.Key, out var act)) { <div><b>現在：</b>@act</div> }</td>
                 <td>
@@ -146,74 +148,26 @@ else
         }
         @if (Model.Conversations.Count == 0) { <tr><td colspan="5" class="muted">還沒有對話。打開 Team+ 網頁版，擴充功能會把對話列表送過來。</td></tr> }
     </table>
+    </div>
 }
 @section Scripts {
+<script src="~/js/listtools.js" asp-append-version="true"></script>
 <script>
 (function () {
-  // 對話列表：篩選、排序（記在這台電腦的瀏覽器）、勾選後批次設定
+  // 對話列表的篩選與排序在 listtools.js；這裡只處理勾選後的批次設定
   const table = document.querySelector('table.relay-convs');
   if (table) {
-    const KEY = 'rs-relay-filters';
-    const ctl = {};
-    document.querySelectorAll('[data-f]').forEach(el => { ctl[el.dataset.f] = el; });
-    const rows = [...table.querySelectorAll('tr[data-name]')];
-    const READING = ['ReadOnly', 'Draft', 'Auto'];
-    const MODE_ORDER = ['Auto', 'Draft', 'ReadOnly', 'Record', 'Ignore'];
-    const val = k => ctl[k].type === 'checkbox' ? ctl[k].checked : ctl[k].value;
-    try {
-      const saved = JSON.parse(localStorage.getItem(KEY) || '{}');
-      for (const k in saved) if (ctl[k]) { if (ctl[k].type === 'checkbox') ctl[k].checked = !!saved[k]; else if ([...(ctl[k].options || [1])].some(o => o.value === undefined || o.value === saved[k])) ctl[k].value = saved[k]; }
-    } catch (e) { }
-    function apply() {
-      const q = val('q').trim().toLowerCase(), mode = val('mode'), kind = val('kind'), tag = val('tag'), unread = val('unread'), sort = val('sort');
-      const state = {};
-      for (const k in ctl) state[k] = val(k);
-      localStorage.setItem(KEY, JSON.stringify(state));
-      let shown = 0;
-      for (const tr of rows) {
-        const d = tr.dataset, tags = d.tags ? d.tags.split('\n') : [];
-        const ok = (!q || d.name.toLowerCase().includes(q))
-          && (!mode || (mode === 'reading' ? READING.includes(d.mode) : d.mode === mode))
-          && (!kind || d.group === kind)
-          && (!tag || (tag === '-' ? tags.length === 0 : tags.includes(tag)))
-          && (!unread || +d.unread > 0);
-        tr.hidden = !ok;
-        if (!ok) { const cb = tr.querySelector('input[name=ids]'); if (cb) cb.checked = false; } else shown++;
-      }
-      const reading = tr => READING.includes(tr.dataset.mode) ? 0 : tr.dataset.mode === 'Ignore' ? 2 : 1;
-      const cmp = {
-        '': (a, b) => reading(a) - reading(b) || +a.dataset.order - +b.dataset.order,
-        order: (a, b) => +a.dataset.order - +b.dataset.order,
-        name: (a, b) => a.dataset.name.localeCompare(b.dataset.name, 'zh-Hant'),
-        mode: (a, b) => MODE_ORDER.indexOf(a.dataset.mode) - MODE_ORDER.indexOf(b.dataset.mode) || +a.dataset.order - +b.dataset.order,
-      }[sort] || ((a, b) => 0);
-      rows.slice().sort(cmp).forEach(tr => table.tBodies[0].appendChild(tr));
-      document.querySelector('[data-shown]').textContent = shown === rows.length ? '' : '顯示 ' + shown + ' / ' + rows.length + ' 個';
-      picked();
-    }
-    function picked() {
-      const n = table.querySelectorAll('input[name=ids]:checked').length;
+    const picked = n => {
       document.querySelector('[data-picked]').textContent = n ? '已勾選 ' + n + ' 個對話：' : '勾選對話後可以一次設定';
       document.querySelectorAll('#batch button').forEach(b => { b.disabled = n === 0; });
-    }
-    Object.values(ctl).forEach(el => el.addEventListener(el.type === 'search' ? 'input' : 'change', apply));
-    table.addEventListener('change', e => { if (e.target.name === 'ids') picked(); });
-    document.querySelector('[data-pick-all]').addEventListener('change', e => {
-      rows.forEach(tr => { if (!tr.hidden) tr.querySelector('input[name=ids]').checked = e.target.checked; });
-      picked();
-    });
-    table.addEventListener('click', e => {
-      const p = e.target.closest('[data-tag-pill]');
-      if (!p) return;
-      ctl.tag.value = p.dataset.tagPill;
-      apply();
-    });
+    };
+    table.addEventListener('lt:change', e => picked(e.detail.picked));
+    picked(table.querySelectorAll('input[name=ids]:checked').length);
     document.getElementById('batch').addEventListener('submit', e => {
       const act = e.submitter && e.submitter.value;
       if ((act === 'addtag' || act === 'removetag') && !e.target.tag.value.trim()) { e.preventDefault(); alert('請輸入標籤'); }
       if (act === 'mode' && !e.target.mode.value) { e.preventDefault(); alert('請先選要設成哪一種處理方式'); }
     });
-    apply();
   }
   document.querySelectorAll('[data-relay-status]').forEach(el => {
     const m = el.textContent.match(/最後連線 (\S+)/);

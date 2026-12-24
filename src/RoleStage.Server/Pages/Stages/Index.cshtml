@@ -9,7 +9,7 @@
 </div>
 @if (Model.Error != null) { <div class="alert err">@Model.Error</div> }
 <form method="get" class="actions" style="margin:0 0 12px">
-    <input type="text" name="q" value="@Model.Q" placeholder="搜尋名稱、場景、角色" style="max-width:280px" />
+    <input type="text" name="q" value="@Model.Q" placeholder="搜尋名稱、場景、角色、標籤" style="max-width:280px" />
     <select name="show" style="width:auto">
         <option value="" selected="@(string.IsNullOrEmpty(Model.Show))">全部（不含封存）</option>
         <option value="open" selected="@(Model.Show == "open")">進行中</option>
@@ -18,14 +18,29 @@
     </select>
     <button>篩選</button>
 </form>
-<form method="post" asp-page-handler="batch" asp-route-show="@Model.Show" asp-route-q="@Model.Q" id="batch">
-<table>
-    <tr><th style="width:28px"><input type="checkbox" id="all" title="全選" /></th><th>名稱</th><th>來源</th><th>狀態</th><th>角色</th><th>訊息</th><th>最後更新</th></tr>
+<form method="post" asp-page-handler="batch" asp-route-show="@Model.Show" asp-route-q="@Model.Q" id="batch" data-lt-scope>
+@if (Model.Stages.Count > 0)
+{
+    <div class="list-tools">
+        <select data-lt-f="source" aria-label="依來源篩選"><option value="">全部來源</option>@foreach (var src in Model.Sources) { <option value="@src">@src</option> }</select>
+        @if (Model.AllTags.Count > 0)
+        {
+            <select data-lt-f="tags" aria-label="依標籤篩選"><option value="">全部標籤</option><option value="-">沒有標籤</option>@foreach (var tg in Model.AllTags) { <option value="@tg">@tg</option> }</select>
+        }
+        <select data-lt-sort aria-label="排序">
+            <option value="last:text:desc">最近有動靜的在前</option><option value="name:text">依名稱</option><option value="msgs:num:desc">訊息多的在前</option><option value="id:num:desc">新建的在前</option>
+        </select>
+        <span class="small muted" data-lt-count></span>
+        <span class="small muted">（上面的搜尋與狀態會重新查詢；這一列的篩選與排序只套用在列出的場次）</span>
+    </div>
+}
+<table data-lt="stages">
+    <tr><th style="width:28px"><input type="checkbox" data-lt-all title="全選看得到的場次" /></th><th>名稱</th><th>來源</th><th>狀態</th><th>角色</th><th>訊息</th><th>最後更新</th></tr>
     @foreach (var s in Model.Stages)
     {
-        <tr>
+        <tr data-lt-row data-name="@s.Name" data-source="@s.Source" data-tags="@string.Join("\n", s.Tags)" data-msgs="@s.Messages" data-last="@(s.LastAt?.ToString("o"))" data-id="@s.Id">
             <td><input type="checkbox" name="ids" value="@s.Id" /></td>
-            <td><a href="/host/@s.Id">@s.Name</a><div class="small muted">#@s.Id@(s.ExternalRef != null ? "　外部編號 " + s.ExternalRef : "")</div></td>
+            <td><a href="/host/@s.Id">@s.Name</a>@foreach (var tg in s.Tags) { <button type="button" class="pill tag-pill" data-lt-tag="@tg" title="只看這個標籤">@tg</button> }<div class="small muted">#@s.Id@(s.ExternalRef != null ? "　外部編號 " + s.ExternalRef : "")</div></td>
             <td class="small">@(s.ClientName ?? "管理頁")</td>
             <td>@if (s.Archived) { <span class="pill">封存</span> } else if (s.Status == StageStatus.Open) { <span class="pill on">進行中</span> } else { <span class="pill">已散會</span> }</td>
             <td class="small">@s.Roles</td>
@@ -38,6 +53,9 @@
 <div class="card" style="margin-top:12px">
     <div class="actions" style="margin-top:0">
         <span class="small muted" id="nsel">勾選場次後：</span>
+        <input name="tag" list="stage-tags" placeholder="標籤" maxlength="@TagText.MaxLength" aria-label="標籤" style="max-width:120px;width:auto;margin:0" />
+        <datalist id="stage-tags">@foreach (var tg in Model.AllTags) { <option value="@tg"></option> }</datalist>
+        <button name="act" value="addtag">加標籤</button><button name="act" value="removetag">移除標籤</button>
         <button name="act" value="markdown" data-nobusy>匯出對話（Markdown）</button>
         <button name="act" value="backup" data-nobusy>完整備份（JSON）</button>
         @if (Model.Show == "archived") { <button name="act" value="unarchive">取消封存</button> } else { <button name="act" value="archive">封存</button> }
@@ -55,8 +73,17 @@
     <p class="small muted" style="margin:8px 0 0">完整備份是「多角色模擬」成品的格式（multi-role-chat），含角色庫的所有角色與勾選的場次，可以在成品或另一台 RoleStage 匯入。</p>
 </div>
 </form>
+<script src="~/js/listtools.js" asp-append-version="true"></script>
 <script>
-document.getElementById('all').addEventListener('change', e => document.querySelectorAll('#batch input[name=ids]').forEach(x => { x.checked = e.target.checked; }));
+(function () {
+  const t = document.querySelector('table[data-lt=stages]');
+  const show = n => { document.getElementById('nsel').textContent = n ? '已勾選 ' + n + ' 場：' : '勾選場次後：'; };
+  t.addEventListener('lt:change', e => show(e.detail.picked));
+  document.getElementById('batch').addEventListener('submit', e => {
+    const act = e.submitter && e.submitter.value;
+    if ((act === 'addtag' || act === 'removetag') && !e.target.tag.value.trim()) { e.preventDefault(); alert('請輸入標籤'); }
+  });
+})();
 </script>
 
 <h2 id="import">匯入</h2>

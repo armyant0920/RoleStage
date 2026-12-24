@@ -15,7 +15,10 @@ namespace RoleStage.Server.Pages.Relay;
 public class LearnModel(RoleStageDb db, PendingImports pending, RoleStage.Server.Relay.RelayLearn learn) : PageModel
 {
     /// <summary>Count：可以學的訊息；Mine：其中你自己打的；Ai：分身代答的（不拿來學）。</summary>
-    public sealed record Row(int Id, string Name, bool IsGroup, RelayMode Mode, int Count, int Mine, int Ai);
+    public sealed record Row(int Id, string Name, bool IsGroup, RelayMode Mode, int Count, int Mine, int Ai, List<string> Tags, int Order);
+
+    /// <summary>這些對話用過的標籤（篩選用）。</summary>
+    public List<string> AllTags => Rows.SelectMany(r => r.Tags).DistinctBy(t => t.ToLowerInvariant()).Order(StringComparer.Ordinal).ToList();
 
     public const int PerConversation = RoleStage.Server.Relay.RelayLearn.PerConversation;
 
@@ -50,7 +53,7 @@ public class LearnModel(RoleStageDb db, PendingImports pending, RoleStage.Server
             }).ToListAsync();
         Rows = convs.Select(c => (c, n: counts.FirstOrDefault(x => x.Key == c.StageId)))
             .Where(x => x.n != null && x.n.Human + x.n.Mine > 0)
-            .Select(x => new Row(x.c.Id, x.c.Name, x.c.IsGroup, x.c.Mode, x.n!.Human + x.n.Mine, x.n.Mine, x.n.Ai))
+            .Select(x => new Row(x.c.Id, x.c.Name, x.c.IsGroup, x.c.Mode, x.n!.Human + x.n.Mine, x.n.Mine, x.n.Ai, x.c.TagList().ToList(), x.c.ListOrder))
             .OrderByDescending(r => r.Mine).ThenByDescending(r => r.Count).ToList();
     }
 

@@ -9,7 +9,15 @@ namespace RoleStage.Server.Pages.Stages;
 
 public class IndexModel(RoleStageDb db, StageService stages, StageExport export, RoleLibrary lib, PendingImports pending) : PageModel
 {
-    public sealed record Row(int Id, string Name, string? ExternalRef, string? ClientName, StageStatus Status, bool Archived, string Roles, int Messages, DateTime? LastAt);
+    public sealed record Row(int Id, string Name, string? ExternalRef, string? ClientName, StageStatus Status, bool Archived, string Roles, int Messages, DateTime? LastAt, List<string> Tags)
+    {
+        /// <summary>來源：建立的用戶端名稱，管理頁建立的是「管理頁」。</summary>
+        public string Source => ClientName ?? "管理頁";
+    }
+
+    /// <summary>列出的場次用過的標籤與來源（篩選用）。</summary>
+    public List<string> AllTags => Stages.SelectMany(s => s.Tags).DistinctBy(t => t.ToLowerInvariant()).Order(StringComparer.Ordinal).ToList();
+    public List<string> Sources => Stages.Select(s => s.Source).Distinct().Order(StringComparer.Ordinal).ToList();
 
     /// <summary>搜尋名稱、場景或角色。</summary>
     [BindProperty(SupportsGet = true)] public string? Q { get; set; }
@@ -34,7 +42,7 @@ public class IndexModel(RoleStageDb db, StageService stages, StageExport export,
         if (!string.IsNullOrWhiteSpace(Q))
         {
             var k = Q.Trim();
-            q = q.Where(s => s.Name.Contains(k) || s.Topic.Contains(k) || (s.ExternalRef != null && s.ExternalRef.Contains(k)) || s.Roles.Any(r => r.Role.Name.Contains(k)));
+            q = q.Where(s => s.Name.Contains(k) || s.Topic.Contains(k) || s.Tags.Contains(k) || (s.ExternalRef != null && s.ExternalRef.Contains(k)) || s.Roles.Any(r => r.Role.Name.Contains(k)));
         }
         var list = await q.OrderByDescending(s => s.UpdatedAt).Take(300).ToListAsync();
         var ids = list.Select(s => s.Id).ToList();
@@ -42,7 +50,7 @@ public class IndexModel(RoleStageDb db, StageService stages, StageExport export,
             .Select(g => new { g.Key, N = g.Count(), Last = g.Max(m => m.CreatedAt) }).ToDictionaryAsync(x => x.Key);
         Stages = list.Select(s => new Row(s.Id, s.Name, s.ExternalRef, s.ClientId is int c && clients.TryGetValue(c, out var n) ? n : null, s.Status, s.Archived,
             string.Join("、", s.Roles.OrderBy(r => r.Position).Select(r => r.Role.Name)),
-            counts.TryGetValue(s.Id, out var x) ? x.N : 0, counts.TryGetValue(s.Id, out var y) ? y.Last : s.UpdatedAt)).ToList();
+            counts.TryGetValue(s.Id, out var x) ? x.N : 0, counts.TryGetValue(s.Id, out var y) ? y.Last : s.UpdatedAt, TagText.List(s.Tags).ToList())).ToList();
     }
 
     /// <summary>載入範例：4 個虛構角色與一場討論（成品的 loadDemo）。</summary>
@@ -54,7 +62,7 @@ public class IndexModel(RoleStageDb db, StageService stages, StageExport export,
     }
 
     /// <summary>勾選的場次：匯出對話（Markdown，多場時打包成 zip）、完整備份、封存、取消封存、刪除。</summary>
-    public async Task<IActionResult> OnPostBatchAsync(int[] ids, string? act, bool sys, bool thoughts, bool briefs, bool docs, bool reports, bool retracted)
+    public async Task<IActionResult> OnPostBatchAsync(int[] ids, string? act, bool sys, bool thoughts, bool briefs, bool docs, bool reports, bool retracted, string? tag)
     {
         var ct = HttpContext.RequestAborted;
         ids = ids.Distinct().ToArray();
@@ -86,6 +94,18 @@ public class IndexModel(RoleStageDb db, StageService stages, StageExport export,
             }
             case "backup":
                 return File(System.Text.Encoding.UTF8.GetBytes(await export.BackupAsync(ids, ct)), "application/json; charset=utf-8", "multi-role-chat-" + DateTime.UtcNow.ToString("yyyy-MM-dd") + ".json");
+            case "addtag":
+            case "removetag":
+            {
+                tag = (tag ?? "").Trim();
+                if (tag.Length == 0) { TempData["FlashErr"] = "請輸入標籤"; break; }
+                if (tag.Length > TagText.MaxLength) tag = tag[..TagText.MaxLength];
+                var rows = await db.Stages.Where(s => ids.Contains(s.Id)).ToListAsync(ct);
+                foreach (var s in rows) s.Tags = act == "addtag" ? TagText.Add(s.Tags, tag) : TagText.Remove(s.Tags, tag);
+                await db.SaveChangesAsync(ct);
+                TempData["Flash"] = rows.Count + " 場" + (act == "addtag" ? "加上" : "移除") + "標籤「" + tag + "」";
+                break;
+            }
             case "archive":
             case "unarchive":
                 await db.Stages.Where(s => ids.Contains(s.Id)).ExecuteUpdateAsync(x => x.SetProperty(s => s.Archived, act == "archive"), ct);
