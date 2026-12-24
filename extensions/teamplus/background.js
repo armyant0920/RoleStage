@@ -1,8 +1,17 @@
-// RoleStage 代答（Team+）：背景。替內容腳本呼叫 RoleStage（帶金鑰，不受頁面的 CSP 與 CORS 限制），
-// 並依設定把內容腳本註冊到 Team+ 網頁版的網址。
+// RoleStage 擴充功能：背景。替內容腳本呼叫 RoleStage（帶金鑰，不受頁面的 CSP 與 CORS 限制），
+// 並依設定把內容腳本（共用核心加上該平台的轉接程式）註冊到各平台網頁版的網址。
 'use strict';
 
-const SCRIPT_ID = 'rs-teamplus';
+const SCRIPT_PREFIX = 'rs-';
+/** 有轉接程式（adapters/<代號>.js）的平台。 */
+const ADAPTERS = ['teamplus'];
+
+/** 設定的平台網站；舊版只有 tpUrl（Team+）。 */
+async function sites() {
+  const v = await chrome.storage.local.get(['sites', 'tpUrl']);
+  if (Array.isArray(v.sites)) return v.sites.filter(s => s && s.platform && s.url);
+  return v.tpUrl ? [{ platform: 'teamplus', url: v.tpUrl }] : [];
+}
 
 /** 網址的「協定://主機/*」（不含連接埠：Chrome 的比對規則不分連接埠）。 */
 function pattern(url) {
@@ -11,13 +20,21 @@ function pattern(url) {
 }
 
 async function register() {
-  const { tpUrl } = await chrome.storage.local.get('tpUrl');
-  try { await chrome.scripting.unregisterContentScripts({ ids: [SCRIPT_ID] }); } catch (e) { /* 還沒註冊過 */ }
-  if (!tpUrl) return { ok: false, error: '還沒有設定 Team+ 網址' };
-  const p = pattern(tpUrl);
-  if (!(await chrome.permissions.contains({ origins: [p] }))) return { ok: false, error: '還沒有允許存取 ' + p };
-  await chrome.scripting.registerContentScripts([{ id: SCRIPT_ID, matches: [p], js: ['sanitize.js', 'content.js'], runAt: 'document_idle' }]);
-  return { ok: true };
+  const old = (await chrome.scripting.getRegisteredContentScripts()).map(s => s.id).filter(id => id.startsWith(SCRIPT_PREFIX));
+  if (old.length) await chrome.scripting.unregisterContentScripts({ ids: old });
+  const list = await sites();
+  if (list.length === 0) return { ok: false, error: '還沒有設定平台的網址' };
+  const errors = [];
+  const scripts = [];
+  for (const [i, s] of list.entries()) {
+    if (!ADAPTERS.includes(s.platform)) { errors.push(s.platform + ' 還沒有轉接程式'); continue; }
+    let p;
+    try { p = pattern(s.url); } catch (e) { errors.push('網址不正確：' + s.url); continue; }
+    if (!(await chrome.permissions.contains({ origins: [p] }))) { errors.push('還沒有允許存取 ' + p); continue; }
+    scripts.push({ id: SCRIPT_PREFIX + s.platform + '-' + i, matches: [p], js: ['sanitize.js', 'adapters/' + s.platform + '.js', 'content.js'], runAt: 'document_idle' });
+  }
+  if (scripts.length) await chrome.scripting.registerContentScripts(scripts);
+  return errors.length ? { ok: scripts.length > 0, error: errors.join('；') } : { ok: true };
 }
 
 async function callApi(method, path, body) {

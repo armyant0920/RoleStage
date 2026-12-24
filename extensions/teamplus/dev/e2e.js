@@ -35,9 +35,14 @@ async function until(f, ms, what) { const end = Date.now() + ms; while (Date.now
   await Promise.all([rs.waitForURL(/\/roles(\?|$)/), rs.click('button.primary:has-text("儲存")')]);
 
   // 擴充功能的設定頁
+  // 舊版設定只有 Team+ 網址（tpUrl）：設定頁把它搬成平台清單的第一個
+  await sw.evaluate(() => chrome.storage.local.set({ tpUrl: 'https://old-teamplus.example/' }));
   const opt = await ctx.newPage();
   await opt.goto('chrome-extension://' + extId + '/options.html');
-  await opt.fill('#rsUrl', RS); await opt.fill('#key', key); await opt.fill('#tpUrl', TP); await opt.check('#allowSwitch');
+  await opt.waitForSelector('#sites [data-url]');
+  ok(await opt.inputValue('#sites [data-url]') === 'https://old-teamplus.example/' && await opt.inputValue('#sites [data-platform]') === 'teamplus', '舊的 Team+ 網址搬進平台清單');
+  ok(await opt.locator('#sites option[value=threads][disabled]').count() === 1, '規劃中的平台不能選');
+  await opt.fill('#rsUrl', RS); await opt.fill('#key', key); await opt.fill('#sites [data-url]', TP); await opt.check('#allowSwitch');
   await opt.click('#test');
   await opt.waitForFunction(() => document.getElementById('msg').textContent.length > 0);
   ok((await opt.textContent('#msg')).includes('連線成功'), '設定頁「測試連線」：' + await opt.textContent('#msg'));
@@ -54,9 +59,13 @@ async function until(f, ms, what) { const end = Date.now() + ms; while (Date.now
   // RoleStage 代答頁：選分身、自動送出前等 2 秒；李大華設成自動
   await rs.goto(RS + '/relay');
   ok(await rs.locator('tr[data-name="李大華"]').count() === 1, '代答頁列出 Team+ 的對話：' + (await rs.locator('tr[data-name]').count()) + ' 個（訊息情報不算）');
+  await rs.goto(RS + '/relay?tab=settings');
   await rs.selectOption('select[name=roleId]', { label: meName });
   await rs.fill('input[name=autoDelaySeconds]', '2');
   await Promise.all([rs.waitForLoadState(), rs.click('form[action*="handler=settings"] button.primary')]);
+  await rs.goto(RS + '/platforms');
+  ok((await rs.textContent('.platform-card')).includes('擴充功能連線中'), '平台總覽：Team+ 擴充功能連線中');
+  await rs.goto(RS + '/relay');
   await Promise.all([rs.waitForLoadState(), rs.selectOption('tr[data-name="李大華"] select[name=mode]', 'Auto')]);
   ok(await rs.inputValue('tr[data-name="李大華"] select[name=mode]') === 'Auto', '李大華設成「自動送出」');
 

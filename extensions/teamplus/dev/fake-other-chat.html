@@ -5,13 +5,13 @@
 .thread{padding:8px;border-bottom:1px solid #eee}.msgs{flex:1;overflow:auto;padding:12px}.bubble{margin:6px 0}.bubble.out{text-align:right}.composer{border-top:1px solid #ddd;padding:8px}</style></head>
 <body>
 <aside id="side" role="navigation"><div class="threads" data-testid="thread-list"></div></aside>
-<main id="main"><header class="conv-head" data-conv-id="conv-8842193"><h2 class="title">秘密專案小組</h2><span class="members" title="成員：林佳穎、黃俊傑">2 位成員</span></header>
+<main id="main"><header class="conv-head" data-conv-id="conv-8842193"><a class="profile" href="/@linjiaying88/post/C9xYz12AbC?utm=secret#frag">個人頁</a><a class="tab" href="#chatLog">交談紀錄</a><h2 class="title">秘密專案小組</h2><span class="members" title="成員：林佳穎、黃俊傑">2 位成員</span></header>
 <section class="msgs" role="log"></section>
 <footer class="composer"><div role="textbox" contenteditable="true" aria-label="傳訊息給秘密專案小組" class="input"></div><button class="send" aria-label="送出">送出</button></footer></main>
 <script>
 const side = document.querySelector('.threads');
 for (let i = 0; i < 30; i++) side.insertAdjacentHTML('beforeend', '<div class="thread" data-thread-id="t-' + (1000 + i) + '"><img class="avatar" src="secret-avatar-' + i + '.png" alt="林佳穎' + i + '"><div class="name">聯絡人' + i + '號 林佳穎</div><div class="last">機密報價 98765 元</div></div>');
 const log = document.querySelector('.msgs');
-for (let i = 0; i < 50; i++) log.insertAdjacentHTML('beforeend', '<div class="bubble ' + (i % 3 ? 'in' : 'out') + '" data-mid="m-' + (5000 + i) + '"><span class="author">黃俊傑</span><p class="text">第 ' + i + ' 則：明年預算 123 萬 https://example.com/secret</p><time datetime="2026-12-24T09:' + String(i).padStart(2, '0') + ':00">上午 09:' + String(i).padStart(2, '0') + '</time></div>');
+for (let i = 0; i < 50; i++) log.insertAdjacentHTML('beforeend', '<div class="bubble ' + (i % 3 ? 'in' : 'out') + '" data-mid="m-' + (5000 + i) + '"><span class="author">黃俊傑</span><p class="text">第 ' + i + ' 則：明年預算 123 萬 https://example.com/secret</p><time datetime="2026-12-24T09:' + String(i).padStart(2, '0') + ':00.000Z">上午 09:' + String(i).padStart(2, '0') + '</time></div>');
 </script>
 </body></html>
