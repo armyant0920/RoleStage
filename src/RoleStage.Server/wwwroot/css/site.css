@@ -120,3 +120,8 @@ tr.fresh td{background:#e8f6ee;transition:background 1s}
 .tabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid #e3e8ef;margin:8px 0 14px}
 .tabs a{padding:8px 14px;border:1px solid transparent;border-bottom:0;border-radius:8px 8px 0 0;color:#334155;text-decoration:none}
 .tabs a.on{background:#fff;border-color:#e3e8ef;font-weight:600;margin-bottom:-1px}
+
+/* 社群平台的帳號設定（一列：追蹤、這是我、角色、標籤、儲存） */
+.social-account-form { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 0; }
+.social-account-form .chk { margin: 0; }
+.social-account-form select, .social-account-form input[name=tagText] { flex: 1 1 10em; width: auto; min-width: 8em; }

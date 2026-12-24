@@ -1,4 +1,4 @@
-// RoleStage 擴充功能：內容腳本的共用核心，在各平台的網頁版裡執行（目前有 Team+）。
+// RoleStage 擴充功能：內容腳本的共用核心，在各平台的網頁版裡執行（目前有 Team+、Threads）。
 // 讀寫畫面的部分在 adapters/<平台>.js（轉接程式），這裡不管是哪個平台：
 // 定期把對話列表送給 RoleStage；RoleStage 說要讀的對話（處理方式是只讀不回、寫草稿或自動送出，而且有新訊息），
 // 打開它讀出訊息送過去；再取回要送出的回覆，打進輸入框送出。右下角的小面板顯示狀態與草稿。
@@ -8,7 +8,7 @@
   window.__rsRelay = true;
 
   // 和 manifest.json 的 version 相同；RoleStage 的「代答」頁會比對，太舊時提醒重新載入
-  const VERSION = '0.6.0';
+  const VERSION = '0.7.0';
   const TICK_MS = 3000;
   // 相片縮到最長邊幾像素再送給 RoleStage（RoleStage 收 3 MB 以內）
   const MAX_IMAGE_SIDE = 1280;
@@ -44,22 +44,8 @@
 
   // ---------------------------------------------------------------- 面板
 
-  /** 等轉接程式認得的畫面出現（最多一分鐘）；認不得的頁面就什麼都不做。 */
-  async function waitForAdapter() {
-    for (let i = 0; i < 120; i++) {
-      TP = Object.values(globalThis.RSAdapters || {}).find(a => { try { return a.ready(); } catch (e) { return false; } }) || null;
-      if (TP) return true;
-      await sleep(500);
-    }
-    return false;
-  }
-
-  waitForAdapter().then(found => { if (found) start(); });
-
-  function start() {
-    const panel = document.createElement('div');
-    panel.id = 'rs-relay-panel';
-    panel.innerHTML =
+  /** 面板的樣式（通訊與社群兩種面板共用）。 */
+  const PANEL_STYLE =
       '<style>' +
       '#rs-relay-panel{position:fixed;right:16px;bottom:16px;z-index:2147483000;width:300px;max-height:60vh;overflow:auto;background:#fff;border:1px solid #c8d0da;' +
       'border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.18);font:13px/1.5 system-ui,"Microsoft JhengHei",sans-serif;color:#1f2933}' +
@@ -72,7 +58,26 @@
       '#rs-relay-panel .sec{margin-top:8px;padding-top:8px;border-top:1px solid #eef1f5}#rs-relay-panel .warn{color:#b54708}' +
       '#rs-relay-panel select{font:inherit;font-size:12px;padding:2px 4px;border:1px solid #c8d0da;border-radius:6px;width:100%;margin:4px 0}' +
       '#rs-relay-panel a{color:#1673c9}' +
-      '</style>' +
+      '</style>';
+
+
+  /** 等轉接程式認得的畫面出現（最多一分鐘）；認不得的頁面就什麼都不做。 */
+  async function waitForAdapter() {
+    for (let i = 0; i < 120; i++) {
+      TP = Object.values(globalThis.RSAdapters || {}).find(a => { try { return a.ready(); } catch (e) { return false; } }) || null;
+      if (TP) return true;
+      await sleep(500);
+    }
+    return false;
+  }
+
+  waitForAdapter().then(found => { if (found) (TP.kind === 'feed' ? startFeed : start)(); });
+
+  function start() {
+    const panel = document.createElement('div');
+    panel.id = 'rs-relay-panel';
+    panel.innerHTML =
+      PANEL_STYLE +
       '<div class="hd"><span class="dot"></span><span>RoleStage 代答</span><span class="st">' + VERSION + '</span><span class="st" data-count style="margin-left:auto"></span></div>' +
       '<div class="bd"><div class="st" data-status>啟動中…</div><div data-guide></div><div class="sec" data-here></div>' +
       '<div class="st" data-summary></div><div class="st warn" data-learn></div><div data-items></div>' +
@@ -335,5 +340,122 @@
     }
 
     loop();
+  }
+
+  const escHtml = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  /**
+   * 社群平台（Threads 等）：把使用者瀏覽時畫面上的貼文、個人頁與動態送給 RoleStage（畫面有變才送，至少每分鐘一次）。
+   * 不會自己捲動或打開別的頁面。面板上可以追蹤正在看的帳號、標成自己的帳號。
+   */
+  function startFeed() {
+    const FEED_TICK_MS = 4000;
+    const panel = document.createElement('div');
+    panel.id = 'rs-relay-panel';
+    panel.innerHTML = PANEL_STYLE +
+      '<div class="hd"><span class="dot"></span><span>RoleStage 讀取 ' + escHtml(TP.name) + '</span><span class="st">' + VERSION + '</span></div>' +
+      '<div class="bd"><div class="st" data-status>啟動中…</div><div class="sec" data-here></div><div class="sec st" data-tracked></div>' +
+      '<div class="ft"><button data-pause></button><button data-copy title="複製目前畫面的結構（文字、名字、網址都會換掉），用來調整擴充功能">複製畫面結構</button>' +
+      '<a data-manage target="_blank" rel="noopener">在 RoleStage 管理</a></div></div>';
+    document.body.appendChild(panel);
+    const $p = s => panel.querySelector(s);
+    $p('.hd').addEventListener('click', () => panel.classList.toggle('min'));
+    const status = (text, kind) => { $p('[data-status]').textContent = text; $p('.dot').className = 'dot' + (kind ? ' ' + kind : ''); };
+
+    let localPause = false;
+    const renderPause = () => { $p('[data-pause]').textContent = localPause ? '繼續' : '暫停這個視窗'; };
+    settings().then(v => {
+      localPause = !!v.localPause;
+      renderPause();
+      if (v.rsUrl) $p('[data-manage]').href = v.rsUrl.replace(/\/+$/, '') + '/platforms/' + TP.id;
+    });
+    $p('[data-pause]').addEventListener('click', () => {
+      localPause = !localPause;
+      try { chrome.storage.local.set({ localPause }); } catch (e) { /* 擴充功能已重新載入 */ }
+      renderPause();
+      status(localPause ? '這個視窗暫停中（不讀）' : '繼續中…', localPause ? '' : 'on');
+    });
+    $p('[data-copy]').addEventListener('click', async e => {
+      e.stopPropagation();
+      const out = globalThis.RSStructure.sanitize(TP.structure ? TP.structure() : [document.body]);
+      await globalThis.RSStructure.copy(out);
+      status('已複製畫面結構（' + out.length + ' 字，已去除內容）', 'on');
+    });
+
+    let lastSig = '';
+    let lastAt = 0;
+    let account = null;
+    let tracked = [];
+    let hereSig = null;
+    let trackedSig = null;
+
+    function renderHere(r) {
+      const p = r.profile;
+      const sig = p ? JSON.stringify([p.handle, account]) : 'none|' + r.page;
+      if (sig === hereSig) return;
+      hereSig = sig;
+      if (!p) {
+        $p('[data-here]').innerHTML = '<div class="st">你瀏覽時畫面上的貼文會存到 RoleStage（不會自己捲動或開別的頁面）。打開一個人的個人頁，可以在這裡追蹤他。</div>';
+        return;
+      }
+      const a = account && account.handle.toLowerCase() === p.handle.toLowerCase() ? account : { tracked: false, isMe: false, posts: 0 };
+      $p('[data-here]').innerHTML = '這個帳號：<b>@' + escHtml(p.handle) + '</b>' + (p.name ? '（' + escHtml(p.name) + '）' : '') +
+        '<div class="st">已存 ' + a.posts + ' 篇' + (a.roleName ? '，對應到角色「' + escHtml(a.roleName) + '」' : '') + (a.isMe ? '，這是你的帳號' : '') + '</div>' +
+        '<div class="ft"><button data-track class="' + (a.tracked ? '' : 'pri') + '">' + (a.tracked ? '取消追蹤' : '追蹤這個帳號') + '</button>' +
+        (a.isMe ? '' : '<button data-me>這是我的帳號</button>') + '</div>';
+      const set = async body => {
+        const res = await api('POST', '/api/social/account', Object.assign({ platform: TP.id, handle: p.handle }, body));
+        if (!res.ok) { status(res.error, 'err'); return; }
+        account = res.data;
+        lastSig = '';
+        hereSig = null;
+        status(body.tracked === true ? '已追蹤 @' + p.handle : body.tracked === false ? '已取消追蹤 @' + p.handle : '已標成你的帳號', 'on');
+        renderHere(r);
+      };
+      $p('[data-track]').addEventListener('click', e => { e.stopPropagation(); set({ tracked: !a.tracked }); });
+      const me = $p('[data-me]');
+      if (me) me.addEventListener('click', e => { e.stopPropagation(); set({ isMe: true }); });
+    }
+
+    function renderTracked() {
+      const sig = JSON.stringify(tracked);
+      if (sig === trackedSig) return;
+      trackedSig = sig;
+      $p('[data-tracked]').innerHTML = tracked.length === 0
+        ? '還沒有追蹤的帳號：打開一個人的個人頁，按「追蹤這個帳號」。'
+        : '追蹤中：' + tracked.map(t => '<a href="/@' + encodeURIComponent(t.handle) + '">@' + escHtml(t.handle) + '</a>' + (t.isMe ? '（你）' : '') + ' ' + t.posts + ' 篇').join('、');
+    }
+
+    async function tick() {
+      if (localPause || !TP.ready()) return;
+      const r = TP.read();
+      const sig = location.pathname + '|' + JSON.stringify([r.posts.map(p => [p.code, p.text.length, p.stats || '']), r.notices.length, r.profile]);
+      if (sig !== lastSig || Date.now() - lastAt > 60000) {
+        const res = await api('POST', '/api/social/ingest', {
+          platform: TP.id, page: r.page, agent: '擴充功能 ' + VERSION, posts: r.posts, profile: r.profile, notices: r.notices,
+        });
+        if (!res.ok) { status(res.error, 'err'); return; }
+        lastSig = sig;
+        lastAt = Date.now();
+        account = res.data.account || null;
+        tracked = res.data.tracked || [];
+        if (res.data.agentVersion && res.data.agentVersion !== VERSION) {
+          status('擴充功能有新版 ' + res.data.agentVersion + '：到 chrome://extensions 對 RoleStage 的擴充功能按重新載入，再重新整理這一頁', 'err');
+          return;
+        }
+        const d = res.data;
+        status('已連線 ' + new Date().toLocaleTimeString() + '　' + r.label + '：' +
+          (r.page === 'activity' ? d.notices + ' 則新動態' : '畫面上 ' + d.posts + ' 篇' + (d.newPosts ? '（新的 ' + d.newPosts + ' 篇）' : '')), 'on');
+      }
+      renderHere(r);
+      renderTracked();
+    }
+
+    (async function loop() {
+      for (;;) {
+        try { await tick(); } catch (e) { status('發生錯誤：' + (e.message || e), 'err'); }
+        await sleep(FEED_TICK_MS);
+      }
+    })();
   }
 })();

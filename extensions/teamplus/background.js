@@ -4,7 +4,7 @@
 
 const SCRIPT_PREFIX = 'rs-';
 /** 有轉接程式（adapters/<代號>.js）的平台。 */
-const ADAPTERS = ['teamplus'];
+const ADAPTERS = ['teamplus', 'threads'];
 
 /** 設定的平台網站；舊版只有 tpUrl（Team+）。 */
 async function sites() {

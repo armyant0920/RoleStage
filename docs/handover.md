@@ -4,6 +4,9 @@
 
 ## 1. 一句話現況
 
+**平台架構在分支 `claude/platform-hub`**（2026-12-24，還沒合併）：第一步平台總覽與擴充功能多平台；第二步 Threads 讀取（追蹤、趨勢、預演、學習，`/platforms/threads`）。
+下一步是排程發文（預設草稿）與回覆留言，需要的發文視窗結構擁有者已給過（`data-barcelona-composer-*`）。
+
 階段 0–1 完成並合併進 `main`。擁有者第一次驗收後改了方向：**RoleStage 本身要比照成品做成完整的多角色模擬**，同時保留 API。
 這一輪把成品 v1.1.0-beta.38 的功能都做完了（DESIGN 第 12 節的對照表），139 個測試全綠，也用瀏覽器走過每個功能。
 程式已合併進 `main`（2026-12-20），**等擁有者驗收**。
@@ -65,7 +68,9 @@ src/RoleStage.Server/
     ConversationImport.cs          從對話紀錄建立角色與場次、角色包逐一處理
     InviteService.cs               邀請連結（參與者、觀察員）、耳語
     RoleLibrary.cs                 角色包、版本紀錄；StageTemplates.cs 範本與範例
-  Api/                             StagesController（用戶端）、HostController（主持人）、GuestController（邀請連結）、AdminController（管理頁用）、Dtos
+  Social/SocialService.cs          社群平台（Threads）：收貼文、個人頁、動態；追蹤；趨勢分析、預演、從貼文學習
+  Platforms/PlatformCatalog.cs     平台登記表（通訊／社群、有沒有轉接程式、管理頁）
+  Api/                             SocialController、RelayController（擴充功能用）、StagesController（用戶端）、HostController（主持人）、GuestController（邀請連結）、AdminController（管理頁用）、Dtos
   Pages/                           Setup、Login、Index、Roles（含 Convert）、Stages（含 Setup 場景設定）、Providers、Clients、Logs、
                                    Host、HostEnter、Join、Chat、Account
   wwwroot/js/                      host.js、host-tools.js（主持頁對話框）、setup.js、convert.js、guest.js、images.js（純 JS）
@@ -92,7 +97,7 @@ tests/parity/make-fixtures.js      用成品自己的函式產生提示對照資
 - **邀請連結**：參與者與觀察員、耳語、撤銷。
 - **正在輸入時角色先等**、限時倒數。
 
-## 6. 測試（203 個，全綠）
+## 6. 測試（208 個，全綠）
 
 | 檔案 | 驗證什麼 |
 |---|---|
@@ -106,6 +111,7 @@ tests/parity/make-fixtures.js      用成品自己的函式產生提示對照資
 | `PacingTests` | 每次最多幾則（合併、拆句、上下限）、真人速度的打字時間、API 設定速度 |
 | `KeyRecoveryTests`（與 `BackendTests` 的一項） | 金鑰在這台電腦解不開時：不送出不帶金鑰的請求、AI 來源頁提示重新輸入、解不開的角色帳號不列給 ChatNow |
 | `RelayTests` | Team+ 代答：對話列表、第一次讀只當背景、去重與對到送出的回覆、自動與草稿、關鍵字、只在被 @ 時、暫停、每小時上限、代答頁（另有 `extensions/teamplus/dev` 的擴充功能端到端腳本，需要手動跑） |
+| `SocialTests` | Threads：收貼文去重、留言記串文、截斷的內容不蓋掉完整的、個人頁認出自己、動態、用戶端隔離；追蹤；管理頁；趨勢分析與預演的提示內容；從貼文學習；刪除用戶端或角色時一起刪 |
 | `AutoMemoryTests` | 自動累積記憶：條件（則數、安靜、有真人）、只帶新對話、沒開的角色不動、RoleStage 自己的聊天室不寫、散會手動寫入也算進度 |
 | `ChatNowAccountsTests`、`ReplyHoursTests` | 角色帳號被邀進群組或收到私訊時自動開場（只開一場、主持人、成員決定角色進出）；回覆時段外不回話並回報離線、時段開始時回報在線並接著回；時段的格式 |
 | `RoleManageTests` | 標籤規則、刪除角色（私密內容一起刪、其他角色與場次照常）、批次、匯出入帶標籤、標籤不進提示也不給用戶端 |

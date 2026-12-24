@@ -21,7 +21,7 @@ public class IndexModel(RoleStageDb db) : PageModel
     {
         PromptPurpose.Role => "角色", PromptPurpose.Judge => "目標判定", PromptPurpose.Recap => "前情提要",
         PromptPurpose.Memory => "記憶草稿", PromptPurpose.Condense => "整理記憶", PromptPurpose.Report => "觀察報告",
-        PromptPurpose.Analyze => "分析對話", PromptPurpose.Merge => "整合角色", _ => "測試",
+        PromptPurpose.Analyze => "分析對話", PromptPurpose.Merge => "整合角色", PromptPurpose.Trend => "趨勢分析", PromptPurpose.Rehearse => "預演", _ => "測試",
     };
 
     /// <summary>自動更新：比 after 新的紀錄（同樣的篩選條件），只回傳表格的列。</summary>

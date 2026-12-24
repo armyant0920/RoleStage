@@ -29,6 +29,11 @@ public class RoleStageDb(DbContextOptions<RoleStageDb> options) : DbContext(opti
     public DbSet<RelaySuggestion> RelaySuggestions => Set<RelaySuggestion>();
     public DbSet<AppSetting> AppSettings => Set<AppSetting>();
     public DbSet<RolePlatformHabit> RolePlatformHabits => Set<RolePlatformHabit>();
+    public DbSet<SocialAccount> SocialAccounts => Set<SocialAccount>();
+    public DbSet<SocialPost> SocialPosts => Set<SocialPost>();
+    public DbSet<SocialNotice> SocialNotices => Set<SocialNotice>();
+    public DbSet<SocialTrend> SocialTrends => Set<SocialTrend>();
+    public DbSet<SocialDraft> SocialDrafts => Set<SocialDraft>();
     public DbSet<PromptLog> PromptLogs => Set<PromptLog>();
 
     /// <summary>時間一律存 UTC；從資料庫讀回時標成 UTC，序列化時才會帶 Z。</summary>
@@ -139,6 +144,62 @@ public class RoleStageDb(DbContextOptions<RoleStageDb> options) : DbContext(opti
             e.HasIndex(x => new { x.RoleId, x.Platform }).IsUnique();
             e.Property(x => x.Platform).HasMaxLength(16);
             e.Property(x => x.Text).HasMaxLength(RolePlatformHabit.MaxLength);
+            e.HasOne<Role>().WithMany().HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<SocialAccount>(e =>
+        {
+            e.HasIndex(x => new { x.ClientId, x.Platform, x.HandleNorm }).IsUnique();
+            e.Property(x => x.Platform).HasMaxLength(16);
+            e.Property(x => x.Handle).HasMaxLength(64);
+            e.Property(x => x.HandleNorm).HasMaxLength(64);
+            e.Property(x => x.DisplayName).HasMaxLength(100);
+            e.Property(x => x.Bio).HasMaxLength(1000);
+            e.Property(x => x.Followers).HasMaxLength(40);
+            e.Property(x => x.Tags).HasMaxLength(300);
+            e.HasOne<ApiClient>().WithMany().HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Role>().WithMany().HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.SetNull);
+        });
+        b.Entity<SocialPost>(e =>
+        {
+            e.HasIndex(x => new { x.ClientId, x.Platform, x.Code }).IsUnique();
+            e.HasIndex(x => new { x.ClientId, x.Platform, x.AuthorNorm, x.PostedAt });
+            e.Property(x => x.Platform).HasMaxLength(16);
+            e.Property(x => x.Code).HasMaxLength(64);
+            e.Property(x => x.AuthorHandle).HasMaxLength(64);
+            e.Property(x => x.AuthorNorm).HasMaxLength(64);
+            e.Property(x => x.Text).HasMaxLength(SocialPost.MaxText);
+            e.Property(x => x.ThreadCode).HasMaxLength(64);
+            e.Property(x => x.QuoteCode).HasMaxLength(64);
+            e.Property(x => x.Stats).HasMaxLength(100);
+            e.Property(x => x.Source).HasMaxLength(16);
+            e.HasOne<ApiClient>().WithMany().HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<SocialNotice>(e =>
+        {
+            e.HasIndex(x => new { x.ClientId, x.Platform, x.Key }).IsUnique();
+            e.Property(x => x.Platform).HasMaxLength(16);
+            e.Property(x => x.Key).HasMaxLength(64);
+            e.Property(x => x.ActorHandle).HasMaxLength(64);
+            e.Property(x => x.Text).HasMaxLength(1000);
+            e.Property(x => x.PostCode).HasMaxLength(64);
+            e.Property(x => x.Section).HasMaxLength(40);
+            e.HasOne<ApiClient>().WithMany().HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<SocialTrend>(e =>
+        {
+            e.HasIndex(x => new { x.ClientId, x.Platform, x.CreatedAt });
+            e.Property(x => x.Platform).HasMaxLength(16);
+            e.Property(x => x.Scope).HasMaxLength(300);
+            e.HasOne<ApiClient>().WithMany().HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<SocialDraft>(e =>
+        {
+            e.HasIndex(x => new { x.ClientId, x.Platform, x.Status });
+            e.Property(x => x.Platform).HasMaxLength(16);
+            e.Property(x => x.ReplyToCode).HasMaxLength(64);
+            e.Property(x => x.Text).HasMaxLength(4000);
+            e.Property(x => x.Basis).HasMaxLength(1000);
+            e.HasOne<ApiClient>().WithMany().HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<Role>().WithMany().HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<RoleTag>(e =>

@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<title>假的 Threads（測試用，內容全是虛構的）</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 0; background: #fafafa; }
+  #top { display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: #fff; border-bottom: 1px solid #ddd; }
+  #top h1 { font-size: 16px; margin: 0; } #top a { color: inherit; text-decoration: none; }
+  [role=region] { max-width: 640px; margin: 12px auto; background: #fff; border: 1px solid #ddd; border-radius: 16px; padding: 8px 16px; }
+  [data-pressable-container] { border-bottom: 1px solid #eee; padding: 10px 0; }
+  .grid { display: grid; grid-template-columns: 40px 1fr; gap: 0 10px; } .grid .body { grid-column: 2; }
+  .row { display: flex; gap: 8px; align-items: baseline; } .muted { color: #888; font-size: 13px; }
+  .actions { display: flex; gap: 14px; margin-top: 6px; } .actions [role=button] { display: flex; gap: 4px; align-items: center; }
+  svg { width: 16px; height: 16px; } img.av { width: 36px; height: 36px; border-radius: 50%; background: #ccd; }
+  picture { display: inline-block; width: 120px; height: 90px; background: #dde; margin-right: 4px; }
+  h2 { font-size: 15px; margin: 12px 0 4px; } .tabs { display: flex; gap: 16px; margin: 10px 0; }
+</style>
+</head>
+<body>
+<div id="top"></div>
+<div role="region" data-column-scrollable="true" id="main"></div>
+<script>
+// 虛構的帳號與貼文。?view=post（單篇貼文與留言）、profile（別人的個人頁）、me（自己的個人頁）、activity（動態）、feed（首頁）
+const view = new URLSearchParams(location.search).get('view') || 'feed';
+const svg = label => '<svg viewBox="0 0 16 16"' + (label ? ' aria-label="' + label + '"' : '') + '><circle cx="8" cy="8" r="6"/></svg>';
+const T = hoursAgo => new Date(Date.now() - hoursAgo * 3600000).toISOString();
+
+function post(p) {
+  const btn = (label, n, withAria) => '<div><div role="button" tabindex="0"><div>' + svg(withAria ? label : '') + (n ? '<span><div><span>' + n + '</span></div></span>' : '') + '</div></div></div>';
+  const lines = p.text.split('\n').map(l => l).join('<br>');
+  return '<div><span data-barcelona-post-key-commands-id="1"></span><div data-pressable-container="true" data-interactive-id="">' +
+    '<div class="grid"><div><a href="/@' + p.author + '" role="link"><img class="av" alt=""></a></div>' +
+    '<div><div class="row"><span><div><span><div><a href="/@' + p.author + '" role="link"><span><span>' + p.author + '</span></span></a></div></span></div></span>' +
+    '<div class="row"><div><span class="muted"><a href="/@' + p.author + '/post/' + p.code + '" role="link"><time datetime="' + p.at + '"><span><abbr><span>' + Math.round((Date.now() - Date.parse(p.at)) / 3600000) + ' 小時</span></abbr></span></time></a></span></div>' +
+    (p.op ? '<div><div><span class="muted">·</span><span class="muted">作者</span></div></div>' : '') + '</div>' +
+    '<div role="button" tabindex="0">' + svg('更多') + '</div></div></div>' +
+    '<div class="body"><div><div><div><span><span>' + lines + '</span></span></div></div>' +
+    (p.media ? '<div>' + '<div role="button"><picture><img alt=""></picture></div>'.repeat(p.media) + '</div>' : '') +
+    (p.quote ? '<div data-pressable-container="true"><a href="/@' + p.quote.author + '/post/' + p.quote.code + '"><time datetime="' + T(30) + '">1 天</time></a><span>' + p.quote.text + '</span></div>' : '') +
+    '<div class="actions">' + btn('讚', p.stats[0], p.aria) + btn('回覆', p.stats[1], p.aria) + btn('轉發', p.stats[2], p.aria) + btn('分享', p.stats[3], p.aria) + '</div>' +
+    '</div></div></div></div></div>';
+}
+
+const posts = {
+  main: { author: 'lin.chiaying', code: 'DXmain01', at: T(5), op: false, aria: true, media: 2, stats: ['128', '12', '3', ''],
+    text: '今天試了新開的那家咖啡店（虛構的）\n手沖很穩，甜點普通，座位很好坐。\n大家週末都去哪裡？' },
+  r1: { author: 'chen.mingde', code: 'DXrep001', at: T(4), stats: ['5', '1', '', ''], text: '我都在家睡覺 😴' },
+  r2: { author: 'lin.chiaying', code: 'DXrep002', at: T(3), op: true, stats: ['2', '', '', ''], text: '睡覺也是好選擇！' },
+  r3: { author: 'wang.yuting', code: 'DXrep003', at: T(2), stats: ['', '', '', ''], text: '那家我也去過，拿鐵不錯' },
+  f1: { author: 'huang.zhiwei', code: 'DXfeed01', at: T(8), aria: true, stats: ['1.2萬', '340', '56', '12'], text: '新手機開箱：電池真的比較耐用（虛構）' },
+  f2: { author: 'lin.chiaying', code: 'DXfeed02', at: T(26), stats: ['88', '9', '', ''], text: '下雨天就是要喝熱的',
+    quote: { author: 'huang.zhiwei', code: 'DXquote1', text: '今天好冷' } },
+  p1: { author: 'lin.chiaying', code: 'DXprof01', at: T(50), stats: ['40', '2', '1', ''], text: '週一症候群發作中' },
+  me1: { author: 'xiaoming.demo', code: 'DXmine01', at: T(10), stats: ['3', '1', '', ''], text: '終於把報表做完了，下班！' },
+};
+
+const topBar = document.getElementById('top'), main = document.getElementById('main');
+const header = '<div id="barcelona-header"><div role="button">' + svg('選單') + '</div></div>';
+function profileHead(handle, name, bio, followers, mine) {
+  return '<div><div><div data-pagelet="profile"><div role="button"><h1>' + name + '</h1></div></div>' +
+    '<div><div><span><span>' + handle + '</span></span></div></div></div>' +
+    '<div><span>' + bio + '</span></div><div></div>' +
+    '<div><div><div role="button"><div><span><span>' + followers.split(' ')[0] + '</span> ' + followers.split(' ').slice(1).join(' ') + '</span></div></div></div>' +
+    '<span><span>·</span></span><div role="button"><span>example.org</span></div></div>' +
+    '<div><div role="button"><div>' + (mine ? '編輯個人檔案' : '追蹤') + '</div></div><div role="button"><div>' + (mine ? '分享個人檔案' : '提及') + '</div></div></div>' +
+    '<div class="tabs"><a href="/@' + handle + '" role="link">串文</a><a href="/@' + handle + '/replies" role="link">回覆</a><a href="/@' + handle + '/media" role="link">媒體</a><a href="/@' + handle + '/reposts" role="link">轉發</a></div>';
+}
+function notice(actor, text, link, hoursAgo, follow) {
+  return '<div data-pagelet="activity"><div><span data-barcelona-post-key-commands-id="1"></span><div data-activity-feed-anchor="true"><div data-pressable-container="true">' +
+    '<div><a href="/@' + actor + '" role="link"><img class="av" alt=""></a></div><div><div><div class="row"><span><div><div data-activity-profile-name="true"><div><span><div><a href="/@' + actor + '" role="link"><span><span>' + actor + '</span></span></a></div></span></div></div></div></span>' +
+    '<span class="muted"><time datetime="' + T(hoursAgo) + '"><span>' + hoursAgo + ' 小時</span></time></span></div>' +
+    '<span class="muted"><span>' + text + '</span></span></div>' +
+    (link ? '<div><a href="' + link.href + '" role="link"><span><span>' + link.text + '</span></span></a></div>' : '') +
+    (follow ? '<div role="button"><div>追蹤</div></div>' : '') + '</div></div></div></div></div>';
+}
+
+if (view === 'post') {
+  topBar.innerHTML = '<div><a href="/@lin.chiaying/post/DXmain01" role="link"><h1>串文</h1></a></div>' + header;
+  main.innerHTML = post(posts.main) + '<div role="none"><div contenteditable="true" role="textbox" data-lexical-editor="true"><p><br></p></div></div>' + post(posts.r1) + post(posts.r2) + post(posts.r3) +
+    '<div data-barcelona-keyboard-navigation-item="1"><div role="button"><span>查看其他 3 則回覆</span></div></div>';
+} else if (view === 'profile' || view === 'me') {
+  const mine = view === 'me';
+  const h = mine ? 'xiaoming.demo' : 'lin.chiaying';
+  topBar.innerHTML = '<div><a href="/@' + h + '" role="link"><h1>' + h + '</h1></a></div>' + header;
+  main.innerHTML = mine ? profileHead(h, '王小明', '後端工程師（虛構）', '12 位粉絲', true) + post(posts.me1)
+    : profileHead(h, '林佳穎', '喜歡咖啡與散步（虛構）\n台北', '1,234 位粉絲', false) + post(posts.main) + post(posts.p1);
+} else if (view === 'activity') {
+  topBar.innerHTML = '<div><h1>動態</h1></div>' + header;
+  main.innerHTML = '<h2>今天</h2>' + notice('chen.mingde', '回覆了你的串文', { href: '/@chen.mingde/post/DXact001', text: '這個報表我也想要一份' }, 1) +
+    notice('wang.yuting', '已追蹤你', null, 2, true) +
+    '<h2>最近 7 天</h2>' + notice('lin.chiaying', '說你的貼文讚', { href: '/@xiaoming.demo/post/DXmine01', text: '終於把報表做完了，下班！' }, 30);
+} else {
+  topBar.innerHTML = '<div><h1>為你推薦</h1></div>' + header;
+  main.innerHTML = post(posts.f1) + post(posts.f2) + post(posts.main);
+}
+</script>
+</body>
+</html>

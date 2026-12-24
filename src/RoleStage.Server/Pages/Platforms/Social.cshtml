@@ -1,0 +1,259 @@
+@page "/platforms/{key}"
+@model RoleStage.Server.Pages.Platforms.SocialModel
+@using RoleStage.Data.Entities
+@{ ViewData["Title"] = Model.Info.Name; var pname = Model.Info.Name; }
+<p class="small"><a href="/platforms">← 平台</a></p>
+<h1>@pname <span class="pill">社群</span></h1>
+<p class="muted">瀏覽器擴充功能把你瀏覽 @pname 時畫面上出現的貼文、個人頁與動態存到這裡（<b>不會自己捲動或打開別的頁面</b>）。
+    在別人的個人頁，可以從右下角的面板「追蹤這個帳號」；追蹤的帳號是趨勢分析與學習的對象。
+    自己的個人頁會自動認出是你。角色庫是各平台共用的：帳號可以對應到角色，從貼文學到的會整合進那個角色。</p>
+@if (Model.Client == null)
+{
+    <div class="card">
+        <h2 style="margin-top:0">開始使用</h2>
+        <ol>
+            <li>擴充功能要 0.7.0 以上（和 Team+ 用同一個擴充功能與金鑰；還沒裝的話見「<a href="/relay">Team+</a>」頁的說明）。</li>
+            <li>在擴充功能的設定頁按「再加一個平台」，選 @pname、網址填 <code>https://www.threads.com/</code>，按「儲存並允許」。</li>
+            <li>打開 @pname 網頁版並登入，右下角出現「RoleStage 讀取 @pname」的面板後，瀏覽時看到的貼文就會出現在這裡。</li>
+        </ol>
+    </div>
+}
+else
+{
+    var cidQ = "?clientId=" + Model.Client.Id;
+    var online = Model.LastSeen is DateTime ls && (Model.Now - ls).TotalSeconds < 90;
+    @if (Model.Clients.Count > 1)
+    {
+        <form method="get" class="small">使用者：<select name="clientId" onchange="this.form.submit()">@foreach (var c in Model.Clients) { <option value="@c.Id" selected="@(c.Id == Model.Client.Id)">@c.Name</option> }</select></form>
+    }
+    <div class="small muted" style="margin-bottom:6px">擴充功能：@if (online) { <span>連線中</span> } else if (Model.LastSeen is DateTime t) { <span>最後連線 <span data-utc="@t.ToString("o")">@t.ToString("MM-dd HH:mm")</span></span> } else { <span>還沒連線</span> }
+        @(Model.Agent is { Length: > 0 } ag ? "　" + ag : "")
+        @{ var me = Model.Accounts.FirstOrDefault(a => a.A.IsMe); }
+        @(me != null ? "　你的帳號：@" + me.A.Handle + (me.RoleName != null ? "（對應到角色「" + me.RoleName + "」）" : "（還沒對應角色）") : "　還沒認出你的帳號（打開自己的個人頁就會認出）")</div>
+    @if (RoleStage.Server.Relay.RelayService.OutdatedAgent(Model.Agent) is string old)
+    {
+        <div class="alert err">瀏覽器裡的擴充功能是舊版（@old），目前是 @RoleStage.Server.Relay.RelayService.AgentVersion：到 <code>chrome://extensions</code> 對「RoleStage」按「重新載入」，再重新整理 @pname 網頁版。</div>
+    }
+    var nTracked = Model.Accounts.Count(a => a.A.Tracked);
+    <nav class="tabs">
+        <a class="@(Model.Tab == "posts" ? "on" : "")" href="/platforms/@Model.Info.Key@cidQ">貼文</a>
+        <a class="@(Model.Tab == "accounts" ? "on" : "")" href="/platforms/@Model.Info.Key@cidQ&amp;tab=accounts">帳號 <span class="muted">@nTracked 追蹤／@Model.Accounts.Count</span></a>
+        <a class="@(Model.Tab == "notices" ? "on" : "")" href="/platforms/@Model.Info.Key@cidQ&amp;tab=notices">動態</a>
+        <a class="@(Model.Tab == "trend" ? "on" : "")" href="/platforms/@Model.Info.Key@cidQ&amp;tab=trend">趨勢與預演</a>
+        <a class="@(Model.Tab == "learn" ? "on" : "")" href="/platforms/@Model.Info.Key@cidQ&amp;tab=learn">學習</a>
+    </nav>
+
+    @if (Model.Tab == "posts")
+    {
+        var authors = Model.Posts.Select(p => p.AuthorHandle).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
+        <div data-lt-scope>
+        <div class="list-tools">
+            <form method="get" style="margin:0;display:contents">
+                <input type="hidden" name="clientId" value="@Model.Client.Id" />
+                <select name="who" onchange="this.form.submit()" aria-label="顯示誰的貼文">
+                    <option value="" selected="@(Model.Who != "all")">追蹤的帳號與你自己</option>
+                    <option value="all" selected="@(Model.Who == "all")">所有看過的貼文</option>
+                </select>
+            </form>
+            <input type="search" placeholder="搜尋內容或帳號" aria-label="搜尋貼文" data-lt-q />
+            <select data-lt-f="author" aria-label="依帳號篩選"><option value="">全部帳號</option>@foreach (var au in authors) { <option value="@au.ToLowerInvariant()">@@@au</option> }</select>
+            <select data-lt-f="kind" aria-label="依類型篩選"><option value="">串文與留言</option><option value="post">只看串文</option><option value="reply">只看留言</option></select>
+            <select data-lt-sort aria-label="排序"><option value="at:num:desc">新的在前</option><option value="at:num">舊的在前</option><option value="author:text,at:num:desc">依帳號</option></select>
+            <span class="small muted" data-lt-count></span>
+        </div>
+        <table data-lt="social-posts">
+            <tr><th style="width:9em">帳號</th><th>內容</th><th style="width:9em">時間</th><th style="width:7em"></th></tr>
+            @foreach (var p in Model.Posts)
+            {
+                var at = p.PostedAt ?? p.FirstSeenAt;
+                <tr data-lt-row data-name="@p.AuthorHandle @p.Text" data-author="@p.AuthorNorm" data-kind="@(p.ThreadCode == null ? "post" : "reply")" data-at="@at.Ticks">
+                    <td><a href="@Model.WebUrl("/@" + p.AuthorHandle)" target="_blank" rel="noopener">@@@p.AuthorHandle</a></td>
+                    <td>
+                        @if (p.ThreadCode is string tc)
+                        {
+                            <div class="small muted">留言 @(Model.PostByCode.TryGetValue(tc, out var parent) ? "@" + parent.AuthorHandle + "：" + RoleStage.Server.Engine.TextUtil.Clip(parent.Text.Replace("\n", " "), 60) : "（串文還沒存到）")</div>
+                        }
+                        <div style="white-space:pre-wrap">@p.Text</div>
+                        <div class="small muted">@p.Stats@(p.Media > 0 ? "　附 " + p.Media + " 張圖或影片" : "")@(p.QuoteCode != null ? "　引用了另一篇" : "")</div>
+                    </td>
+                    <td class="small"><a href="@Model.WebUrl("/@" + p.AuthorHandle + "/post/" + p.Code)" target="_blank" rel="noopener"><span data-utc="@at.ToString("o")">@at.ToString("MM-dd HH:mm")</span></a></td>
+                    <td><a class="btn" href="/platforms/@Model.Info.Key@cidQ&amp;tab=trend&amp;replyTo=@p.Code#rehearse">預演回覆</a></td>
+                </tr>
+            }
+            @if (Model.Posts.Count == 0)
+            {
+                <tr><td colspan="4" class="muted">@(Model.Who == "all" ? "還沒有存下任何貼文。" : "追蹤的帳號還沒有貼文：在「帳號」分頁或擴充功能的面板追蹤帳號，再到 " + pname + " 瀏覽他們的個人頁。也可以改看「所有看過的貼文」。")</td></tr>
+            }
+        </table>
+        </div>
+    }
+    else if (Model.Tab == "accounts")
+    {
+        <div data-lt-scope>
+        <div class="list-tools">
+            <input type="search" placeholder="搜尋帳號、名字或簡介" aria-label="搜尋帳號" data-lt-q />
+            <select data-lt-f="state" aria-label="依狀態篩選"><option value="">全部帳號</option><option value="tracked|me">追蹤的與你自己</option><option value="tracked">追蹤的</option><option value="none">沒追蹤的</option></select>
+            <select data-lt-f="tags" aria-label="依標籤篩選"><option value="">全部標籤</option><option value="-">沒有標籤</option>@foreach (var tg in Model.AllTags) { <option value="@tg">@tg</option> }</select>
+            <select data-lt-sort aria-label="排序"><option value="rank:num,posts:num:desc">追蹤的在前</option><option value="posts:num:desc">貼文多的在前</option><option value="last:num:desc">最近發文的在前</option><option value="name:text">依帳號</option></select>
+            <span class="small muted" data-lt-count></span>
+        </div>
+        <form method="post" asp-page-handler="accounts" id="batch" class="relay-batch">
+            <input type="hidden" name="clientId" value="@Model.Client.Id" />
+            <span data-picked>勾選帳號後可以一次設定</span>
+            <button name="act" value="track">追蹤</button><button name="act" value="untrack">取消追蹤</button>
+            <input name="tag" list="social-tags" placeholder="標籤" maxlength="@TagText.MaxLength" aria-label="標籤" style="max-width:140px" />
+            <button name="act" value="addtag">加標籤</button><button name="act" value="removetag">移除標籤</button>
+            <datalist id="social-tags">@foreach (var tg in Model.AllTags) { <option value="@tg"></option> }</datalist>
+        </form>
+        <table data-lt="social-accounts" class="social-accounts">
+            <tr><th style="width:28px"><input type="checkbox" data-lt-all aria-label="全選看得到的帳號" /></th><th>帳號</th><th style="width:6em">貼文</th><th style="width:30em">設定</th></tr>
+            @foreach (var r in Model.Accounts)
+            {
+                var a = r.A;
+                var tags = TagText.List(a.Tags).ToList();
+                <tr data-lt-row data-name="@a.Handle @a.DisplayName @a.Bio" data-state="@(a.IsMe ? "me" : a.Tracked ? "tracked" : "none")" data-tags="@string.Join("\n", tags)"
+                    data-rank="@(a.IsMe ? 0 : a.Tracked ? 1 : 2)" data-posts="@r.Posts" data-last="@(r.LastPost?.Ticks ?? 0)">
+                    <td><input type="checkbox" name="ids" value="@a.Id" form="batch" aria-label="勾選 @a.Handle" /></td>
+                    <td><a href="@Model.WebUrl("/@" + a.Handle)" target="_blank" rel="noopener">@@@a.Handle</a> @a.DisplayName
+                        @if (a.IsMe) { <span class="pill on">你</span> } @if (a.Tracked) { <span class="pill">追蹤中</span> }
+                        @foreach (var tg in tags) { <button type="button" class="pill tag-pill" data-lt-tag="@tg" title="只看這個標籤">@tg</button> }
+                        @if (a.Bio.Length > 0 || a.Followers.Length > 0) { <div class="small muted" style="white-space:pre-wrap">@a.Bio@(a.Followers.Length > 0 ? "　" + a.Followers : "")</div> }</td>
+                    <td class="small">@r.Posts@if (r.LastPost is DateTime lp) { <div class="muted">最近 <span data-utc="@lp.ToString("o")">@lp.ToString("MM-dd")</span></div> }</td>
+                    <td>
+                        <form method="post" asp-page-handler="account" class="social-account-form">
+                            <input type="hidden" name="clientId" value="@Model.Client.Id" /><input type="hidden" name="id" value="@a.Id" />
+                            <label class="chk"><input type="checkbox" name="tracked" value="true" checked="@a.Tracked" /><span>追蹤</span></label>
+                            <label class="chk"><input type="checkbox" name="isMe" value="true" checked="@a.IsMe" /><span>這是我</span></label>
+                            <select name="roleId" aria-label="對應的角色"><option value="">（不對應角色）</option>@foreach (var ro in Model.Roles) { <option value="@ro.Id" selected="@(a.RoleId == ro.Id)">@ro.Name</option> }</select>
+                            <input name="tagText" value="@string.Join("、", tags)" placeholder="標籤（、分隔）" aria-label="標籤" />
+                            <button>儲存</button>
+                        </form>
+                    </td>
+                </tr>
+            }
+            @if (Model.Accounts.Count == 0) { <tr><td colspan="4" class="muted">還沒有帳號。</td></tr> }
+        </table>
+        </div>
+    }
+    else if (Model.Tab == "notices")
+    {
+        <p class="small muted">你在 @pname 打開「動態」頁時看到的通知（誰回覆、提及、追蹤了你）。回覆留言會在之後的版本加上。</p>
+        <div data-lt-scope>
+        <div class="list-tools"><input type="search" placeholder="搜尋" aria-label="搜尋動態" data-lt-q /><span class="small muted" data-lt-count></span></div>
+        <table data-lt="social-notices">
+            <tr><th style="width:9em">誰</th><th>內容</th><th style="width:9em">時間</th></tr>
+            @foreach (var n in Model.Notices)
+            {
+                var at = n.At ?? n.SeenAt;
+                <tr data-lt-row data-name="@n.ActorHandle @n.Text">
+                    <td>@if (n.ActorHandle.Length > 0) { <a href="@Model.WebUrl("/@" + n.ActorHandle)" target="_blank" rel="noopener">@@@n.ActorHandle</a> }</td>
+                    <td style="white-space:pre-wrap">@n.Text</td>
+                    <td class="small">@if (n.PostCode != null) { <a href="@Model.WebUrl("/@" + (n.ActorHandle.Length > 0 ? n.ActorHandle : "_") + "/post/" + n.PostCode)" target="_blank" rel="noopener"><span data-utc="@at.ToString("o")">@at.ToString("MM-dd HH:mm")</span></a> } else { <span data-utc="@at.ToString("o")">@at.ToString("MM-dd HH:mm")</span> }</td>
+                </tr>
+            }
+            @if (Model.Notices.Count == 0) { <tr><td colspan="3" class="muted">還沒有動態：在 @pname 打開「動態」（愛心圖示）頁就會存下來。</td></tr> }
+        </table>
+        </div>
+    }
+    else if (Model.Tab == "trend")
+    {
+        var latest = Model.Trends.FirstOrDefault();
+        <div class="card">
+            <h2 style="margin-top:0">趨勢分析</h2>
+            <p class="small muted">AI 讀追蹤的帳號最近的貼文（還沒追蹤任何帳號時讀所有看過的），整理話題、各帳號的風格、互動多的貼文與可以切入的點。用到的貼文會送到你設定的 AI 來源，完整內容在「送出紀錄」。</p>
+            <form method="post" asp-page-handler="trend" class="actions" style="align-items:center">
+                <input type="hidden" name="clientId" value="@Model.Client.Id" />
+                <label style="margin:0">最近 <select name="days"><option>3</option><option selected>7</option><option>14</option><option>30</option></select> 天</label>
+                <button class="primary">分析</button>
+            </form>
+            @if (latest != null)
+            {
+                <h3><span data-utc="@latest.CreatedAt.ToString("o")">@latest.CreatedAt.ToString("MM-dd HH:mm")</span> 的分析 <span class="small muted">@latest.Scope</span>
+                    @if (latest.LogId is long lid) { <a class="small" href="/logs/detail/@lid">送出紀錄</a> }</h3>
+                <div style="white-space:pre-wrap">@latest.Text</div>
+                @foreach (var t in Model.Trends.Skip(1))
+                {
+                    <details style="margin-top:6px"><summary class="small"><span data-utc="@t.CreatedAt.ToString("o")">@t.CreatedAt.ToString("MM-dd HH:mm")</span>　@t.Scope</summary><div style="white-space:pre-wrap">@t.Text</div></details>
+                }
+            }
+        </div>
+
+        var target = Model.ReplyTo is string rt && Model.PostByCode.TryGetValue(rt, out var tp) ? tp : null;
+        <div class="card" id="rehearse">
+            <h2 style="margin-top:0">預演</h2>
+            <p class="small muted">看角色會怎麼@(target == null ? "發文" : "回覆")：用角色的人格、知識、說話習慣（加上在 @pname 的習慣）與記憶，參考角色自己最近的貼文@(target == null ? "與最新的趨勢分析" : "與那篇底下的留言")。
+                <b>只存在這裡給你看，不會送出。</b>之後的版本會加上排程發文與回覆留言。</p>
+            <form method="post" asp-page-handler="rehearse">
+                <input type="hidden" name="clientId" value="@Model.Client.Id" />
+                <div class="row">
+                    <div><label>角色</label><select name="roleId" required><option value="">選一個角色…</option>@foreach (var ro in Model.Roles) { <option value="@ro.Id" selected="@(Model.DefaultRoleId == ro.Id)">@ro.Name</option> }</select></div>
+                </div>
+                @if (target != null)
+                {
+                    <input type="hidden" name="replyTo" value="@target.Code" />
+                    <div class="small" style="margin-top:6px">要回覆的貼文：<b>@@@target.AuthorHandle</b>：@RoleStage.Server.Engine.TextUtil.Clip(target.Text.Replace("\n", " "), 120)
+                        <a href="/platforms/@Model.Info.Key@cidQ&amp;tab=trend#rehearse">改成預演發文</a></div>
+                }
+                <label>方向 <span class="small muted">選填：想談什麼、什麼語氣（例如「週末去了哪裡」「回得幽默一點」）</span></label>
+                <textarea name="topic" rows="2" maxlength="500"></textarea>
+                <div class="actions"><button class="primary">@(target == null ? "預演發文" : "預演回覆")</button></div>
+            </form>
+            @foreach (var d in Model.Drafts)
+            {
+                <form method="post" asp-page-handler="deletedraft" class="card" style="margin-top:8px">
+                    <input type="hidden" name="clientId" value="@Model.Client.Id" /><input type="hidden" name="id" value="@d.Id" />
+                    <div class="small"><b>@Model.RoleName(d.RoleId)</b>　@(d.ReplyToCode == null ? "發文" : "回覆")　<span data-utc="@d.CreatedAt.ToString("o")">@d.CreatedAt.ToString("MM-dd HH:mm")</span>
+                        <span class="muted">@d.Basis</span> @if (d.LogId is long dl) { <a href="/logs/detail/@dl">送出紀錄</a> }</div>
+                    <div style="white-space:pre-wrap;margin-top:4px">@d.Text</div>
+                    <div class="actions"><button>刪除</button></div>
+                </form>
+            }
+        </div>
+    }
+    else
+    {
+        <p class="small muted">選帳號，把他們存下的貼文（以及別人在底下的留言）整理成對話紀錄，交給「匯入對話」分析每個人的人格、知識、說話方式與記憶，
+            再由你逐一決定整合進既有角色、新建角色或略過；不確認不會寫入。帳號對應到角色的話，會先把帳號加成那個角色的別名，分析出來的人就會對到那個角色。
+            每個帳號最多帶最近 @RoleStage.Server.Social.SocialService.LearnPosts 篇。</p>
+        <form method="post" asp-page-handler="learn">
+            <input type="hidden" name="clientId" value="@Model.Client.Id" />
+            <div data-lt-scope>
+            <div class="list-tools"><input type="search" placeholder="搜尋帳號" aria-label="搜尋帳號" data-lt-q />
+                <select data-lt-f="state" aria-label="依狀態篩選"><option value="">全部帳號</option><option value="tracked|me" selected>追蹤的與你自己</option></select>
+                <span class="small muted" data-lt-count></span></div>
+            <table data-lt="social-learn">
+                <tr><th style="width:28px"><input type="checkbox" data-lt-all aria-label="全選看得到的帳號" /></th><th>帳號</th><th>對應的角色</th><th>貼文</th></tr>
+                @foreach (var r in Model.Accounts.Where(x => x.Posts > 0))
+                {
+                    <tr data-lt-row data-name="@r.A.Handle @r.A.DisplayName" data-state="@(r.A.IsMe ? "me" : r.A.Tracked ? "tracked" : "none")">
+                        <td><input type="checkbox" name="ids" value="@r.A.Id" aria-label="勾選 @r.A.Handle" /></td>
+                        <td>@@@r.A.Handle @r.A.DisplayName @if (r.A.IsMe) { <span class="pill on">你</span> }</td>
+                        <td>@(r.RoleName ?? "（不對應，分析後再決定）")</td>
+                        <td>@r.Posts</td>
+                    </tr>
+                }
+            </table>
+            </div>
+            <div class="actions"><button class="primary">分析選的帳號…</button></div>
+        </form>
+    }
+}
+@section Scripts {
+<script src="~/js/listtools.js" asp-append-version="true"></script>
+<script>
+(function () {
+  const table = document.querySelector('table.social-accounts');
+  if (!table) return;
+  const picked = n => {
+    document.querySelector('[data-picked]').textContent = n ? '已勾選 ' + n + ' 個帳號：' : '勾選帳號後可以一次設定';
+    document.querySelectorAll('#batch button').forEach(b => { b.disabled = n === 0; });
+  };
+  table.addEventListener('lt:change', e => picked(e.detail.picked));
+  picked(table.querySelectorAll('input[name=ids]:checked').length);
+  document.getElementById('batch').addEventListener('submit', e => {
+    const act = e.submitter && e.submitter.value;
+    if ((act === 'addtag' || act === 'removetag') && !e.target.tag.value.trim()) { e.preventDefault(); alert('請輸入標籤'); }
+  });
+})();
+</script>
+}

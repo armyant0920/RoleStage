@@ -10,8 +10,8 @@ public enum PlatformKind { Messaging, Social }
 public sealed record PlatformInfo(string Key, string Name, PlatformKind Kind, bool Available, string Summary, IReadOnlyList<string> Actions, string? Needs = null)
 {
     public string KindName => Kind == PlatformKind.Messaging ? "通訊" : "社群";
-    /// <summary>平台專屬的管理頁（目前只有 Team+）。</summary>
-    public string? Page => Key == "teamplus" ? "/relay" : null;
+    /// <summary>平台專屬的管理頁：Team+ 是代答頁，社群平台是 /platforms/{代號}。</summary>
+    public string? Page => Key == "teamplus" ? "/relay" : Available && Kind == PlatformKind.Social ? "/platforms/" + Key : null;
 }
 
 /// <summary>
@@ -22,8 +22,8 @@ public static class PlatformCatalog
     public static readonly IReadOnlyList<PlatformInfo> All =
     [
         new("teamplus", "Team+", PlatformKind.Messaging, true, "公司通訊軟體的網頁版：讀私訊與群組、依規則代答、學習", ["讀訊息", "回覆訊息（草稿或自動）", "相片", "學習"]),
-        new("threads", "Threads", PlatformKind.Social, false, "追蹤帳號與趨勢、排程發文、回覆留言", ["讀動態與個人頁", "趨勢", "發文（草稿或自動）", "回覆留言"],
-            "需要單篇貼文與留言、發文視窗、動態（通知）頁、個人頁的畫面結構"),
+        new("threads", "Threads", PlatformKind.Social, true, "存下你瀏覽時看到的貼文、追蹤帳號、趨勢分析、預演角色會怎麼發文與回覆、從貼文學習",
+            ["讀貼文、個人頁與動態", "追蹤帳號", "趨勢分析", "預演發文與回覆", "學習"]),
         new("x", "X", PlatformKind.Social, false, "追蹤帳號與趨勢、排程發文、回覆", ["讀時間軸與個人頁", "趨勢", "發文", "回覆"], "需要畫面結構"),
         new("telegram", "Telegram", PlatformKind.Messaging, false, "網頁版的私訊與群組代答", ["讀訊息", "回覆訊息", "相片"], "需要網頁版（/k/ 或 /a/）的畫面結構"),
     ];

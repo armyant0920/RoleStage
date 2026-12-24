@@ -1,10 +1,10 @@
-// 擴充功能端到端：假的 Team+ 頁 ↔ 擴充功能 ↔ RoleStage ↔ 假的 AI（內容全是虛構的）。
+// 擴充功能端到端：假的 Team+ 與 Threads 頁 ↔ 擴充功能 ↔ RoleStage ↔ 假的 AI（內容全是虛構的）。
 // 需要：RoleStage 在 http://localhost:5280 執行（管理員 admin / admin-password，預設 AI 來源回角色 JSON），
 // 這個資料夾以 http://localhost:5399 提供（例如 python3 -m http.server 5399），以及已安裝的 Playwright 與 Chromium。
 // 執行：node e2e.js（用新的瀏覽器設定檔，會在 RoleStage 建一個「Team+ 擴充功能（測試）」用戶端與一個分身角色）
 const { chromium } = require('playwright');
 const path = require('path');
-const RS = 'http://localhost:5280', TP = 'http://localhost:5399/fake-teamplus.html';
+const RS = 'http://localhost:5280', TP = 'http://localhost:5399/fake-teamplus.html', TH = 'http://localhost:5399/fake-threads.html';
 const EXT = path.resolve(__dirname, '..');
 const out = require('os').tmpdir() + '/rs-teamplus-e2e-';
 const ok = (c, w) => console.log((c ? '✔ ' : '✘ ') + w);
@@ -41,8 +41,11 @@ async function until(f, ms, what) { const end = Date.now() + ms; while (Date.now
   await opt.goto('chrome-extension://' + extId + '/options.html');
   await opt.waitForSelector('#sites [data-url]');
   ok(await opt.inputValue('#sites [data-url]') === 'https://old-teamplus.example/' && await opt.inputValue('#sites [data-platform]') === 'teamplus', '舊的 Team+ 網址搬進平台清單');
-  ok(await opt.locator('#sites option[value=threads][disabled]').count() === 1, '規劃中的平台不能選');
+  ok(await opt.locator('#sites option[value=x][disabled]').count() === 1 && await opt.locator('#sites option[value=threads][disabled]').count() === 0, '規劃中的平台不能選，Threads 可以');
   await opt.fill('#rsUrl', RS); await opt.fill('#key', key); await opt.fill('#sites [data-url]', TP); await opt.check('#allowSwitch');
+  await opt.click('#addSite');
+  await opt.selectOption('#sites .site:nth-child(2) [data-platform]', 'threads');
+  await opt.fill('#sites .site:nth-child(2) [data-url]', TH);
   await opt.click('#test');
   await opt.waitForFunction(() => document.getElementById('msg').textContent.length > 0);
   ok((await opt.textContent('#msg')).includes('連線成功'), '設定頁「測試連線」：' + await opt.textContent('#msg'));
@@ -124,5 +127,31 @@ async function until(f, ms, what) { const end = Date.now() + ms; while (Date.now
   }, TP.replace('fake-teamplus.html', 'fake-other-chat.html'));
   ok(await until(async () => (await other.locator('[data-rs-pick]').count()) === 1, 5000, '挑選工具'), '在別的網頁叫出挑選工具');
   await other.keyboard.press('Escape');
+
+  // Threads：別人的個人頁 → 追蹤；單篇貼文與留言；自己的個人頁；動態
+  const th = await ctx.newPage();
+  await th.goto(TH + '?view=profile');
+  await th.waitForSelector('#rs-relay-panel', { timeout: 10000 });
+  ok(await until(async () => (await th.textContent('#rs-relay-panel [data-status]')).includes('已連線'), 15000, 'Threads 面板連線'), 'Threads 面板：' + await th.textContent('#rs-relay-panel [data-status]'));
+  ok((await th.textContent('#rs-relay-panel .hd')).includes('RoleStage 讀取 Threads'), '面板是「讀取 Threads」');
+  ok(await until(async () => (await th.locator('#rs-relay-panel [data-track]').count()) === 1, 10000, '追蹤鈕'), '個人頁的面板有「追蹤這個帳號」：' + await th.textContent('#rs-relay-panel [data-here]'));
+  await th.click('#rs-relay-panel [data-track]');
+  ok(await until(async () => (await th.textContent('#rs-relay-panel [data-tracked]')).includes('@lin.chiaying'), 15000, '追蹤中'), '追蹤後面板列出：' + await th.textContent('#rs-relay-panel [data-tracked]'));
+  await th.screenshot({ path: out + '5-threads-panel.png' });
+  await th.goto(TH + '?view=post');
+  await th.waitForSelector('#rs-relay-panel');
+  ok(await until(async () => { await rs.goto(RS + '/platforms/threads'); return (await rs.content()).includes('睡覺也是好選擇！'); }, 20000, '貼文頁'), 'RoleStage 的貼文分頁有追蹤帳號的串文與留言');
+  ok((await rs.content()).includes('大家週末都去哪裡？') && !(await rs.content()).includes('我都在家睡覺'), '預設只顯示追蹤的帳號');
+  await rs.goto(RS + '/platforms/threads?who=all');
+  ok((await rs.content()).includes('我都在家睡覺'), '「所有看過的貼文」看得到沒追蹤的人的留言');
+  await rs.screenshot({ path: out + '6-threads-posts.png', fullPage: true });
+  await th.goto(TH + '?view=me');
+  ok(await until(async () => { await rs.goto(RS + '/platforms/threads?tab=accounts'); return (await rs.content()).includes('你的帳號：@xiaoming.demo'); }, 20000, '認出自己'), '自己的個人頁：認出是你的帳號');
+  await rs.screenshot({ path: out + '7-threads-accounts.png', fullPage: true });
+  await th.goto(TH + '?view=activity');
+  ok(await until(async () => { await rs.goto(RS + '/platforms/threads?tab=notices'); return (await rs.content()).includes('這個報表我也想要一份'); }, 20000, '動態'), '動態頁的通知存進 RoleStage');
+  await rs.goto(RS + '/platforms');
+  ok((await rs.content()).includes('href="/platforms/threads"'), '平台總覽：Threads 可以管理');
+  await rs.screenshot({ path: out + '8-platforms.png', fullPage: true });
   await ctx.close();
 })().catch(e => { console.error(e); process.exit(1); });

@@ -12,7 +12,7 @@
     @foreach (var c in Model.Cards)
     {
         var p = c.Info;
-        var online = c.LastSeen is DateTime t && (Model.Now - t).TotalSeconds < 60;
+        var online = c.LastSeen is DateTime t && (Model.Now - t).TotalSeconds < 90;
         <div class="card platform-card @(p.Available ? "" : "planned")">
             <div class="platform-head">
                 <b style="font-size:17px">@p.Name</b> <span class="pill">@p.KindName</span>
@@ -25,9 +25,7 @@
             @if (p.Available)
             {
                 <div class="platform-stats">
-                    <div><b>@c.Conversations</b><span>對話</span></div>
-                    <div><b>@c.Reading</b><span>處理中</span></div>
-                    <div><b class="@(c.Drafts > 0 ? "warn" : "")">@c.Drafts</b><span>待確認的回覆</span></div>
+                    @foreach (var st in c.Stats) { <div><b class="@(st.Warn ? "warn" : "")">@st.N</b><span>@st.Label</span></div> }
                 </div>
                 <div class="small muted">能做的事：@string.Join("、", p.Actions)</div>
                 <div class="actions">

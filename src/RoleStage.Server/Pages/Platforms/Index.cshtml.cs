@@ -9,7 +9,8 @@ namespace RoleStage.Server.Pages.Platforms;
 /// <summary>平台總覽：每個平台一張卡片（連線狀態、處理中的對話、待確認的草稿與學習建議），點進去是該平台的管理頁。</summary>
 public class IndexModel(RoleStageDb db, TimeProvider time) : PageModel
 {
-    public sealed record Card(PlatformInfo Info, int Conversations, int Reading, int Drafts, DateTime? LastSeen, string? Agent);
+    /// <summary>Stats：卡片上的幾個數字（名稱、數字、要不要提醒）。</summary>
+    public sealed record Card(PlatformInfo Info, List<(string Label, int N, bool Warn)> Stats, int Drafts, DateTime? LastSeen, string? Agent);
 
     public List<Card> Cards = [];
     public int Suggestions;
@@ -38,7 +39,20 @@ public class IndexModel(RoleStageDb db, TimeProvider time) : PageModel
             var c = convs.FirstOrDefault(x => x.Key == p.Key);
             var prof = c == null ? [] : profiles.Where(x => c.Clients.Contains(x.ClientId)).ToList();
             var last = prof.Where(x => x.LastSeenAt != null).OrderByDescending(x => x.LastSeenAt).FirstOrDefault();
-            Cards.Add(new Card(p, c?.All ?? 0, c?.Reading ?? 0, drafts.GetValueOrDefault(p.Key), last?.LastSeenAt, last?.AgentInfo));
+            if (p.Kind == PlatformKind.Social)
+            {
+                var accounts = await db.SocialAccounts.AsNoTracking().Where(a => a.Platform == p.Key).GroupBy(a => 1)
+                    .Select(g => new { All = g.Count(), Tracked = g.Count(a => a.Tracked) }).FirstOrDefaultAsync();
+                var posts = await db.SocialPosts.CountAsync(x => x.Platform == p.Key);
+                var prefix = "social-seen:";
+                var seen = (await db.AppSettings.AsNoTracking().Where(s => s.Key.StartsWith(prefix) && s.Key.EndsWith(":" + p.Key)).Select(s => s.Value).ToListAsync())
+                    .Select(v => v.Split('|', 2)).Select(v => (At: DateTime.TryParse(v[0], null, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var d) ? d : (DateTime?)null, Agent: v.Length > 1 ? v[1] : null))
+                    .Where(v => v.At != null).OrderByDescending(v => v.At).FirstOrDefault();
+                Cards.Add(new Card(p, [("追蹤的帳號", accounts?.Tracked ?? 0, false), ("看過的帳號", accounts?.All ?? 0, false), ("存下的貼文", posts, false)], 0, seen.At, seen.Agent));
+                continue;
+            }
+            Cards.Add(new Card(p, [("對話", c?.All ?? 0, false), ("處理中", c?.Reading ?? 0, false), ("待確認的回覆", drafts.GetValueOrDefault(p.Key), drafts.GetValueOrDefault(p.Key) > 0)],
+                drafts.GetValueOrDefault(p.Key), last?.LastSeenAt, last?.AgentInfo));
         }
     }
 }

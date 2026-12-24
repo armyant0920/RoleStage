@@ -516,7 +516,7 @@ public class SelfCheck
     public DateTime CreatedAt { get; set; }
 }
 
-public enum PromptPurpose { Role = 0, Judge = 1, Recap = 2, Test = 3, Memory = 4, Condense = 5, Report = 6, Analyze = 7, Merge = 8 }
+public enum PromptPurpose { Role = 0, Judge = 1, Recap = 2, Test = 3, Memory = 4, Condense = 5, Report = 6, Analyze = 7, Merge = 8, Trend = 9, Rehearse = 10 }
 
 /// <summary>角色的舊版本（成品的 role.history）：手動編輯、寫入記憶、匯入覆蓋、還原前自動保存，每個角色最多 10 版。</summary>
 public class RoleVersion
@@ -602,4 +602,116 @@ public class AppSetting
 
     public string Key { get; set; } = "";
     public string Value { get; set; } = "";
+}
+
+/// <summary>
+/// 社群平台（Threads 等）上看過的帳號。擴充功能讀到貼文、個人頁時記下來；使用者可以把它設成「追蹤」（趨勢與學習的對象）、
+/// 標成「我」（自己的帳號），或對應到角色庫裡的角色（從它的貼文學習時整合進那個角色）。
+/// </summary>
+public class SocialAccount
+{
+    public int Id { get; set; }
+    /// <summary>擴充功能的用戶端（每個使用者一份資料）。</summary>
+    public int ClientId { get; set; }
+    /// <summary>平台代號（threads…）。</summary>
+    public string Platform { get; set; } = "";
+    /// <summary>帳號（不含 @）。</summary>
+    public string Handle { get; set; } = "";
+    /// <summary>小寫的帳號，不分大小寫比對用。</summary>
+    public string HandleNorm { get; set; } = "";
+    public string DisplayName { get; set; } = "";
+    public string Bio { get; set; } = "";
+    /// <summary>個人頁上顯示的粉絲數（照畫面上的文字，例如「1.2 萬位粉絲」）。</summary>
+    public string Followers { get; set; } = "";
+    public bool Tracked { get; set; }
+    public bool IsMe { get; set; }
+    public int? RoleId { get; set; }
+    /// <summary>標籤（一行一個，見 TagText）。</summary>
+    public string Tags { get; set; } = "";
+    public DateTime FirstSeenAt { get; set; }
+    public DateTime LastSeenAt { get; set; }
+    /// <summary>上次讀到個人頁的時間。</summary>
+    public DateTime? ProfileAt { get; set; }
+
+    public static string Norm(string? handle) => (handle ?? "").Trim().TrimStart('@').ToLowerInvariant();
+}
+
+/// <summary>社群平台上看過的一篇貼文或留言（以平台上的貼文代號辨認同一篇）。</summary>
+public class SocialPost
+{
+    public const int MaxText = 4000;
+
+    public long Id { get; set; }
+    public int ClientId { get; set; }
+    public string Platform { get; set; } = "";
+    /// <summary>平台上的貼文代號（Threads 網址 /@帳號/post/代號 的代號）。</summary>
+    public string Code { get; set; } = "";
+    public string AuthorHandle { get; set; } = "";
+    public string AuthorNorm { get; set; } = "";
+    public string Text { get; set; } = "";
+    public DateTime? PostedAt { get; set; }
+    /// <summary>在哪一篇串文底下（留言時是那篇串文的代號；本身是串文時是 null）。</summary>
+    public string? ThreadCode { get; set; }
+    /// <summary>引用的另一篇貼文的代號。</summary>
+    public string? QuoteCode { get; set; }
+    /// <summary>畫面上的讚、回覆、轉發數（照畫面上的文字）。</summary>
+    public string Stats { get; set; } = "";
+    /// <summary>附的相片與影片數。</summary>
+    public int Media { get; set; }
+    /// <summary>從哪一種畫面讀到的：feed、post、profile、activity。</summary>
+    public string Source { get; set; } = "";
+    public DateTime FirstSeenAt { get; set; }
+    public DateTime LastSeenAt { get; set; }
+}
+
+/// <summary>社群平台的動態（通知）：誰回覆、提及、追蹤了你等。</summary>
+public class SocialNotice
+{
+    public long Id { get; set; }
+    public int ClientId { get; set; }
+    public string Platform { get; set; } = "";
+    /// <summary>辨認同一則的雜湊。</summary>
+    public string Key { get; set; } = "";
+    public string ActorHandle { get; set; } = "";
+    /// <summary>畫面上的文字（一行一段，例如「回覆了你的串文」與回覆的內容）。</summary>
+    public string Text { get; set; } = "";
+    /// <summary>相關的貼文代號（回覆、提及的那一篇）。</summary>
+    public string? PostCode { get; set; }
+    /// <summary>動態頁上的分段標題（例如「今天」「最近 7 天」）。</summary>
+    public string Section { get; set; } = "";
+    public DateTime? At { get; set; }
+    public DateTime SeenAt { get; set; }
+}
+
+/// <summary>趨勢分析的結果：AI 讀追蹤帳號最近的貼文整理出的話題、語氣與可以切入的點。</summary>
+public class SocialTrend
+{
+    public long Id { get; set; }
+    public int ClientId { get; set; }
+    public string Platform { get; set; } = "";
+    /// <summary>分析了什麼（例如「追蹤的 5 個帳號，最近 7 天 120 篇」）。</summary>
+    public string Scope { get; set; } = "";
+    public string Text { get; set; } = "";
+    public long? LogId { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+/// <summary>Preview：預演（只看角色會怎麼寫，不送出）。之後的排程發文、回覆留言會加上其他狀態。</summary>
+public enum SocialDraftStatus { Preview = 0 }
+
+/// <summary>角色在社群平台上寫的一篇貼文或回覆（目前只有預演）。</summary>
+public class SocialDraft
+{
+    public long Id { get; set; }
+    public int ClientId { get; set; }
+    public string Platform { get; set; } = "";
+    public int RoleId { get; set; }
+    /// <summary>回覆哪一篇（null 表示是發文）。</summary>
+    public string? ReplyToCode { get; set; }
+    public string Text { get; set; } = "";
+    /// <summary>根據什麼寫的（主題、趨勢、要回覆的貼文）。</summary>
+    public string Basis { get; set; } = "";
+    public SocialDraftStatus Status { get; set; }
+    public long? LogId { get; set; }
+    public DateTime CreatedAt { get; set; }
 }
