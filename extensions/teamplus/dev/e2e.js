@@ -154,6 +154,15 @@ async function until(f, ms, what) { const end = Date.now() + ms; while (Date.now
   ok((await rs.content()).includes('href="/platforms/threads"'), '平台總覽：Threads 可以管理');
   await rs.screenshot({ path: out + '8-platforms.png', fullPage: true });
 
+  // 往下多讀：按了才捲動這一頁，邊捲邊存，到底就停
+  await th.goto(TH + '?view=feed');
+  await th.waitForSelector('#rs-relay-panel [data-more]');
+  ok(await until(async () => (await th.textContent('#rs-relay-panel [data-status]')).includes('已連線'), 15000, '首頁連線'), '首頁面板連線');
+  await th.click('#rs-relay-panel [data-more]');
+  ok(await until(async () => (await th.textContent('#rs-relay-panel [data-status]')).includes('讀完了'), 90000, '多讀'), '往下多讀：' + await th.textContent('#rs-relay-panel [data-status]'));
+  await rs.goto(RS + '/platforms/threads?who=all');
+  ok((await rs.content()).includes('第 3 批的第 3 篇（虛構）'), '捲動時載入的貼文都存進 RoleStage');
+
   // 發文：RoleStage「現在寫一篇草稿」→ Threads 面板出現草稿 → 按「發佈」→ 擴充功能打開發文視窗送出 → 讀到自己的個人頁時對上
   await th.goto(TH + '?view=feed');
   await th.evaluate(() => localStorage.removeItem('fakePosts'));
@@ -170,5 +179,8 @@ async function until(f, ms, what) { const end = Date.now() + ms; while (Date.now
   await th.goto(TH + '?view=me');
   ok(await until(async () => { await rs.goto(RS + '/platforms/threads?tab=compose'); return (await rs.locator('a[href*="/post/DXnew"]').count()) > 0; }, 20000, '對上貼文'), '讀到自己的個人頁時對上那一篇（有連結）');
   await rs.screenshot({ path: out + '10-threads-compose.png', fullPage: true });
+  await rs.goto(RS + '/platforms/usage?days=1');
+  ok((await rs.content()).includes('社群：預演與寫貼文') && (await rs.content()).includes('Team+ 代答（分身寫回覆）'), '用量頁列出今天的 AI 呼叫（依用途）');
+  await rs.screenshot({ path: out + '11-usage.png', fullPage: true });
   await ctx.close();
 })().catch(e => { console.error(e); process.exit(1); });

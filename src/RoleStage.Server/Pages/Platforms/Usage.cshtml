@@ -1,0 +1,44 @@
+@page "/platforms/usage"
+@model RoleStage.Server.Pages.Platforms.UsageModel
+@{ ViewData["Title"] = "用量"; }
+<p class="small"><a href="/platforms">← 平台</a></p>
+<h1>用量</h1>
+<p class="muted">AI 呼叫的次數與 token 數（從「送出紀錄」統計），以及資料庫裡存了多少資料。
+    <b>擴充功能讀網頁、存資料不用 AI</b>；只有寫回覆、分析、預演、寫貼文、學習時才會呼叫。刪除場次時它的送出紀錄一起刪，所以不在統計裡。</p>
+<nav class="tabs">
+    <a class="@(Model.Days == 1 ? "on" : "")" href="/platforms/usage?days=1">今天</a>
+    <a class="@(Model.Days == 7 ? "on" : "")" href="/platforms/usage?days=7">最近 7 天</a>
+    <a class="@(Model.Days == 30 ? "on" : "")" href="/platforms/usage?days=30">最近 30 天</a>
+</nav>
+<div class="platform-stats" style="margin:10px 0">
+    <div><b>@Model.Total.Calls</b><span>AI 呼叫</span></div>
+    <div><b class="@(Model.Total.Failed > 0 ? "warn" : "")">@Model.Total.Failed</b><span>失敗</span></div>
+    <div><b>@Model.Total.In.ToString("N0")</b><span>輸入 token</span></div>
+    <div><b>@Model.Total.Out.ToString("N0")</b><span>輸出 token</span></div>
+</div>
+@if (Model.HasSubscription) { <p class="small muted">「Claude Code」類型的來源用的是 Claude 訂閱的額度：訂閱沒有回報 token 數時這裡記 0，次數仍然準確。訂閱的剩餘額度要在 Claude 那邊看。</p> }
+
+@{
+    void Table(string title, List<RoleStage.Server.Pages.Platforms.UsageModel.Row> rows, string first)
+    {
+        <h2>@title</h2>
+        <table>
+            <tr><th>@first</th><th style="width:6em">次數</th><th style="width:5em">失敗</th><th style="width:9em">輸入 token</th><th style="width:9em">輸出 token</th><th style="width:7em">平均秒數</th></tr>
+            @foreach (var r in rows)
+            {
+                <tr><td>@r.Label</td><td>@r.Calls</td><td class="@(r.Failed > 0 ? "warn" : "")">@r.Failed</td><td>@r.In.ToString("N0")</td><td>@r.Out.ToString("N0")</td><td>@((r.AvgMs / 1000.0).ToString("0.0"))</td></tr>
+            }
+            @if (rows.Count == 0) { <tr><td colspan="6" class="muted">這段期間沒有 AI 呼叫。</td></tr> }
+        </table>
+    }
+}
+@{ Table("依用途", Model.ByPurpose, "用途"); }
+@{ Table("依 AI 來源", Model.ByProvider, "來源"); }
+@{ Table("每天", Model.ByDay, "日期"); }
+
+<h2>資料庫裡的資料</h2>
+<p class="small muted">文字的大小以每個字約 2 位元組估算（實際占用還要加上索引）。Threads 沒追蹤、也沒對應角色的帳號的貼文，60 天沒再看到會自動刪除。</p>
+<table>
+    <tr><th>資料</th><th style="width:8em">筆數</th><th>大小</th></tr>
+    @foreach (var d in Model.Data) { <tr><td>@d.Label</td><td>@d.Count.ToString("N0")</td><td class="small">@d.Note</td></tr> }
+</table>

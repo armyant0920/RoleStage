@@ -225,6 +225,15 @@
     /** 你正在發文（發文視窗開著）：這時不要動它。 */
     busy() { return !!composerBody(); },
 
+    /** 往下捲大約一個畫面（中間欄自己可以捲的話捲它，否則捲整頁），讓 Threads 載入更多。傳回有沒有捲動。 */
+    scrollDown() {
+      const col = document.querySelector('[role=region][data-column-scrollable]');
+      const el = col && col.scrollHeight > col.clientHeight + 10 ? col : (document.scrollingElement || document.documentElement);
+      const before = el.scrollTop;
+      el.scrollTop = before + Math.round((el === col ? col.clientHeight : window.innerHeight) * 0.85);
+      return el.scrollTop > before;
+    },
+
     /**
      * 發一篇貼文：打開發文視窗、打字、按「發佈」，等發文視窗關掉。
      * 傳回 'sent'；還沒按發佈就失敗時丟出 Error（message 說原因，sent: false）；按了發佈但不確定有沒有發出去時丟出 Error（sent: null）。

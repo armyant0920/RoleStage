@@ -214,5 +214,11 @@ public class SocialPostingTests(TestFactory f) : IClassFixture<TestFactory>
             { ["clientId"] = x.ClientId.ToString(), ["id"] = d.Id.ToString(), ["act"] = "approve", ["text"] = "改過的貼文" });
         Assert.Equal(("改過的貼文", SocialDraftStatus.Approved), await f.DbAsync(db => db.SocialDrafts.Where(z => z.Id == d.Id).Select(z => ValueTuple.Create(z.Text, z.Status)).FirstAsync()));
         Assert.Contains("排定送出（1）", await b.GetStringAsync(url));
+
+        // 用量頁：今天的 AI 呼叫依用途、來源列出，以及資料量
+        var usage = await b.GetStringAsync("/platforms/usage?days=1");
+        Assert.Contains("社群：預演與寫貼文", usage);
+        Assert.Contains("Threads 貼文與留言", usage);
+        Assert.Contains("href=\"/platforms/usage\"", await b.GetStringAsync("/platforms"));
     }
 }

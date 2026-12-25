@@ -93,7 +93,17 @@ if (view === 'post') {
 } else {
   topBar.innerHTML = '<div><h1>為你推薦</h1></div>' + header;
   main.innerHTML = '<div id="opener-row"><img class="av" alt=""><div role="button" tabindex="0"><span>有什麼新鮮事？</span></div><div role="button" aria-disabled="true">發佈</div></div>' +
-    post(posts.f1) + post(posts.f2) + post(posts.main);
+    post(posts.f1) + post(posts.f2) + post(posts.main) + '<div id="more-spacer" style="height:900px" class="muted">載入中…</div>';
+  // 捲到接近底部時再載入一批（最多 3 批），像 Threads 的無限捲動
+  let batch = 0;
+  const names = ['zhang.yating', 'lee.chengen', 'wu.peishan'];
+  window.addEventListener('scroll', () => {
+    if (batch >= 3 || window.scrollY + innerHeight < document.body.scrollHeight - 300) return;
+    batch++;
+    const html = [0, 1, 2].map(i => post({ author: names[i], code: 'DXmore' + batch + i, at: T(10 + batch * 3 + i), stats: [String(batch * 10 + i), '', '', ''], text: '第 ' + batch + ' 批的第 ' + (i + 1) + ' 篇（虛構）' })).join('');
+    document.getElementById('more-spacer').insertAdjacentHTML('beforebegin', html);
+    if (batch >= 3) document.getElementById('more-spacer').remove();
+  });
 }
 
 // 發文：自己發的貼文記在 localStorage（換頁後「自己的個人頁」看得到），window.fakePosted 是這一頁發出的文字

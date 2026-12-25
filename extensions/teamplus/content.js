@@ -8,7 +8,7 @@
   window.__rsRelay = true;
 
   // 和 manifest.json 的 version 相同；RoleStage 的「代答」頁會比對，太舊時提醒重新載入
-  const VERSION = '0.8.1';
+  const VERSION = '0.9.0';
   const TICK_MS = 3000;
   // 相片縮到最長邊幾像素再送給 RoleStage（RoleStage 收 3 MB 以內）
   const MAX_IMAGE_SIDE = 1280;
@@ -371,7 +371,8 @@
     panel.innerHTML = PANEL_STYLE +
       '<div class="hd"><span class="dot"></span><span>RoleStage 讀取 ' + escHtml(TP.name) + '</span><span class="st">' + VERSION + '</span></div>' +
       '<div class="bd"><div class="st" data-status>啟動中…</div><div class="sec" data-here></div><div class="sec st" data-tracked></div><div data-items></div>' +
-      '<div class="ft"><button data-pause></button><button data-copy title="複製目前畫面的結構（文字、名字、網址都會換掉），用來調整擴充功能">複製畫面結構</button>' +
+      '<div class="ft"><button data-more title="往下捲動目前這一頁，邊捲邊存（例如追蹤的人的個人頁），沒有新貼文或 3 分鐘後自動停">往下多讀</button>' +
+      '<button data-pause></button><button data-copy title="複製目前畫面的結構（文字、名字、網址都會換掉），用來調整擴充功能">複製畫面結構</button>' +
       '<a data-manage target="_blank" rel="noopener">在 RoleStage 管理</a></div></div>';
     document.body.appendChild(panel);
     const $p = s => panel.querySelector(s);
@@ -504,36 +505,85 @@
       }
     }
 
-    async function tick() {
-      if (localPause || !TP.ready()) return;
-      const box = await api('GET', '/api/social/outbox?platform=' + encodeURIComponent(TP.id));
-      if (box.ok) { await sendDue(box.data); renderItems(box.data); }
+    /** 讀畫面送給 RoleStage（畫面有變才送，至少每分鐘一次；force：一定送）。傳回 RoleStage 的回應，沒送或失敗時是 null。 */
+    async function ingest(force) {
       const r = TP.read();
       const sig = location.pathname + '|' + JSON.stringify([r.posts.map(p => [p.code, p.text.length, p.stats || '']), r.notices.length, r.profile]);
-      if (sig !== lastSig || Date.now() - lastAt > 60000) {
+      let data = null;
+      if (force || sig !== lastSig || Date.now() - lastAt > 60000) {
         const res = await api('POST', '/api/social/ingest', {
           platform: TP.id, page: r.page, agent: '擴充功能 ' + VERSION, posts: r.posts, profile: r.profile, notices: r.notices,
         });
         if (!res.ok) {
           status(res.setup ? '還沒設定' : res.error, 'err');
           if (res.setup) { $p('[data-here]').innerHTML = setupHtml(res); hereSig = null; }
-          return;
+          return null;
         }
         lastSig = sig;
         lastAt = Date.now();
         account = res.data.account || null;
         tracked = res.data.tracked || [];
-        if (res.data.agentVersion && res.data.agentVersion !== VERSION) {
-          status('擴充功能有新版 ' + res.data.agentVersion + '：到 chrome://extensions 對 RoleStage 的擴充功能按重新載入，再重新整理這一頁', 'err');
-          return;
+        data = res.data;
+        if (data.agentVersion && data.agentVersion !== VERSION) {
+          status('擴充功能有新版 ' + data.agentVersion + '：到 chrome://extensions 對 RoleStage 的擴充功能按重新載入，再重新整理這一頁', 'err');
+          return data;
         }
-        const d = res.data;
-        status('已連線 ' + new Date().toLocaleTimeString() + '　' + r.label + '：' +
-          (r.page === 'activity' ? d.notices + ' 則新動態' : '畫面上 ' + d.posts + ' 篇' + (d.newPosts ? '（新的 ' + d.newPosts + ' 篇）' : '')), 'on');
+        if (!moreRun) status('已連線 ' + new Date().toLocaleTimeString() + '　' + r.label + '：' +
+          (r.page === 'activity' ? data.notices + ' 則新動態' : '畫面上 ' + data.posts + ' 篇' + (data.newPosts ? '（新的 ' + data.newPosts + ' 篇）' : '')), 'on');
       }
       renderHere(r);
       renderTracked();
+      return data;
     }
+
+    async function tick() {
+      if (localPause || !TP.ready() || moreRun) return;
+      const box = await api('GET', '/api/social/outbox?platform=' + encodeURIComponent(TP.id));
+      if (box.ok) { await sendDue(box.data); renderItems(box.data); }
+      await ingest(false);
+    }
+
+    // ---------------------------------------------------------------- 往下多讀：你按了才捲動目前這一頁，邊捲邊存
+
+    const MORE_STEPS = 40;
+    const MORE_MS = 180000;
+    let moreRun = null;
+    const renderMore = () => { $p('[data-more]').textContent = moreRun ? '停止多讀' : '往下多讀'; };
+
+    async function readMore() {
+      const run = { stop: false, fresh: 0, steps: 0 };
+      moreRun = run;
+      renderMore();
+      const started = Date.now();
+      let idle = 0;
+      try {
+        await ingest(true);
+        while (!run.stop && run.steps < MORE_STEPS && Date.now() - started < MORE_MS) {
+          const moved = TP.scrollDown();
+          run.steps++;
+          // 等 Threads 載入新的貼文
+          await sleep(1500);
+          const data = await ingest(true);
+          if (!data) break;
+          run.fresh += data.newPosts || 0;
+          idle = data.newPosts > 0 ? 0 : idle + 1;
+          status('往下多讀中：捲了 ' + run.steps + ' 次，新存了 ' + run.fresh + ' 篇', 'on');
+          if ((!moved && idle >= 2) || idle >= 4) break;
+        }
+      } finally {
+        moreRun = null;
+        renderMore();
+      }
+      status((run.stop ? '已停止' : '讀完了') + '：捲了 ' + run.steps + ' 次，新存了 ' + run.fresh + ' 篇', 'on');
+    }
+
+    renderMore();
+    $p('[data-more]').addEventListener('click', e => {
+      e.stopPropagation();
+      if (moreRun) { moreRun.stop = true; return; }
+      if (localPause) { status('這個視窗暫停中，先按「繼續」', 'err'); return; }
+      readMore();
+    });
 
     (async function loop() {
       for (;;) {
