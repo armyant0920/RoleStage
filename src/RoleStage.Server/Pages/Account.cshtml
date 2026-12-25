@@ -1,22 +1,100 @@
 @page "/account"
 @model AccountModel
-@{ ViewData["Title"] = "帳號"; }
-<h1>帳號</h1>
-<div class="card" style="max-width:520px">
+@{ ViewData["Title"] = "帳號與安全"; var me = Model.Me; }
+<h1>帳號與安全</h1>
+@if (Model.Error != null) { <div class="alert err">@Model.Error</div> }
+
+<div class="card" id="totp" style="max-width:720px">
+    <h2 style="margin-top:0">兩步驟驗證</h2>
+    <p class="small muted">開啟後，登入時除了密碼，還要輸入手機驗證器 App（Google Authenticator、Microsoft Authenticator 等）上的 6 位數驗證碼。
+        要從公司以外的地方連回 RoleStage 時，強烈建議開啟。</p>
+    @if (Model.NewCodes != null)
+    {
+        <div class="alert ok"><b>備用碼（只顯示這一次）</b>：手機不在身邊時，每個可以代替驗證碼登入一次。請抄下來或存到密碼管理工具。
+            <pre style="margin:6px 0 0">@Html.Raw(string.Join("\n", Model.NewCodes.Select(System.Net.WebUtility.HtmlEncode)))</pre></div>
+    }
+    @if (me is { TotpEnabled: true })
+    {
+        <p><span class="pill on">已開啟</span>　備用碼還剩 @RoleStage.Server.Auth.RecoveryCodes.Count(me) 個</p>
+        <form method="post" asp-page-handler="recovery" class="actions" style="align-items:center">
+            <input type="text" name="code" placeholder="目前的驗證碼" autocomplete="one-time-code" style="max-width:12em" />
+            <button>重新產生備用碼</button>
+        </form>
+        <details style="margin-top:8px"><summary class="small">關閉兩步驟驗證</summary>
+            <form method="post" asp-page-handler="totpdisable" style="max-width:420px">
+                <label>密碼</label><input type="password" name="password" autocomplete="current-password" />
+                <label>驗證碼或備用碼</label><input type="text" name="code" autocomplete="one-time-code" />
+                <div class="actions"><button class="danger">關閉</button></div>
+            </form>
+        </details>
+    }
+    else if (Model.PendingSecret != null)
+    {
+        <ol class="small">
+            <li>在手機的驗證器 App 按「新增」→「輸入設定金鑰」（或「手動輸入」），帳戶名稱填 RoleStage，金鑰填：<div class="secret" style="margin:4px 0">@Model.PendingSecret</div>
+                類型選「時間式」。在手機上打開這一頁的話，也可以直接點 <a href="@Model.PendingUri">加到驗證器 App</a>。</li>
+            <li>輸入 App 上顯示的 6 位數驗證碼確認：</li>
+        </ol>
+        <form method="post" asp-page-handler="totpconfirm" class="actions" style="align-items:center">
+            <input type="text" name="code" placeholder="6 位數驗證碼" autocomplete="one-time-code" inputmode="numeric" style="max-width:12em" />
+            <button class="primary">確認並開啟</button>
+        </form>
+        <form method="post" asp-page-handler="totpcancel"><button class="sm">取消</button></form>
+    }
+    else
+    {
+        <form method="post" asp-page-handler="totpstart"><button class="primary">開始設定</button></form>
+    }
+</div>
+
+<div class="card" style="max-width:720px">
     <h2 style="margin-top:0">變更密碼</h2>
-    @if (Model.Error != null) { <div class="alert err">@Model.Error</div> }
-    <form method="post">
+    <form method="post" style="max-width:420px">
         <label>目前的密碼</label><input type="password" name="Current" autocomplete="current-password" />
         <label>新密碼（至少 8 個字元）</label><input type="password" name="New" autocomplete="new-password" />
         <label>再輸入一次</label><input type="password" name="Confirm" autocomplete="new-password" />
         <div class="actions"><button class="primary">變更</button></div>
     </form>
+    <div class="small muted">變更密碼、開關兩步驟驗證後，其他裝置的登入都會失效。</div>
+    <form method="post" asp-page-handler="logoutall" class="actions"><button onclick="return confirm('讓其他所有裝置的登入失效？這個瀏覽器保持登入。')">登出所有其他裝置</button></form>
+    <div class="small muted">登入連續失敗 5 次，帳號鎖 15 分鐘；同一個來源 15 分鐘內失敗 20 次，先擋 15 分鐘。</div>
 </div>
-<div class="card" style="max-width:520px">
+
+<div class="card" id="allow" style="max-width:720px">
+    <h2 style="margin-top:0">連線來源限制</h2>
+    <p class="small muted">RoleStage 預設只在這台電腦上執行（<code>localhost</code>），外面連不到。要從手機或別台電腦連回來時，建議用 Tailscale 這類私人連線，
+        並在 RoleStage 這台電腦執行 <code>tailscale serve --bg 5280</code>：RoleStage 不用對外開放，只有你的 Tailscale 裝置用 https 連得到。
+        如果改成讓 RoleStage 直接接受外面的連線，請在這裡填允許的來源（IP 或網段，一行一個），其他來源一律擋下（API 與擴充功能也一樣）；本機一律允許。空白表示不限制。</p>
+    <form method="post" asp-page-handler="allow">
+        <textarea name="allow" rows="4" placeholder="100.64.0.0/10    # Tailscale 的位址
+192.168.1.0/24   # 家裡的網路">@Model.AllowText</textarea>
+        <div class="small muted">你現在的連線來源：@(Model.MyIp ?? "本機")。ChatNow 這類從別台伺服器呼叫 RoleStage 的系統，也要把它的位址加進來。</div>
+        <div class="actions"><button class="primary">儲存</button></div>
+    </form>
+</div>
+
+<div class="card" style="max-width:720px">
     <h2 style="margin-top:0">新增管理員</h2>
-    <form method="post" asp-page-handler="add">
+    <form method="post" asp-page-handler="add" style="max-width:420px">
         <label>帳號</label><input type="text" name="NewUser" autocomplete="off" />
         <label>密碼（至少 8 個字元）</label><input type="password" name="NewUserPassword" autocomplete="new-password" />
         <div class="actions"><button>新增</button></div>
     </form>
 </div>
+
+<h2>最近的安全紀錄</h2>
+<table>
+    <tr><th style="width:11em">時間</th><th style="width:9em">事件</th><th style="width:8em">帳號</th><th style="width:10em">來源</th><th>說明</th></tr>
+    @foreach (var e in Model.Events)
+    {
+        <tr class="@(e.Kind is "login-failed" or "locked" or "2fa-failed" or "blocked" or "approve-denied" ? "warn" : "")">
+            <td class="small"><span data-utc="@e.At.ToString("o")">@e.At.ToString("MM-dd HH:mm")</span></td><td>@AccountModel.KindName(e.Kind)</td><td>@e.UserName</td><td class="small">@e.Ip</td><td class="small">@e.Detail</td>
+        </tr>
+    }
+    @if (Model.Events.Count == 0) { <tr><td colspan="5" class="muted">還沒有紀錄。</td></tr> }
+</table>
+<details class="small" style="margin-top:10px"><summary>手機弄丟、備用碼也找不到時</summary>
+    <p>在 RoleStage 那台電腦的命令列執行（要能直接操作那台電腦才做得到）：</p>
+    <pre>dotnet RoleStage.Server.dll --reset-2fa 帳號</pre>
+    <p>會關掉那個帳號的兩步驟驗證、解除鎖定、讓所有登入失效；之後用密碼登入再重新設定。用 Visual Studio 執行時，可以在專案的偵錯設定加上這個命令列引數執行一次。</p>
+</details>

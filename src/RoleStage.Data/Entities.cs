@@ -10,6 +10,31 @@ public class AdminUser
     public string PasswordHash { get; set; } = "";
     public DateTime CreatedAt { get; set; }
     public DateTime? LastLoginAt { get; set; }
+    /// <summary>連續登入失敗的次數（成功後歸零）。</summary>
+    public int FailedLogins { get; set; }
+    /// <summary>鎖到這個時間之前不能登入（連續失敗太多次）。</summary>
+    public DateTime? LockedUntil { get; set; }
+    /// <summary>兩步驟驗證的金鑰（Base32，以 Data Protection 加密）。設定中還沒確認時 TotpEnabled 是 false。</summary>
+    public string? TotpSecret { get; set; }
+    public bool TotpEnabled { get; set; }
+    /// <summary>最後一次用過的驗證碼時間格（同一組驗證碼不能用兩次）。</summary>
+    public long TotpLastStep { get; set; }
+    /// <summary>備用碼的雜湊（一行一個，用過就刪掉）。</summary>
+    public string RecoveryCodes { get; set; } = "";
+    /// <summary>登入的版本：改密碼、改兩步驟驗證、按「登出所有裝置」時加一，舊的登入就失效。</summary>
+    public int SessionVersion { get; set; }
+}
+
+/// <summary>安全紀錄：登入成功與失敗、鎖定、兩步驟驗證的變更、被擋下的連線來源等。保留最近 1000 筆。</summary>
+public class SecurityEvent
+{
+    public long Id { get; set; }
+    public DateTime At { get; set; }
+    /// <summary>login、login-failed、locked、2fa-failed、2fa-on、2fa-off、recovery-used、logout-all、blocked、approve-denied、password。</summary>
+    public string Kind { get; set; } = "";
+    public string UserName { get; set; } = "";
+    public string Ip { get; set; } = "";
+    public string Detail { get; set; } = "";
 }
 
 public enum AiProviderKind
@@ -55,6 +80,8 @@ public class ApiClient
     public string KeyHint { get; set; } = "";
     /// <summary>可以讀寫主持人的私密內容（私下交代、資料、內心獨白、自評、送出紀錄）。ChatNow 不需要。</summary>
     public bool HostAccess { get; set; }
+    /// <summary>不能用這把金鑰核准送出（草稿要在 RoleStage 的管理頁登入後核准）。</summary>
+    public bool NoApprove { get; set; }
     public bool IsDisabled { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? LastUsedAt { get; set; }

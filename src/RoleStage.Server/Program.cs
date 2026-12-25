@@ -59,6 +59,8 @@ builder.Services.AddHostedService<EngineHostedService>();
 builder.Services.AddScoped<StageService>();
 builder.Services.AddScoped<RoleStage.Server.Relay.RelayService>();
 builder.Services.AddScoped<RoleStage.Server.Infrastructure.AppSettingsStore>();
+builder.Services.AddScoped<RoleStage.Server.Auth.SecurityLog>();
+builder.Services.AddSingleton<RoleStage.Server.Auth.LoginGuard>();
 builder.Services.AddScoped<RoleStage.Server.Infrastructure.DataMaintenance>();
 builder.Services.AddHostedService<RoleStage.Server.Infrastructure.DataMaintenanceWorker>();
 builder.Services.AddScoped<RoleStage.Server.Social.SocialService>();
@@ -81,6 +83,23 @@ builder.Services.AddAuthentication(AuthNames.Cookie)
         o.Cookie.SameSite = SameSiteMode.Lax;
         o.ExpireTimeSpan = TimeSpan.FromHours(12);
         o.SlidingExpiration = true;
+        // 改密碼、改兩步驟驗證、按「登出所有裝置」後，舊的登入失效（主持連結進來的人沒有這個宣告，不檢查）
+        o.Events.OnValidatePrincipal = async ctx =>
+        {
+            var sv = ctx.Principal?.FindFirst(RoleStage.Server.Pages.LoginModel.SessionClaim)?.Value;
+            var role = ctx.Principal?.IsInRole(AuthNames.AdminRole) ?? false;
+            if (!role) return;
+            var idText = ctx.Principal!.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            var db = ctx.HttpContext.RequestServices.GetRequiredService<RoleStage.Data.RoleStageDb>();
+            var current = int.TryParse(idText, out var uid)
+                ? await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.FirstOrDefaultAsync(db.AdminUsers.Where(u => u.Id == uid).Select(u => (int?)u.SessionVersion))
+                : null;
+            if (current == null || current.ToString() != (sv ?? "0"))
+            {
+                ctx.RejectPrincipal();
+                await ctx.HttpContext.SignOutAsync(AuthNames.Cookie);
+            }
+        };
         o.Events.OnRedirectToLogin = ctx =>
         {
             if (ctx.Request.Path.StartsWithSegments("/api")) return ApiProblem.WriteAsync(ctx.HttpContext, 401, "unauthorized", "需要登入");
@@ -109,6 +128,7 @@ builder.Services.AddRazorPages(o =>
     o.Conventions.AuthorizeFolder("/", AuthNames.AdminPolicy);
     o.Conventions.AllowAnonymousToPage("/Setup");
     o.Conventions.AllowAnonymousToPage("/Login");
+    o.Conventions.AllowAnonymousToPage("/Login2fa");
     o.Conventions.AllowAnonymousToPage("/HostEnter");
     o.Conventions.AllowAnonymousToPage("/Error");
     // 主持頁：管理員或持主持連結的人，頁面自己檢查
@@ -150,11 +170,38 @@ builder.Services.AddSwaggerGen(o =>
 
 var app = builder.Build();
 
+// 命令列：dotnet RoleStage.Server.dll --reset-2fa 帳號
+// 手機弄丟、備用碼也找不到時，在 RoleStage 那台電腦上關掉那個帳號的兩步驟驗證、解除鎖定、讓所有登入失效
+if (args.Length >= 2 && args[0] == "--reset-2fa")
+{
+    using var scope = app.Services.CreateScope();
+    var rdb = scope.ServiceProvider.GetRequiredService<RoleStage.Data.RoleStageDb>();
+    var norm = args[1].Trim().ToUpperInvariant();
+    var admin = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.FirstOrDefaultAsync(rdb.AdminUsers, x => x.NormalizedUserName == norm);
+    if (admin == null) { Console.WriteLine("找不到管理員帳號：" + args[1]); return; }
+    admin.TotpEnabled = false;
+    admin.TotpSecret = null;
+    admin.RecoveryCodes = "";
+    admin.LockedUntil = null;
+    admin.FailedLogins = 0;
+    admin.SessionVersion++;
+    rdb.SecurityEvents.Add(new RoleStage.Data.Entities.SecurityEvent { At = app.Services.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime, Kind = "cli", UserName = admin.UserName, Ip = "本機", Detail = "用命令列關閉兩步驟驗證並解除鎖定" });
+    await rdb.SaveChangesAsync();
+    Console.WriteLine("已關閉 " + admin.UserName + " 的兩步驟驗證、解除鎖定，所有登入都已失效。請用密碼登入後重新設定。");
+    return;
+}
+
 // API 的未處理例外一律回 problem+json（原因記在記錄檔，不回給用戶端）；網頁在正式環境顯示錯誤頁
 app.UseWhen(c => c.Request.Path.StartsWithSegments("/api"), a => a.UseExceptionHandler(e => e.Run(ctx =>
     ApiProblem.WriteAsync(ctx, 500, "internal_error", "伺服器發生錯誤，請稍後再試"))));
 if (!app.Environment.IsDevelopment())
     app.UseWhen(c => !c.Request.Path.StartsWithSegments("/api"), a => a.UseExceptionHandler("/Error"));
+// 經過本機的反向代理（例如 tailscale serve）時，記下真正的來源 IP（只相信本機轉來的標頭）
+app.UseForwardedHeaders(new Microsoft.AspNetCore.Builder.ForwardedHeadersOptions
+{
+    ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor | Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto,
+});
+app.UseMiddleware<RoleStage.Server.Auth.NetworkGuard>();
 app.UseStaticFiles();
 app.UseMiddleware<SetupGateMiddleware>();
 app.UseSwagger(o => o.RouteTemplate = "openapi/{documentName}.json");

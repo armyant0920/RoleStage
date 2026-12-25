@@ -41,7 +41,11 @@ public sealed record RelayOutItem(long Id, string Key, string Name, string Text,
 
 public sealed record RelayDraftItem(long Id, int ConversationId, string Key, string Name, string Text, DateTime CreatedAt, string? Note);
 
-public sealed record RelayOutbox(bool Paused, List<RelayOutItem> Send, List<RelayDraftItem> Drafts);
+public sealed record RelayOutbox(bool Paused, List<RelayOutItem> Send, List<RelayDraftItem> Drafts)
+{
+    /// <summary>這把金鑰能不能核准送出（不能時，面板請使用者到 RoleStage 的管理頁核准）。</summary>
+    public bool CanApprove { get; init; } = true;
+}
 
 /// <summary>
 /// 代答（DESIGN 4.6）：瀏覽器擴充功能讀使用者自己帳號收到的訊息，RoleStage 依使用者的規則，以「分身」角色寫回覆，
@@ -51,7 +55,7 @@ public sealed partial class RelayService(RoleStageDb db, StageService stages, St
 {
     public const string DefaultPlatform = "teamplus";
     /// <summary>程式資料夾裡 extensions/teamplus 的版本（manifest.json）。擴充功能比這個舊時，面板與「代答」頁提醒重新載入。</summary>
-    public const string AgentVersion = "0.12.0";
+    public const string AgentVersion = "0.13.0";
 
     /// <summary>擴充功能回報的版本（「擴充功能 0.2.0，…」），比目前的舊就傳回它。</summary>
     public static string? OutdatedAgent(string? agentInfo)

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "RoleStage",
   "description": "讀你在各平台網頁版的訊息與貼文（目前有 Team+、Threads），交給 RoleStage 依你的規則學習、寫回覆並代為送出。",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "permissions": ["storage", "scripting", "contextMenus", "activeTab"],
   "host_permissions": ["http://localhost/*", "http://127.0.0.1/*"],
   "optional_host_permissions": ["https://*/*", "http://*/*"],

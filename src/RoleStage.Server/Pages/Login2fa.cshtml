@@ -1,0 +1,15 @@
+@page "/login/2fa"
+@model Login2faModel
+@{ ViewData["Title"] = "兩步驟驗證"; }
+<div class="wizard">
+    <div class="card">
+        <h1>兩步驟驗證</h1>
+        <p class="small muted">@Model.UserName：打開手機上的驗證器 App（Google Authenticator、Microsoft Authenticator 等），輸入 RoleStage 的 6 位數驗證碼。手機不在身邊時可以輸入一個備用碼。</p>
+        @if (Model.Error != null) { <div class="alert err">@Model.Error</div> }
+        <form method="post">
+            <label>驗證碼或備用碼</label>
+            <input type="text" name="Code" autocomplete="one-time-code" inputmode="numeric" autofocus />
+            <div class="actions"><button class="primary">登入</button><a class="btn" href="/login">重新輸入密碼</a></div>
+        </form>
+    </div>
+</div>

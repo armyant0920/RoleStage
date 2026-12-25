@@ -50,7 +50,11 @@ public sealed record SocialAccountRequest(string? Platform, string? Handle, bool
 
 /// <summary>送出佇列的一篇：Send 是已核准、SendAfter 之後送；Drafts 是等你決定的草稿。</summary>
 public sealed record SocialOutboxItem(long Id, string Text, DateTime? SendAfter, string RoleName, string Note, string? Error);
-public sealed record SocialOutbox(List<SocialOutboxItem> Send, List<SocialOutboxItem> Drafts);
+public sealed record SocialOutbox(List<SocialOutboxItem> Send, List<SocialOutboxItem> Drafts)
+{
+    /// <summary>這把金鑰能不能核准送出。</summary>
+    public bool CanApprove { get; init; } = true;
+}
 
 /// <summary>
 /// 社群平台（Threads 等）：擴充功能把畫面上看到的貼文、個人頁、動態送來，這裡存成帳號與貼文；

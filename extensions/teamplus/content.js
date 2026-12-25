@@ -8,7 +8,7 @@
   window.__rsRelay = true;
 
   // 和 manifest.json 的 version 相同；RoleStage 的「代答」頁會比對，太舊時提醒重新載入
-  const VERSION = '0.12.0';
+  const VERSION = '0.13.0';
   const TICK_MS = 3000;
   // 相片縮到最長邊幾像素再送給 RoleStage（RoleStage 收 3 MB 以內）
   const MAX_IMAGE_SIDE = 1280;
@@ -225,7 +225,8 @@
       }
       for (const d of box.drafts) {
         rows.push('<div class="it"><b>' + esc(d.name) + '</b>　' + esc(d.note || '草稿') + '<div class="tx">' + esc(d.text) + '</div>' +
-          '<button class="pri" data-approve="' + d.id + '">送出</button><button data-reject="' + d.id + '">不要</button></div>');
+          (box.canApprove === false ? '<span class="st">這把金鑰不能核准送出：到 RoleStage 的「待確認的回覆」核准　</span>' : '<button class="pri" data-approve="' + d.id + '">送出</button>') +
+          '<button data-reject="' + d.id + '">不要</button></div>');
       }
       $p('[data-items]').innerHTML = rows.join('');
       $p('[data-count]').textContent = box.drafts.length ? box.drafts.length + ' 則草稿' : '';
@@ -497,7 +498,8 @@
       for (const d of box.drafts) {
         rows.push('<div class="it"><b>' + escHtml(d.roleName || '草稿') + '</b>　' + escHtml(d.note || '草稿') + '　草稿' +
           (d.error ? '<div class="st warn">' + escHtml(d.error) + '</div>' : '') + '<div class="tx">' + escHtml(d.text) + '</div>' +
-          '<button class="pri" data-approve="' + d.id + '">發佈</button><button data-reject="' + d.id + '">不要</button></div>');
+          (box.canApprove === false ? '<span class="st">這把金鑰不能核准送出：到 RoleStage 的「發文」分頁核准　</span>' : '<button class="pri" data-approve="' + d.id + '">發佈</button>') +
+          '<button data-reject="' + d.id + '">不要</button></div>');
       }
       const html = (note ? '<div class="st warn sec">' + escHtml(note) + '</div>' : '') + (rows.length ? '<div class="sec">' + rows.join('') + '</div>' : '');
       const sig = html.replace(/\d+ (秒|分鐘)後/g, '');

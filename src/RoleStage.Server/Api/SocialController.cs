@@ -17,7 +17,7 @@ public sealed record SocialApproveRequest(string? Text);
 [ApiController]
 [Route("api/social")]
 [Authorize(Policy = AuthNames.ClientPolicy)]
-public sealed class SocialController(SocialService social) : ControllerBase
+public sealed class SocialController(SocialService social, RoleStage.Data.RoleStageDb db, SecurityLog log) : ControllerBase
 {
     private async Task<ActionResult<T>> Run<T>(Func<int, Task<T>> f)
     {
@@ -48,7 +48,8 @@ public sealed class SocialController(SocialService social) : ControllerBase
 
     /// <summary>要送出的貼文（SendAfter 之後送）與等你決定的草稿。</summary>
     [HttpGet("outbox")]
-    public Task<ActionResult<SocialOutbox>> Outbox([FromQuery] string? platform, CancellationToken ct) => Run(cid => social.OutboxAsync(cid, platform, ct));
+    public Task<ActionResult<SocialOutbox>> Outbox([FromQuery] string? platform, CancellationToken ct)
+        => Run(async cid => (await social.OutboxAsync(cid, platform, ct)) with { CanApprove = await ApprovePolicy.CanApproveAsync(db, cid, ct) });
 
     /// <summary>開始送這篇（只有一個分頁拿得到；拿不到回 409）。送完一定要回報結果。</summary>
     [HttpPost("outbox/{id:long}/claim")]
@@ -64,7 +65,8 @@ public sealed class SocialController(SocialService social) : ControllerBase
 
     /// <summary>核准草稿（可以帶改過的內容），馬上可以送。</summary>
     [HttpPost("drafts/{id:long}/approve")]
-    public Task<IActionResult> Approve(long id, SocialApproveRequest req, CancellationToken ct) => Do(cid => social.ApproveAsync(cid, id, req.Text, ct));
+    public Task<IActionResult> Approve(long id, SocialApproveRequest req, CancellationToken ct)
+        => Do(async cid => { await ApprovePolicy.RequireAsync(db, log, HttpContext, cid, ct); await social.ApproveAsync(cid, id, req.Text, ct); });
 
     /// <summary>不要這篇草稿。</summary>
     [HttpPost("drafts/{id:long}/reject")]

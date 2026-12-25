@@ -42,6 +42,7 @@ public class IndexModel(RoleStageDb db, TimeProvider time) : PageModel
         {
             case "toggle": c.IsDisabled = !c.IsDisabled; break;
             case "host": c.HostAccess = !c.HostAccess; break;
+            case "approve": c.NoApprove = !c.NoApprove; break;
             case "delete": db.ApiClients.Remove(c); break;
             case "rekey":
                 var key = Secrets.NewClientKey();

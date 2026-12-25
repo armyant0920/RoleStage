@@ -19,7 +19,7 @@ public sealed record RelayApproveRequest(string? Text);
 [ApiController]
 [Route("api/relay")]
 [Authorize(Policy = AuthNames.ClientPolicy)]
-public sealed class RelayController(RelayService relay) : ControllerBase
+public sealed class RelayController(RelayService relay, RoleStage.Data.RoleStageDb db, SecurityLog log) : ControllerBase
 {
     private async Task<ActionResult<T>> Run<T>(Func<int, Task<T>> f)
     {
@@ -49,7 +49,8 @@ public sealed class RelayController(RelayService relay) : ControllerBase
 
     /// <summary>要送出的回覆（SendAfter 之後送）與等待決定的草稿。</summary>
     [HttpGet("outbox")]
-    public Task<ActionResult<RelayOutbox>> Outbox(CancellationToken ct) => Run(cid => relay.OutboxAsync(cid, ct));
+    public Task<ActionResult<RelayOutbox>> Outbox(CancellationToken ct)
+        => Run(async cid => (await relay.OutboxAsync(cid, ct)) with { CanApprove = await ApprovePolicy.CanApproveAsync(db, cid, ct) });
 
     /// <summary>送出的結果。</summary>
     [HttpPost("outbox/{id:long}/ack")]
@@ -61,7 +62,8 @@ public sealed class RelayController(RelayService relay) : ControllerBase
 
     /// <summary>核准草稿（可以帶修改後的內容）。</summary>
     [HttpPost("drafts/{id:long}/approve")]
-    public Task<IActionResult> Approve(long id, RelayApproveRequest req, CancellationToken ct) => Do(cid => relay.ApproveAsync(cid, id, req.Text, ct));
+    public Task<IActionResult> Approve(long id, RelayApproveRequest req, CancellationToken ct)
+        => Do(async cid => { await ApprovePolicy.RequireAsync(db, log, HttpContext, cid, ct); await relay.ApproveAsync(cid, id, req.Text, ct); });
 
     /// <summary>不要這則草稿。</summary>
     [HttpPost("drafts/{id:long}/reject")]

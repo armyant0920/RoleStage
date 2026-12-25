@@ -6,6 +6,7 @@ namespace RoleStage.Data;
 public class RoleStageDb(DbContextOptions<RoleStageDb> options) : DbContext(options)
 {
     public DbSet<AdminUser> AdminUsers => Set<AdminUser>();
+    public DbSet<SecurityEvent> SecurityEvents => Set<SecurityEvent>();
     public DbSet<AiProvider> AiProviders => Set<AiProvider>();
     public DbSet<ApiClient> ApiClients => Set<ApiClient>();
     public DbSet<Role> Roles => Set<Role>();
@@ -57,6 +58,8 @@ public class RoleStageDb(DbContextOptions<RoleStageDb> options) : DbContext(opti
             e.Property(x => x.NormalizedUserName).HasMaxLength(64);
             e.HasIndex(x => x.NormalizedUserName).IsUnique();
             e.Property(x => x.PasswordHash).HasMaxLength(200);
+            e.Property(x => x.TotpSecret).HasMaxLength(1000);
+            e.Property(x => x.RecoveryCodes).HasMaxLength(1000);
         });
         b.Entity<AiProvider>(e =>
         {
@@ -67,6 +70,14 @@ public class RoleStageDb(DbContextOptions<RoleStageDb> options) : DbContext(opti
             e.Property(x => x.ModelQuick).HasMaxLength(200);
             e.Property(x => x.ModelDefault).HasMaxLength(200);
             e.Property(x => x.ModelComplex).HasMaxLength(200);
+        });
+        b.Entity<SecurityEvent>(e =>
+        {
+            e.HasIndex(x => x.At);
+            e.Property(x => x.Kind).HasMaxLength(32);
+            e.Property(x => x.UserName).HasMaxLength(64);
+            e.Property(x => x.Ip).HasMaxLength(64);
+            e.Property(x => x.Detail).HasMaxLength(300);
         });
         b.Entity<ApiClient>(e =>
         {
