@@ -58,8 +58,6 @@ public class SocialModel(RoleStageDb db, SocialService social, PendingImports pe
 
     public List<string> AllTags => Accounts.SelectMany(a => TagText.List(a.A.Tags)).DistinctBy(t => t.ToLowerInvariant()).Order(StringComparer.Ordinal).ToList();
 
-    /// <summary>平台上的網址（點了在新分頁打開）。</summary>
-    public string WebUrl(string path) => (Info.Key == "threads" ? "https://www.threads.com" : "") + path;
 
     private string Here(string? tab = null) => "/platforms/" + Info.Key + "?clientId=" + ClientId + (tab != null ? "&tab=" + tab : "");
 

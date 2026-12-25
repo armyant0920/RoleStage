@@ -10,6 +10,13 @@ public enum PlatformKind { Messaging, Social }
 public sealed record PlatformInfo(string Key, string Name, PlatformKind Kind, bool Available, string Summary, IReadOnlyList<string> Actions, string? Needs = null)
 {
     public string KindName => Kind == PlatformKind.Messaging ? "通訊" : "社群";
+    /// <summary>社群平台的網址（帳號頁、貼文）。</summary>
+    public string WebBase => Key switch { "threads" => "https://www.threads.com", "x" => "https://x.com", _ => "" };
+    public string ProfileUrl(string handle) => WebBase + (Key == "x" ? "/" + handle : "/@" + handle);
+    public string PostUrl(string handle, string code) => WebBase + (Key == "x" ? "/" + handle + "/status/" + code : "/@" + handle + "/post/" + code);
+    /// <summary>一篇最多幾個字：Threads 500；X 以中文計約 140（中文一個字算兩個字元，上限 280）。</summary>
+    public int PostLimit => Key == "x" ? 140 : 500;
+
     /// <summary>平台專屬的管理頁：Team+ 是代答頁，社群平台是 /platforms/{代號}。</summary>
     public string? Page => Key == "teamplus" ? "/relay" : Available && Kind == PlatformKind.Social ? "/platforms/" + Key : null;
 }
@@ -24,7 +31,8 @@ public static class PlatformCatalog
         new("teamplus", "Team+", PlatformKind.Messaging, true, "公司通訊軟體的網頁版：讀私訊與群組、依規則代答、學習", ["讀訊息", "回覆訊息（草稿或自動）", "相片", "學習"]),
         new("threads", "Threads", PlatformKind.Social, true, "存下你瀏覽時看到的貼文、追蹤帳號、趨勢分析、預演角色會怎麼發文與回覆、從貼文學習",
             ["讀貼文、個人頁與動態", "追蹤帳號", "趨勢分析", "預演發文與回覆", "學習"]),
-        new("x", "X", PlatformKind.Social, false, "追蹤帳號與趨勢、排程發文、回覆", ["讀時間軸與個人頁", "趨勢", "發文", "回覆"], "需要畫面結構"),
+        new("x", "X", PlatformKind.Social, true, "存下你瀏覽時看到的貼文、追蹤帳號、趨勢分析、預演與排程發文、從貼文學習",
+            ["讀時間軸、貼文與個人頁", "追蹤帳號", "趨勢分析", "預演與排程發文", "學習"]),
         new("telegram", "Telegram", PlatformKind.Messaging, false, "網頁版的私訊與群組代答", ["讀訊息", "回覆訊息", "相片"], "需要網頁版（/k/ 或 /a/）的畫面結構"),
     ];
 

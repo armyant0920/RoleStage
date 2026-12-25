@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<title>首頁 / X</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 0; }
+  main { max-width: 600px; margin: 0 auto; border-inline: 1px solid #eee; }
+  [role=article], article[data-testid=tweet] { border-bottom: 1px solid #eee; padding: 12px; position: relative; }
+  .x-avatar img, img.av { width: 40px; height: 40px; border-radius: 50%; }
+  [data-composer] textarea { width: 100%; min-height: 60px; }
+  img.photo { max-width: 200px; }
+</style>
+</head>
+<body>
+<div data-app-frame="true">
+  <nav><a href="/home">首頁</a> <a href="/notifications">通知</a> <a id="sidebar-compose-post" href="/compose/post">發佈</a></nav>
+  <main id="main"></main>
+</div>
+<script>
+// 虛構的帳號與貼文。?view=feed（首頁，新版結構）、post（單篇貼文）、profile（別人的個人頁）、me（自己的個人頁）、legacy（舊版結構）
+const view = new URLSearchParams(location.search).get('view') || 'feed';
+const main = document.getElementById('main');
+// X 的貼文編號：(毫秒 - 1288834974657) << 22
+const idAt = hoursAgo => ((BigInt(Date.now() - hoursAgo * 3600000) - 1288834974657n) << 22n).toString();
+const A = (h, n) => ({ handle: h, name: n });
+const ppl = { wei: A('chen_wei_dev', '陳偉（虛構）'), mei: A('lin_mei_tw', '林美'), news: A('daily_news_demo', '每日新聞（虛構）'), me: A('xiaoming_demo', '王小明') };
+
+function post(p) {
+  const counts = (p.stats || ['', '', '']).map((n, i) => '<div data-engagement-action="1"><button type="button"><span><svg></svg>' + (n ? '<span><span class="x-animated-count-visual">' + n + '</span></span>' : '') + '</span></button></div>').join('');
+  return '<li data-index="1"><div id="' + p.id + '_" role="article" data-href="/' + p.a.handle + '/status/' + p.code + '"><a class="absolute" href="/' + p.a.handle + '/status/' + p.code + '"></a><article role="none">' +
+    (p.repostBy ? '<div id="' + p.id + '-social"><span><svg></svg></span><div><a href="/' + p.repostBy.handle + '">' + p.repostBy.name + ' 已轉發</a></div></div><article role="none">' : '') +
+    '<div><div data-post-avatar="1"></div><div><div class="x-middot-group"><div><div><a href="/' + p.a.handle + '"><div class="x-avatar"><img src="sample-photo.png"></div></a></div>' +
+    '<div id="' + p.id + '-author"><span><a href="/' + p.a.handle + '"><div>' + p.a.name + '</div></a></span><span><a href="/' + p.a.handle + '"><span>@' + p.a.handle + '</span></a></span></div></div>' +
+    '<span><a id="' + p.id + '-time" href="/' + p.a.handle + '/status/' + p.code + '">' + p.ago + '</a></span></div>' +
+    '<div><button type="button"><svg></svg></button></div>' +
+    '<div><span id="' + p.id + '-text">' + p.text.split('\n').map(l => '<span>' + l + '</span>').join('<span>\n</span>') + '</span></div></div>' +
+    '<div id="' + p.id + '-attachments">' + (p.photos ? Array.from({ length: p.photos }, (_, i) => '<div><a href="/' + p.a.handle + '/status/' + p.code + '/photo/' + (i + 1) + '"><img class="photo" src="sample-photo.png"></a></div>').join('') : '') + '</div>' +
+    '<div><div id="' + p.id + '-counts" role="group">' + counts + '<div><button type="button"><svg></svg></button><button type="button"><svg></svg></button></div></div></div></div>' +
+    (p.repostBy ? '</article>' : '') + '</article></div></li>';
+}
+// 廣告：沒有貼文連結
+const ad = '<li data-index="1"><div><article><div><a href="/' + 'shop_demo">某商店</a><a href="/shop_demo">廣告</a></div><div><span>限時優惠（虛構）</span></div></article></div></li>';
+function legacy(p) {
+  return '<article data-testid="tweet" role="article"><div data-testid="User-Name"><a href="/' + p.a.handle + '"><span>' + p.a.name + '</span></a><a href="/' + p.a.handle + '"><span>@' + p.a.handle + '</span></a>' +
+    '<a href="/' + p.a.handle + '/status/' + p.code + '"><time datetime="' + new Date(Date.now() - 3 * 3600000).toISOString() + '">3小時</time></a></div>' +
+    '<a href="/' + p.a.handle + '"><img class="av" src="sample-photo.png"></a><div data-testid="tweetText"><span>' + p.text + '</span><img alt="😀"></div>' +
+    '<div role="group"><button data-testid="reply"><span>4</span></button><button data-testid="retweet"><span></span></button><button data-testid="like"><span>21</span></button></div></article>';
+}
+const P = {
+  p1: { id: 'r1', a: ppl.wei, code: idAt(2), ago: '2小時', text: '週末把舊筆電裝成家用伺服器（虛構）\n比想像中簡單', stats: ['3', '', '15'], photos: 2 },
+  p2: { id: 'r2', a: ppl.news, code: idAt(5), ago: '5小時', text: '今日天氣：北部轉涼，出門記得帶外套（虛構）', stats: ['', '8', '40'], repostBy: ppl.mei },
+  p3: { id: 'r3', a: ppl.mei, code: idAt(30), ago: '1天', text: '新開的拉麵店值得排隊嗎？', stats: ['12', '', '6'] },
+  r1: { id: 'r4', a: ppl.mei, code: idAt(1), ago: '1小時', text: '看起來很不錯，硬碟用多大？', stats: ['', '', '1'] },
+};
+function posted() { try { return JSON.parse(localStorage.getItem('fakeXPosts') || '[]'); } catch (e) { return []; } }
+window.fakeXPosted = [];
+
+if (view === 'feed') {
+  main.innerHTML = '<header data-page-header="1"><h1>首頁</h1></header>' +
+    '<div data-media-upload-dropzone="1"><form><div data-composer="1"><a href="/' + ppl.me.handle + '"><div class="x-avatar"><img src="sample-photo.png"></div></a>' +
+    '<textarea placeholder="有什麼新鮮事？"></textarea><div><button type="button" data-post disabled><span>發佈</span></button></div></div></form></div>' +
+    '<section><ul data-virtualized="1">' + post(P.p1) + ad + post(P.p2) + post(P.p3) + '</ul></section>';
+  const ta = main.querySelector('textarea'), btn = main.querySelector('[data-post]');
+  ta.addEventListener('input', () => { btn.disabled = !ta.value.trim(); });
+  btn.addEventListener('click', () => {
+    const text = ta.value.trim();
+    if (!text) return;
+    window.fakeXPosted.push(text);
+    const list = posted();
+    list.unshift({ id: 'm' + list.length, a: ppl.me, code: idAt(0), ago: '剛剛', text, stats: ['', '', ''] });
+    localStorage.setItem('fakeXPosts', JSON.stringify(list));
+    setTimeout(() => { ta.value = ''; btn.disabled = true; }, 300);
+  });
+} else if (view === 'post') {
+  // 轉接程式依網址判斷頁面種類：換成 X 的網址（同一個網站內，不會重新載入）
+  history.replaceState(null, '', '/' + P.p1.a.handle + '/status/' + P.p1.code);
+  main.innerHTML = '<ul>' + post(P.p1) + post(P.r1) + '</ul>';
+} else if (view === 'profile' || view === 'me') {
+  const who = view === 'me' ? ppl.me : ppl.wei;
+  document.title = who.name + ' (@' + who.handle + ') / X';
+  history.replaceState(null, '', '/' + who.handle);
+  main.innerHTML = '<div><h2>' + who.name + '</h2><button>' + (view === 'me' ? '編輯個人資料' : '跟隨') + '</button><a href="/' + who.handle + '/followers">128 位跟隨者</a></div>' +
+    '<ul>' + (view === 'me' ? posted().map(post).join('') : post(P.p1)) + '</ul>';
+} else if (view === 'legacy') {
+  main.innerHTML = legacy({ a: ppl.wei, code: idAt(3), text: '舊版畫面的貼文（虛構）' });
+}
+</script>
+</body>
+</html>

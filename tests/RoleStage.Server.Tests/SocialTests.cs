@@ -112,7 +112,7 @@ public class SocialTests(TestFactory f) : IClassFixture<TestFactory>
         var url = "/platforms/threads?clientId=" + x.ClientId;
         Assert.Contains("追蹤的帳號還沒有貼文", await b.GetStringAsync(url));
         Assert.Contains("下雨天就是要喝熱的", await b.GetStringAsync(url + "&who=all"));
-        Assert.Equal(HttpStatusCode.NotFound, (await b.GetAsync("/platforms/x")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await b.GetAsync("/platforms/telegram")).StatusCode);
 
         // 帳號分頁：追蹤、對應角色、標籤；自己的帳號對應到分身
         var lin = await f.DbAsync(db => db.SocialAccounts.Where(a => a.ClientId == x.ClientId && a.HandleNorm == "lin.chiaying").Select(a => a.Id).FirstAsync());

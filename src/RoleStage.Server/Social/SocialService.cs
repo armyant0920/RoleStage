@@ -13,7 +13,7 @@ using RoleStage.Server.Stages;
 
 namespace RoleStage.Server.Social;
 
-public sealed record SocialPostInput(string? Code, string? Author, string? Text, string? At, string? Thread = null, string? Quote = null, string? Stats = null, int Media = 0);
+public sealed record SocialPostInput(string? Code, string? Author, string? Text, string? At, string? Thread = null, string? Quote = null, string? Stats = null, int Media = 0, string? Name = null);
 public sealed record SocialProfileInput(string? Handle, string? Name = null, string? Bio = null, string? Followers = null, bool IsMe = false);
 public sealed record SocialNoticeInput(string? Actor, string? Text, string? Post = null, string? At = null, string? Section = null);
 
@@ -66,7 +66,7 @@ public sealed partial class SocialService(RoleStageDb db, AiService ai, RoleLibr
     /// <summary>趨勢分析最多帶幾篇、幾個字。</summary>
     public const int TrendPosts = 300;
     public const int TrendChars = 60_000;
-    /// <summary>Threads 一篇最多 500 字。</summary>
+    /// <summary>一篇最多幾個字（Threads 500；X 依平台設定）。</summary>
     public const int PostLimit = 500;
 
     private DateTime Now => time.GetUtcNow().UtcDateTime;
@@ -152,7 +152,9 @@ public sealed partial class SocialService(RoleStageDb db, AiService ai, RoleLibr
             if (!string.IsNullOrWhiteSpace(p.Stats)) post.Stats = Clean(p.Stats, 100);
             post.Media = Math.Clamp(p.Media, 0, 50);
             post.LastSeenAt = now;
-            (await AccountAsync(cid, platform, author!, accounts, ct)).LastSeenAt = now;
+            var acc = await AccountAsync(cid, platform, author!, accounts, ct);
+            acc.LastSeenAt = now;
+            if (acc.DisplayName.Length == 0 && !string.IsNullOrWhiteSpace(p.Name)) acc.DisplayName = Clean(p.Name, 100);
         }
 
         await MatchSentAsync(cid, platform, existing.Values, accounts, ct);
@@ -470,16 +472,16 @@ public sealed partial class SocialService(RoleStageDb db, AiService ai, RoleLibr
         => db.SocialDrafts.Where(d => d.ClientId == cid && d.Platform == platform && d.PostedCode != null).Select(d => d.PostedCode!);
 
     /// <summary>模型的回覆整理成可以貼的內容：去掉前後的引號與說明，不超過平台的字數。</summary>
-    public static string CleanDraft(string raw)
+    public static string CleanDraft(string raw, int limit = PostLimit)
     {
         var t = raw.Trim();
         if (t.StartsWith("```", StringComparison.Ordinal)) t = t.Trim('`').Trim();
         if (t.Length >= 2 && (t[0], t[^1]) is ('「', '」') or ('"', '"') or ('“', '”')) t = t[1..^1].Trim();
-        return TextUtil.Clip(t, PostLimit);
+        return TextUtil.Clip(t, limit);
     }
 
     public static string RehearsePrompt(string platformName, string roleBlock, IReadOnlyList<SocialPost> own, string? trend, string? topic, SocialPost? target, IReadOnlyList<SocialPost> replies,
-        IReadOnlyList<string>? recent = null)
+        IReadOnlyList<string>? recent = null, int limit = PostLimit)
     {
         var sb = new StringBuilder();
         sb.Append("你要扮演下面這個角色，").Append(target == null ? "在 " + platformName + " 上自己發一篇新的貼文。" : "在 " + platformName + " 上回覆一篇貼文。").Append("\n\n【角色】\n").Append(roleBlock);
@@ -504,7 +506,7 @@ public sealed partial class SocialService(RoleStageDb db, AiService ai, RoleLibr
         }
         else if (!string.IsNullOrWhiteSpace(trend)) sb.Append("\n【最近的趨勢整理】\n").Append(trend.Trim()).Append('\n');
         if (!string.IsNullOrWhiteSpace(topic)) sb.Append("\n【這次的方向】\n").Append(topic.Trim()).Append('\n');
-        sb.Append("\n請只寫").Append(target == null ? "貼文" : "回覆").Append("本身：").Append(PostLimit).Append(" 字以內，不要加引號、標題或任何說明。")
+        sb.Append("\n請只寫").Append(target == null ? "貼文" : "回覆").Append("本身：").Append(limit).Append(" 字以內，不要加引號、標題或任何說明。")
           .Append("寫得像這個角色平常會").Append(target == null ? "發" : "留").Append("的樣子；角色不會這樣做的話，寫最接近角色作風的版本。");
         return sb.ToString();
     }
@@ -537,7 +539,7 @@ public sealed partial class SocialService(RoleStageDb db, AiService ai, RoleLibr
             .Where(d => d.ClientId == cid && d.Platform == info.Key && d.RoleId == role.Id && d.ReplyToCode == null && d.CreatedAt >= since
                 && (d.Status == SocialDraftStatus.Draft || d.Status == SocialDraftStatus.Approved || d.Status == SocialDraftStatus.Sent))
             .OrderByDescending(d => d.CreatedAt).Take(10).Select(d => d.Text).ToListAsync(ct);
-        var prompt = RehearsePrompt(info.Name, await RoleBlockAsync(role, info, ct), own, trend, TextUtil.Clip(topic ?? "", 500), target, replies, recent);
+        var prompt = RehearsePrompt(info.Name, await RoleBlockAsync(role, info, ct), own, trend, TextUtil.Clip(topic ?? "", 500), target, replies, recent, info.PostLimit);
         // 回覆時帶上那篇的圖片（看得到圖才回得自然）
         var (images, notes) = target != null && target.Media > 0 ? await ImagesForAsync(cid, info.Key, [target], ct) : ([], []);
         prompt += ImageSection(notes);
@@ -548,7 +550,7 @@ public sealed partial class SocialService(RoleStageDb db, AiService ai, RoleLibr
             : (string.IsNullOrWhiteSpace(topic) ? "" : "方向：" + topic.Trim() + "；") + (trend != null ? "參考最近的趨勢整理" : "沒有趨勢整理");
         var d = new SocialDraft
         {
-            ClientId = cid, Platform = info.Key, RoleId = role.Id, ReplyToCode = target?.Code, Text = CleanDraft(text), Basis = TextUtil.Clip(basis, 1000),
+            ClientId = cid, Platform = info.Key, RoleId = role.Id, ReplyToCode = target?.Code, Text = CleanDraft(text, info.PostLimit), Basis = TextUtil.Clip(basis, 1000),
             Status = status, Note = note, LogId = logId, CreatedAt = Now, SendAfter = status == SocialDraftStatus.Approved ? Now : null,
         };
         db.SocialDrafts.Add(d);
@@ -648,7 +650,7 @@ public sealed partial class SocialService(RoleStageDb db, AiService ai, RoleLibr
         if (d.ReplyToCode != null) throw new StageException(400, "reply_not_supported", "回覆留言之後的版本才會送出；目前只能預演");
         if (d.Status is not (SocialDraftStatus.Draft or SocialDraftStatus.Failed or SocialDraftStatus.Preview or SocialDraftStatus.Rejected))
             throw new StageException(409, "not_approvable", "這篇已經排定或已經送出");
-        if (!string.IsNullOrWhiteSpace(text)) d.Text = CleanDraft(text);
+        if (!string.IsNullOrWhiteSpace(text)) d.Text = CleanDraft(text, PlatformCatalog.Get(d.Platform)?.PostLimit ?? PostLimit);
         if (d.Text.Length == 0) throw new StageException(400, "empty", "內容是空的");
         d.Status = SocialDraftStatus.Approved;
         d.SendAfter = Now;
@@ -671,7 +673,7 @@ public sealed partial class SocialService(RoleStageDb db, AiService ai, RoleLibr
     {
         var d = await DraftOfAsync(cid, id, ct);
         if (d.Status is SocialDraftStatus.Sent or SocialDraftStatus.Approved) throw new StageException(409, "not_editable", "已經排定或送出的不能改；先取消再改");
-        if (!string.IsNullOrWhiteSpace(text)) d.Text = CleanDraft(text);
+        if (!string.IsNullOrWhiteSpace(text)) d.Text = CleanDraft(text, PlatformCatalog.Get(d.Platform)?.PostLimit ?? PostLimit);
         await db.SaveChangesAsync(ct);
     }
 

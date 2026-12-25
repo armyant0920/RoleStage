@@ -11,7 +11,7 @@
         var img = a?.AvatarAt != null
             ? "<img class=\"avatar\" src=\"/platforms/" + Model.Info.Key + "?handler=avatar&amp;id=" + a.Id + "\" alt=\"\" loading=\"lazy\" />"
             : "<span class=\"avatar none\">" + enc.Encode(handle.Length > 0 ? handle[..1].ToUpperInvariant() : "?") + "</span>";
-        var link = "<a href=\"" + enc.Encode(Model.WebUrl("/@" + handle)) + "\" target=\"_blank\" rel=\"noopener\">@" + enc.Encode(handle) + "</a>";
+        var link = "<a href=\"" + enc.Encode(Model.Info.ProfileUrl(handle)) + "\" target=\"_blank\" rel=\"noopener\">@" + enc.Encode(handle) + "</a>";
         var dn = name && a != null && a.DisplayName.Length > 0 ? " <span class=\"small muted\">" + enc.Encode(a.DisplayName) + "</span>" : "";
         return new Microsoft.AspNetCore.Html.HtmlString("<span class=\"who\">" + img + "<span>" + link + dn + "</span></span>");
     }
@@ -27,7 +27,7 @@
         <h2 style="margin-top:0">開始使用</h2>
         <ol>
             <li>擴充功能要 0.13.0 以上（和 Team+ 用同一個擴充功能與同一把金鑰，不用另外建；還沒裝的話見「<a href="/relay">Team+</a>」頁的說明）。</li>
-            <li>在擴充功能的設定頁按「再加一個平台」，選 @pname、網址填 <code>https://www.threads.com/</code>，按「儲存並允許」。</li>
+            <li>在擴充功能的設定頁按「再加一個平台」，選 @pname、網址填 <code>@(Model.Info.WebBase)/</code>，按「儲存並允許」。</li>
             <li>打開 @pname 網頁版並登入，右下角出現「RoleStage 讀取 @pname」的面板後，瀏覽時看到的貼文就會出現在這裡。</li>
         </ol>
     </div>
@@ -99,7 +99,7 @@ else
                                         @if (f.Kind == SocialMediaKind.Video)
                                         {
                                             <span class="small">▶ 影片 @if (f.VideoUrl != null) { <a href="@f.VideoUrl" target="_blank" rel="noopener">影片網址</a> }
-                                                <a href="@Model.WebUrl("/@" + p.AuthorHandle + "/post/" + p.Code)" target="_blank" rel="noopener">在 @pname 看</a></span>
+                                                <a href="@Model.Info.PostUrl(p.AuthorHandle, p.Code)" target="_blank" rel="noopener">在 @pname 看</a></span>
                                         }
                                     </span>
                                 }
@@ -107,7 +107,7 @@ else
                         }
                         <div class="small muted">@p.Stats@(p.Media > 0 ? "　附 " + p.Media + " 張圖或影片" + (Model.MediaByCode.TryGetValue(p.Code, out var fs2) ? "（存了 " + fs2.Count + " 個）" : "") : "")@(p.QuoteCode != null ? "　引用了另一篇" : "")</div>
                     </td>
-                    <td class="small"><a href="@Model.WebUrl("/@" + p.AuthorHandle + "/post/" + p.Code)" target="_blank" rel="noopener"><span data-utc="@at.ToString("o")">@at.ToString("MM-dd HH:mm")</span></a></td>
+                    <td class="small"><a href="@Model.Info.PostUrl(p.AuthorHandle, p.Code)" target="_blank" rel="noopener"><span data-utc="@at.ToString("o")">@at.ToString("MM-dd HH:mm")</span></a></td>
                     <td><a class="btn" href="/platforms/@Model.Info.Key@cidQ&amp;tab=trend&amp;replyTo=@p.Code#rehearse">預演回覆</a></td>
                 </tr>
             }
@@ -182,7 +182,7 @@ else
                 <tr data-lt-row data-name="@n.ActorHandle @n.Text">
                     <td>@if (n.ActorHandle.Length > 0) { @Who(n.ActorHandle, false) }</td>
                     <td style="white-space:pre-wrap">@n.Text</td>
-                    <td class="small">@if (n.PostCode != null) { <a href="@Model.WebUrl("/@" + (n.ActorHandle.Length > 0 ? n.ActorHandle : "_") + "/post/" + n.PostCode)" target="_blank" rel="noopener"><span data-utc="@at.ToString("o")">@at.ToString("MM-dd HH:mm")</span></a> } else { <span data-utc="@at.ToString("o")">@at.ToString("MM-dd HH:mm")</span> }</td>
+                    <td class="small">@if (n.PostCode != null) { <a href="@Model.Info.PostUrl(n.ActorHandle.Length > 0 ? n.ActorHandle : "_", n.PostCode)" target="_blank" rel="noopener"><span data-utc="@at.ToString("o")">@at.ToString("MM-dd HH:mm")</span></a> } else { <span data-utc="@at.ToString("o")">@at.ToString("MM-dd HH:mm")</span> }</td>
                 </tr>
             }
             @if (Model.Notices.Count == 0) { <tr><td colspan="3" class="muted">還沒有動態：在 @pname 打開「動態」（愛心圖示）頁就會存下來。</td></tr> }
@@ -296,7 +296,7 @@ else
                 <div class="small"><b>@Model.RoleName(d.RoleId)</b>　@d.Note　<span data-utc="@d.CreatedAt.ToString("o")">@d.CreatedAt.ToString("MM-dd HH:mm")</span>　<span class="muted">@d.Basis</span>
                     @if (d.LogId is long dl) { <a href="/logs/detail/@dl">送出紀錄</a> }</div>
                 @if (d.Error is { Length: > 0 } de) { <div class="small warn">@de</div> }
-                <textarea name="text" rows="3" maxlength="@RoleStage.Server.Social.SocialService.PostLimit" style="margin-top:6px">@d.Text</textarea>
+                <textarea name="text" rows="3" maxlength="@Model.Info.PostLimit" style="margin-top:6px">@d.Text</textarea>
                 <div class="actions"><button class="primary" name="act" value="approve">核准送出</button><button name="act" value="save">只存內容</button><button name="act" value="reject">不要</button></div>
             </form>
         }
@@ -333,7 +333,7 @@ else
                                 <button name="act" value="approve" onclick="return confirm('確定沒有發出去？重送可能會發兩次。')">再送一次</button><button name="act" value="reject">不要了</button>
                             </form>
                         }</td>
-                    <td class="small">@if (d.PostedCode is string pc) { <a href="@Model.WebUrl("/@" + (me?.A.Handle ?? "_") + "/post/" + pc)" target="_blank" rel="noopener"><span data-utc="@at.ToString("o")">@at.ToString("MM-dd HH:mm")</span></a> } else { <span data-utc="@at.ToString("o")">@at.ToString("MM-dd HH:mm")</span> }</td>
+                    <td class="small">@if (d.PostedCode is string pc) { <a href="@Model.Info.PostUrl(me?.A.Handle ?? "_", pc)" target="_blank" rel="noopener"><span data-utc="@at.ToString("o")">@at.ToString("MM-dd HH:mm")</span></a> } else { <span data-utc="@at.ToString("o")">@at.ToString("MM-dd HH:mm")</span> }</td>
                 </tr>
             }
             @if (Model.History.Count == 0) { <tr><td colspan="3" class="muted">還沒有。</td></tr> }

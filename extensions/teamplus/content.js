@@ -1,4 +1,4 @@
-// RoleStage 擴充功能：內容腳本的共用核心，在各平台的網頁版裡執行（目前有 Team+、Threads）。
+// RoleStage 擴充功能：內容腳本的共用核心，在各平台的網頁版裡執行（目前有 Team+、Threads、X）。
 // 讀寫畫面的部分在 adapters/<平台>.js（轉接程式），這裡不管是哪個平台：
 // 定期把對話列表送給 RoleStage；RoleStage 說要讀的對話（處理方式是只讀不回、寫草稿或自動送出，而且有新訊息），
 // 打開它讀出訊息送過去；再取回要送出的回覆，打進輸入框送出。右下角的小面板顯示狀態與草稿。
@@ -8,7 +8,7 @@
   window.__rsRelay = true;
 
   // 和 manifest.json 的 version 相同；RoleStage 的「代答」頁會比對，太舊時提醒重新載入
-  const VERSION = '0.13.0';
+  const VERSION = '0.14.0';
   const TICK_MS = 3000;
   // 相片縮到最長邊幾像素再送給 RoleStage（RoleStage 收 3 MB 以內）
   const MAX_IMAGE_SIDE = 1280;

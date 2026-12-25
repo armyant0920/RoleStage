@@ -7,7 +7,8 @@ const PLATFORMS = [
   { id: 'teamplus', name: 'Team+', available: true, hint: 'https://tp.example.com/' },
   // Threads 的圖片放在 Meta 的圖片伺服器（不同網址），要另外允許才能下載
   { id: 'threads', name: 'Threads', available: true, hint: 'https://www.threads.com/', extra: ['https://*.cdninstagram.com/*', 'https://*.fbcdn.net/*'], extraFor: /(^|\.)threads\.(com|net)$/ },
-  { id: 'x', name: 'X（規劃中）', available: false, hint: 'https://x.com/' },
+  // X 的圖片與影片封面放在 twimg.com
+  { id: 'x', name: 'X', available: true, hint: 'https://x.com/', extra: ['https://pbs.twimg.com/*', 'https://video.twimg.com/*'], extraFor: /(^|\.)(x|twitter)\.com$/ },
   { id: 'telegram', name: 'Telegram（規劃中）', available: false, hint: 'https://web.telegram.org/' },
 ];
 

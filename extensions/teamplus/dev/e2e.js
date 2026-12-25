@@ -4,7 +4,7 @@
 // 執行：node e2e.js（用新的瀏覽器設定檔，會在 RoleStage 建一個「Team+ 擴充功能（測試）」用戶端與一個分身角色）
 const { chromium } = require('playwright');
 const path = require('path');
-const RS = 'http://localhost:5280', TP = 'http://localhost:5399/fake-teamplus.html', TH = 'http://localhost:5399/fake-threads.html';
+const RS = 'http://localhost:5280', TP = 'http://localhost:5399/fake-teamplus.html', TH = 'http://localhost:5399/fake-threads.html', TX = 'http://localhost:5399/fake-x.html';
 const EXT = path.resolve(__dirname, '..');
 const out = require('os').tmpdir() + '/rs-teamplus-e2e-';
 const ok = (c, w) => console.log((c ? '✔ ' : '✘ ') + w);
@@ -41,11 +41,14 @@ async function until(f, ms, what) { const end = Date.now() + ms; while (Date.now
   await opt.goto('chrome-extension://' + extId + '/options.html');
   await opt.waitForSelector('#sites [data-url]');
   ok(await opt.inputValue('#sites [data-url]') === 'https://old-teamplus.example/' && await opt.inputValue('#sites [data-platform]') === 'teamplus', '舊的 Team+ 網址搬進平台清單');
-  ok(await opt.locator('#sites option[value=x][disabled]').count() === 1 && await opt.locator('#sites option[value=threads][disabled]').count() === 0, '規劃中的平台不能選，Threads 可以');
+  ok(await opt.locator('#sites option[value=telegram][disabled]').count() === 1 && await opt.locator('#sites option[value=threads][disabled], #sites option[value=x][disabled]').count() === 0, '規劃中的平台不能選，Threads 與 X 可以');
   await opt.fill('#rsUrl', RS); await opt.fill('#key', key); await opt.fill('#sites [data-url]', TP); await opt.check('#allowSwitch');
   await opt.click('#addSite');
   await opt.selectOption('#sites .site:nth-child(2) [data-platform]', 'threads');
   await opt.fill('#sites .site:nth-child(2) [data-url]', TH);
+  await opt.click('#addSite');
+  await opt.selectOption('#sites .site:nth-child(3) [data-platform]', 'x');
+  await opt.fill('#sites .site:nth-child(3) [data-url]', TX);
   await opt.click('#test');
   await opt.waitForFunction(() => document.getElementById('msg').textContent.length > 0);
   ok((await opt.textContent('#msg')).includes('連線成功'), '設定頁「測試連線」：' + await opt.textContent('#msg'));
@@ -211,5 +214,28 @@ async function until(f, ms, what) { const end = Date.now() + ms; while (Date.now
   await rs.goto(RS + '/platforms/usage?days=1');
   ok((await rs.content()).includes('社群：預演與寫貼文') && (await rs.content()).includes('Team+ 代答（分身寫回覆）'), '用量頁列出今天的 AI 呼叫（依用途）');
   await rs.screenshot({ path: out + '11-usage.png', fullPage: true });
+
+  // X：首頁的時間軸（新版結構，跳過廣告、認得轉發）、舊版結構、自己的個人頁、發文
+  const xp = await ctx.newPage();
+  await xp.goto(TX + '?view=feed');
+  await xp.evaluate(() => localStorage.removeItem('fakeXPosts'));
+  await xp.waitForSelector('#rs-relay-panel', { timeout: 10000 });
+  ok((await xp.textContent('#rs-relay-panel .hd')).includes('RoleStage 讀取 X'), '面板是「讀取 X」');
+  ok(await until(async () => (await xp.textContent('#rs-relay-panel [data-status]')).includes('時間軸'), 15000, 'X 面板連線'), 'X 面板：' + await xp.textContent('#rs-relay-panel [data-status]'));
+  ok(await until(async () => { await rs.goto(RS + '/platforms/x?who=all'); const h = await rs.content(); return h.includes('週末把舊筆電裝成家用伺服器') && h.includes('北部轉涼'); }, 20000, 'X 貼文'), 'X 的貼文存進 RoleStage');
+  ok(!(await rs.content()).includes('限時優惠'), '廣告沒有存');
+  await xp.goto(TX + '?view=legacy');
+  ok(await until(async () => { await rs.goto(RS + '/platforms/x?who=all'); return (await rs.content()).includes('舊版畫面的貼文'); }, 20000, '舊版'), '舊版 X 的結構也讀得到');
+  await rs.screenshot({ path: out + '13-x-posts.png', fullPage: true });
+  await xp.goto(TX + '?view=feed');
+  await xp.waitForSelector('#rs-relay-panel');
+  await rs.goto(RS + '/platforms/x?tab=compose');
+  await Promise.all([rs.waitForLoadState(), rs.click('form[action*="handler=writenow"] button')]);
+  const xDraft = (await rs.inputValue('form[action*="handler=post"] textarea[name=text]')).trim();
+  ok(xDraft.length > 0 && xDraft.length <= 140, 'X 的草稿不超過 140 字（' + xDraft.length + '）');
+  ok(await until(async () => (await xp.locator('#rs-relay-panel [data-approve]').count()) > 0, 15000, 'X 草稿'), 'X 面板出現草稿');
+  await xp.click('#rs-relay-panel [data-approve]');
+  ok(await until(async () => (await xp.evaluate(() => window.fakeXPosted || [])).length > 0, 30000, 'X 發佈'), '擴充功能在 X 的發文框送出');
+  ok(await until(async () => { await rs.goto(RS + '/platforms/x?tab=compose'); return (await rs.content()).includes('已送出'); }, 15000, 'X 已送出'), 'RoleStage 記成「已送出」');
   await ctx.close();
 })().catch(e => { console.error(e); process.exit(1); });

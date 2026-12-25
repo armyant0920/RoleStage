@@ -135,6 +135,38 @@ public class SocialMediaDataTests(TestFactory f) : IClassFixture<TestFactory>
     }
 
     [Fact]
+    public async Task X_同一套功能_網址與字數依平台()
+    {
+        var (c, cid) = await ClientAsync();
+        var r = await c.PostAsJsonAsync("/api/social/ingest", new
+        {
+            platform = "x", page = "feed", agent = "測試", notices = Array.Empty<object>(),
+            posts = new[] { new { code = "1872345678901234567", author = "chen_wei_dev", name = "陳偉（虛構）", text = "週末把舊筆電裝成家用伺服器", at = DateTime.UtcNow.ToString("o"), media = 0 } },
+        });
+        Assert.True(r.IsSuccessStatusCode, await r.Content.ReadAsStringAsync());
+        Assert.Equal("陳偉（虛構）", await f.DbAsync(db => db.SocialAccounts.Where(a => a.ClientId == cid && a.Platform == "x").Select(a => a.DisplayName).FirstAsync()));
+        // Threads 那邊看不到 X 的資料
+        Assert.False(await f.DbAsync(db => db.SocialPosts.AnyAsync(p => p.ClientId == cid && p.Platform == "threads")));
+
+        var b = f.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await Html.LoginAsync(b);
+        var page = await b.GetStringAsync("/platforms/x?clientId=" + cid + "&who=all");
+        Assert.Contains("https://x.com/chen_wei_dev/status/1872345678901234567", page);
+        Assert.Contains("href=\"https://x.com/chen_wei_dev\"", page);
+        Assert.Contains("href=\"/platforms/x\"", await b.GetStringAsync("/platforms"));
+
+        // 預演：X 的字數上限
+        var role = await f.AddRoleAsync("小明分身" + Guid.NewGuid().ToString("N")[..4]);
+        string? prompt = null;
+        f.Ai.Respond = p => { if (p.StartsWith("你要扮演下面這個角色", StringComparison.Ordinal)) prompt = p; return new string('字', 300); };
+        using var scope = f.Services.CreateScope();
+        var d = await scope.ServiceProvider.GetRequiredService<RoleStage.Server.Social.SocialService>().RehearseAsync(cid, "x", role.Id, null, null, default);
+        Assert.Contains("在 X 上自己發一篇新的貼文", prompt);
+        Assert.Contains("140 字以內", prompt);
+        Assert.Equal(140, d.Text.Length);
+    }
+
+    [Fact]
     public async Task 趨勢分析與預演回覆帶上存下的圖片_來源沒勾看得懂圖片時不帶()
     {
         var (c, cid) = await ClientAsync();
