@@ -2,6 +2,20 @@
 @model RoleStage.Server.Pages.Platforms.SocialModel
 @using RoleStage.Data.Entities
 @{ ViewData["Title"] = Model.Info.Name; var pname = Model.Info.Name; }
+@functions {
+    /// <summary>大頭貼（沒有時是帳號的第一個字）與帳號、名字。</summary>
+    private Microsoft.AspNetCore.Html.IHtmlContent Who(string handle, bool name = true)
+    {
+        var a = Model.AccountOf(handle);
+        var enc = System.Text.Encodings.Web.HtmlEncoder.Default;
+        var img = a?.AvatarAt != null
+            ? "<img class=\"avatar\" src=\"/platforms/" + Model.Info.Key + "?handler=avatar&amp;id=" + a.Id + "\" alt=\"\" loading=\"lazy\" />"
+            : "<span class=\"avatar none\">" + enc.Encode(handle.Length > 0 ? handle[..1].ToUpperInvariant() : "?") + "</span>";
+        var link = "<a href=\"" + enc.Encode(Model.WebUrl("/@" + handle)) + "\" target=\"_blank\" rel=\"noopener\">@" + enc.Encode(handle) + "</a>";
+        var dn = name && a != null && a.DisplayName.Length > 0 ? " <span class=\"small muted\">" + enc.Encode(a.DisplayName) + "</span>" : "";
+        return new Microsoft.AspNetCore.Html.HtmlString("<span class=\"who\">" + img + "<span>" + link + dn + "</span></span>");
+    }
+}
 <p class="small"><a href="/platforms">← 平台</a></p>
 <h1>@pname <span class="pill">社群</span></h1>
 <p class="muted">瀏覽器擴充功能把你瀏覽 @pname 時畫面上出現的貼文、個人頁與動態存到這裡（<b>不會自己捲動或打開別的頁面</b>）。
@@ -12,7 +26,7 @@
     <div class="card">
         <h2 style="margin-top:0">開始使用</h2>
         <ol>
-            <li>擴充功能要 0.10.0 以上（和 Team+ 用同一個擴充功能與同一把金鑰，不用另外建；還沒裝的話見「<a href="/relay">Team+</a>」頁的說明）。</li>
+            <li>擴充功能要 0.11.0 以上（和 Team+ 用同一個擴充功能與同一把金鑰，不用另外建；還沒裝的話見「<a href="/relay">Team+</a>」頁的說明）。</li>
             <li>在擴充功能的設定頁按「再加一個平台」，選 @pname、網址填 <code>https://www.threads.com/</code>，按「儲存並允許」。</li>
             <li>打開 @pname 網頁版並登入，右下角出現「RoleStage 讀取 @pname」的面板後，瀏覽時看到的貼文就會出現在這裡。</li>
         </ol>
@@ -68,7 +82,7 @@ else
             {
                 var at = p.PostedAt ?? p.FirstSeenAt;
                 <tr data-lt-row data-name="@p.AuthorHandle @p.Text" data-author="@p.AuthorNorm" data-kind="@(p.ThreadCode == null ? "post" : "reply")" data-at="@at.Ticks">
-                    <td><a href="@Model.WebUrl("/@" + p.AuthorHandle)" target="_blank" rel="noopener">@@@p.AuthorHandle</a></td>
+                    <td>@Who(p.AuthorHandle)</td>
                     <td>
                         @if (p.ThreadCode is string tc)
                         {
@@ -114,6 +128,7 @@ else
             <select data-lt-sort aria-label="排序"><option value="rank:num,posts:num:desc">追蹤的在前</option><option value="posts:num:desc">貼文多的在前</option><option value="last:num:desc">最近發文的在前</option><option value="name:text">依帳號</option></select>
             <span class="small muted" data-lt-count></span>
         </div>
+        <p class="small"><b>這裡的「追蹤」只是 RoleStage 裡的標記</b>：追蹤的帳號是趨勢分析、學習、存圖片的對象，貼文也不會被自動清掉；<b>不會在 @pname 上追蹤對方</b>，@pname 那邊什麼都不會變。</p>
         <p class="small muted">圖片：@(Model.MediaScope switch { "all" => "存所有看過的貼文的圖片", "none" => "不存圖片", _ => "存追蹤的、你自己的、對應到角色的帳號的圖片" })（<a href="/data#media">在資料管理改</a>）；每個帳號可以個別關掉「存圖片」。</p>
         <form method="post" asp-page-handler="accounts" id="batch" class="relay-batch">
             <input type="hidden" name="clientId" value="@Model.Client.Id" />
@@ -132,7 +147,7 @@ else
                 <tr data-lt-row data-name="@a.Handle @a.DisplayName @a.Bio" data-state="@(a.IsMe ? "me" : a.Tracked ? "tracked" : "none")" data-tags="@string.Join("\n", tags)"
                     data-rank="@(a.IsMe ? 0 : a.Tracked ? 1 : 2)" data-posts="@r.Posts" data-last="@(r.LastPost?.Ticks ?? 0)">
                     <td><input type="checkbox" name="ids" value="@a.Id" form="batch" aria-label="勾選 @a.Handle" /></td>
-                    <td><a href="@Model.WebUrl("/@" + a.Handle)" target="_blank" rel="noopener">@@@a.Handle</a> @a.DisplayName
+                    <td>@Who(a.Handle)
                         @if (a.IsMe) { <span class="pill on">你</span> } @if (a.Tracked) { <span class="pill">追蹤中</span> }
                         @foreach (var tg in tags) { <button type="button" class="pill tag-pill" data-lt-tag="@tg" title="只看這個標籤">@tg</button> }
                         @if (a.Bio.Length > 0 || a.Followers.Length > 0) { <div class="small muted" style="white-space:pre-wrap">@a.Bio@(a.Followers.Length > 0 ? "　" + a.Followers : "")</div> }</td>
@@ -165,7 +180,7 @@ else
             {
                 var at = n.At ?? n.SeenAt;
                 <tr data-lt-row data-name="@n.ActorHandle @n.Text">
-                    <td>@if (n.ActorHandle.Length > 0) { <a href="@Model.WebUrl("/@" + n.ActorHandle)" target="_blank" rel="noopener">@@@n.ActorHandle</a> }</td>
+                    <td>@if (n.ActorHandle.Length > 0) { @Who(n.ActorHandle, false) }</td>
                     <td style="white-space:pre-wrap">@n.Text</td>
                     <td class="small">@if (n.PostCode != null) { <a href="@Model.WebUrl("/@" + (n.ActorHandle.Length > 0 ? n.ActorHandle : "_") + "/post/" + n.PostCode)" target="_blank" rel="noopener"><span data-utc="@at.ToString("o")">@at.ToString("MM-dd HH:mm")</span></a> } else { <span data-utc="@at.ToString("o")">@at.ToString("MM-dd HH:mm")</span> }</td>
                 </tr>
@@ -341,7 +356,7 @@ else
                 {
                     <tr data-lt-row data-name="@r.A.Handle @r.A.DisplayName" data-state="@(r.A.IsMe ? "me" : r.A.Tracked ? "tracked" : "none")">
                         <td><input type="checkbox" name="ids" value="@r.A.Id" aria-label="勾選 @r.A.Handle" /></td>
-                        <td>@@@r.A.Handle @r.A.DisplayName @if (r.A.IsMe) { <span class="pill on">你</span> }</td>
+                        <td>@Who(r.A.Handle) @if (r.A.IsMe) { <span class="pill on">你</span> }</td>
                         <td>@(r.RoleName ?? "（不對應，分析後再決定）")</td>
                         <td>@r.Posts</td>
                     </tr>

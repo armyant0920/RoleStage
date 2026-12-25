@@ -141,6 +141,7 @@ async function until(f, ms, what) { const end = Date.now() + ms; while (Date.now
   // 追蹤之後：這個人的貼文的圖片與影片（封面與網址）送進 RoleStage
   ok(await until(async () => { await rs.goto(RS + '/platforms/threads'); const h = await rs.content(); return h.includes('handler=media') && h.includes('video.example.invalid/clip-0001.mp4'); }, 30000, '圖片'),
     '追蹤的人的圖片與影片網址存進 RoleStage');
+  ok(await until(async () => { await rs.goto(RS + '/platforms/threads?tab=accounts'); return (await rs.locator('img.avatar').count()) > 0; }, 20000, '大頭貼'), '帳號分頁顯示大頭貼');
   await th.goto(TH + '?view=post');
   await th.waitForSelector('#rs-relay-panel');
   ok(await until(async () => { await rs.goto(RS + '/platforms/threads'); return (await rs.content()).includes('睡覺也是好選擇！'); }, 20000, '貼文頁'), 'RoleStage 的貼文分頁有追蹤帳號的串文與留言');
@@ -150,6 +151,7 @@ async function until(f, ms, what) { const end = Date.now() + ms; while (Date.now
   await rs.screenshot({ path: out + '6-threads-posts.png', fullPage: true });
   await th.goto(TH + '?view=me');
   ok(await until(async () => { await rs.goto(RS + '/platforms/threads?tab=accounts'); return (await rs.content()).includes('你的帳號：@xiaoming.demo'); }, 20000, '認出自己'), '自己的個人頁：認出是你的帳號');
+  await rs.goto(RS + '/platforms/threads?tab=accounts');
   await rs.screenshot({ path: out + '7-threads-accounts.png', fullPage: true });
   await th.goto(TH + '?view=activity');
   ok(await until(async () => { await rs.goto(RS + '/platforms/threads?tab=notices'); return (await rs.content()).includes('這個報表我也想要一份'); }, 20000, '動態'), '動態頁的通知存進 RoleStage');

@@ -34,6 +34,9 @@ public class SocialModel(RoleStageDb db, SocialService social, PendingImports pe
     /// <summary>貼文的圖片與影片（不含圖片本身）：貼文代號 → 依順序。</summary>
     public Dictionary<string, List<(long Id, SocialMediaKind Kind, bool HasImage, string? VideoUrl)>> MediaByCode = [];
     public string MediaScope = "tracked";
+    /// <summary>帳號（小寫）→ 帳號（顯示大頭貼與名字用）。</summary>
+    public Dictionary<string, SocialAccount> AccountByNorm = [];
+    public SocialAccount? AccountOf(string handle) => AccountByNorm.GetValueOrDefault(SocialAccount.Norm(handle));
     public DateTime Now => time.GetUtcNow().UtcDateTime;
 
     [BindProperty(SupportsGet = true)] public string Key { get; set; } = "";
@@ -90,7 +93,14 @@ public class SocialModel(RoleStageDb db, SocialService social, PendingImports pe
             LastSeen = DateTime.TryParse(at, null, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var d) ? d : null;
             Agent = agent;
         }
-        var accounts = await db.SocialAccounts.AsNoTracking().Where(a => a.ClientId == cid && a.Platform == key).ToListAsync();
+        // 不載入大頭貼本身（帳號多時很大），只要有沒有
+        var accounts = await db.SocialAccounts.AsNoTracking().Where(a => a.ClientId == cid && a.Platform == key).Select(a => new SocialAccount
+        {
+            Id = a.Id, ClientId = a.ClientId, Platform = a.Platform, Handle = a.Handle, HandleNorm = a.HandleNorm, DisplayName = a.DisplayName, Bio = a.Bio,
+            Followers = a.Followers, Tracked = a.Tracked, IsMe = a.IsMe, NoMedia = a.NoMedia, RoleId = a.RoleId, Tags = a.Tags,
+            FirstSeenAt = a.FirstSeenAt, LastSeenAt = a.LastSeenAt, ProfileAt = a.ProfileAt, AvatarAt = a.AvatarAt,
+        }).ToListAsync();
+        AccountByNorm = accounts.ToDictionary(a => a.HandleNorm);
         var counts = await db.SocialPosts.AsNoTracking().Where(p => p.ClientId == cid && p.Platform == key)
             .GroupBy(p => p.AuthorNorm).Select(g => new { g.Key, N = g.Count(), Last = g.Max(p => p.PostedAt ?? p.FirstSeenAt) }).ToDictionaryAsync(x => x.Key);
         var roleNames = Roles.ToDictionary(r => r.Id, r => r.Name);
@@ -145,6 +155,16 @@ public class SocialModel(RoleStageDb db, SocialService social, PendingImports pe
     public string RoleName(int id) => Roles.FirstOrDefault(r => r.Id == id).Name ?? "（已刪除的角色）";
 
     /// <summary>一個帳號的設定：追蹤、自己的帳號、對應的角色、標籤。</summary>
+    /// <summary>帳號的大頭貼。</summary>
+    public async Task<IActionResult> OnGetAvatarAsync(int id)
+    {
+        if (!Resolve()) return NotFound();
+        var a = await db.SocialAccounts.AsNoTracking().Where(x => x.Id == id && x.Platform == Info.Key).Select(x => new { x.AvatarData, x.AvatarType }).FirstOrDefaultAsync();
+        if (a?.AvatarData == null) return NotFound();
+        Response.Headers.CacheControl = "private, max-age=3600";
+        return File(a.AvatarData, a.AvatarType ?? "image/jpeg");
+    }
+
     /// <summary>貼文的圖片（影片時是封面）。</summary>
     public async Task<IActionResult> OnGetMediaAsync(long id)
     {

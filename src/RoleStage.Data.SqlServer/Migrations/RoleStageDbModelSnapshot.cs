@@ -702,6 +702,16 @@ namespace RoleStage.Data.SqlServer.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<DateTime?>("AvatarAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<byte[]>("AvatarData")
+                        .HasColumnType("varbinary(max)");
+
+                    b.Property<string>("AvatarType")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
                     b.Property<string>("Bio")
                         .IsRequired()
                         .HasMaxLength(1000)

@@ -63,6 +63,9 @@
     const nested = [...box.querySelectorAll('[data-pressable-container]')];
     const skip = [header, ...nested];
     const post = { code: link.code, author: link.author, at: link.time.getAttribute('datetime') || '', text: textOf(box, skip) };
+    // 作者的大頭貼：貼文區塊裡第一張不屬於貼文內容（picture）的圖
+    const av = [...box.querySelectorAll('img')].find(i => !i.closest('picture') && !within(i, nested));
+    if (av && (av.currentSrc || av.src)) post.avatar = av.currentSrc || av.src;
     // 引用的貼文
     for (const n of nested) { const q = postLink(n); if (q) { post.quote = q.code; break; } }
     // 互動數：按鈕列的前四個（讚、回覆、轉發、分享）；圖示有 aria-label 時以它為準
@@ -138,8 +141,9 @@
       if (t === handle || t === '@' + handle || /^[·•|]$/.test(t)) continue;
       bio.push(t);
     }
+    const avImg = [...region.querySelectorAll('img')].find(i => before(i) && !i.closest('picture'));
     return {
-      handle, name, bio: bio.join('\n'),
+      handle, name, bio: bio.join('\n'), avatar: avImg ? (avImg.currentSrc || avImg.src || '') : '',
       followers: buttonTexts.find(t => /粉絲|follower/i.test(t)) || '',
       isMe: buttonTexts.some(t => /編輯個人檔案|edit profile/i.test(t)),
     };
@@ -160,7 +164,9 @@
       const pm = pa && pathOf(pa).match(POST_RE);
       const section = heads.filter(h => h.compareDocumentPosition(anchor) & Node.DOCUMENT_POSITION_FOLLOWING).pop();
       const text = textOf(anchor, [nameEl].filter(Boolean));
-      notices.push({ actor, text, post: pm ? pm[2] : '', at: time ? time.getAttribute('datetime') || '' : '', section: section ? section.textContent.trim() : '' });
+      const avA = [...anchor.querySelectorAll('a[href] img')].find(i => (pathOf(i.closest('a')).match(USER_RE) || [])[1] === actor);
+      notices.push({ actor, text, post: pm ? pm[2] : '', at: time ? time.getAttribute('datetime') || '' : '', section: section ? section.textContent.trim() : '',
+        avatar: avA ? (avA.currentSrc || avA.src || '') : '' });
       // 別人回覆、提及你：那則留言本身也是一篇貼文
       if (pm && actor && pm[1].toLowerCase() === actor.toLowerCase()) posts.push({ code: pm[2], author: pm[1], text: textOf(pa, []), at: time ? time.getAttribute('datetime') || '' : '' });
     }
@@ -197,6 +203,17 @@
     return f();
   }
 
+  /** 這一頁看到的大頭貼：帳號（小寫）→ 圖片網址。不送給 RoleStage 的內容裡（只用來下載 RoleStage 要的那幾張）。 */
+  function withAvatars(out) {
+    const map = {};
+    const add = (h, src) => { if (h && src && /^(https?:|data:)/.test(src) && !map[h.toLowerCase()]) map[h.toLowerCase()] = src; };
+    out.posts.forEach(p => { add(p.author, p.avatar); delete p.avatar; });
+    out.notices.forEach(n => { add(n.actor, n.avatar); delete n.avatar; });
+    if (out.profile) { add(out.profile.handle, out.profile.avatar); delete out.profile.avatar; }
+    out.avatars = map;
+    return out;
+  }
+
   const TH = {
     id: 'threads',
     name: 'Threads',
@@ -215,7 +232,7 @@
         out.notices = r.notices;
         out.posts = r.posts;
         out.label = '動態';
-        return out;
+        return withAvatars(out);
       }
       const boxes = [...document.querySelectorAll('[data-pressable-container]')]
         .filter(b => !b.closest('[data-activity-feed-anchor]') && !(b.parentElement && b.parentElement.closest('[data-pressable-container]')));
@@ -235,7 +252,7 @@
         out.profile = readProfile(h);
         out.label = '個人頁 @' + h;
       } else out.label = '動態消息';
-      return out;
+      return withAvatars(out);
     },
 
     /** 你正在發文（發文視窗開著）：這時不要動它。 */

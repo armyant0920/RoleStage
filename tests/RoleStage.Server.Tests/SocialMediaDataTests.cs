@@ -94,6 +94,27 @@ public class SocialMediaDataTests(TestFactory f) : IClassFixture<TestFactory>
     }
 
     [Fact]
+    public async Task 大頭貼_沒有或超過一週才要_管理頁顯示()
+    {
+        var (c, cid) = await ClientAsync();
+        var r = await Ingest(c, "DXav0001", "lin.chiaying", 0);
+        Assert.Contains("lin.chiaying", r["avatarWanted"]!.AsArray().Select(x => x!.GetValue<string>()));
+        Assert.Equal(HttpStatusCode.NoContent, (await c.PostAsJsonAsync("/api/social/avatar", new { platform = "threads", handle = "lin.chiaying", image = Png })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/social/avatar", new { platform = "threads", handle = "lin.chiaying", image = "不是圖片" })).StatusCode);
+        Assert.Empty((await Ingest(c, "DXav0001", "lin.chiaying", 0))["avatarWanted"]!.AsArray());
+        await f.DbAsync(db => db.SocialAccounts.Where(a => a.ClientId == cid).ExecuteUpdateAsync(u => u.SetProperty(a => a.AvatarAt, DateTime.UtcNow.AddDays(-8))));
+        Assert.NotEmpty((await Ingest(c, "DXav0001", "lin.chiaying", 0))["avatarWanted"]!.AsArray());
+
+        var b = f.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await Html.LoginAsync(b);
+        var id = await f.DbAsync(db => db.SocialAccounts.Where(a => a.ClientId == cid && a.HandleNorm == "lin.chiaying").Select(a => a.Id).FirstAsync());
+        var page = await b.GetStringAsync("/platforms/threads?clientId=" + cid + "&tab=accounts");
+        Assert.Contains("handler=avatar&amp;id=" + id, page);
+        Assert.Contains("不會在 Threads 上追蹤對方", page);
+        Assert.Equal("image/png", (await b.GetAsync("/platforms/threads?handler=avatar&id=" + id)).Content.Headers.ContentType!.MediaType);
+    }
+
+    [Fact]
     public async Task 趨勢分析與預演回覆帶上存下的圖片_來源沒勾看得懂圖片時不帶()
     {
         var (c, cid) = await ClientAsync();

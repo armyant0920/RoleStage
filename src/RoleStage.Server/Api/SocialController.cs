@@ -42,6 +42,10 @@ public sealed class SocialController(SocialService social) : ControllerBase
     [RequestSizeLimit(5_000_000)]
     public Task<IActionResult> Media(SocialMediaRequest req, CancellationToken ct) => Do(cid => social.SaveMediaAsync(cid, req, ct));
 
+    /// <summary>帳號的大頭貼。ingest 回應的 avatarWanted 列出要送的帳號。</summary>
+    [HttpPost("avatar")]
+    public Task<IActionResult> Avatar(SocialAvatarRequest req, CancellationToken ct) => Do(cid => social.SaveAvatarAsync(cid, req, ct));
+
     /// <summary>要送出的貼文（SendAfter 之後送）與等你決定的草稿。</summary>
     [HttpGet("outbox")]
     public Task<ActionResult<SocialOutbox>> Outbox([FromQuery] string? platform, CancellationToken ct) => Run(cid => social.OutboxAsync(cid, platform, ct));

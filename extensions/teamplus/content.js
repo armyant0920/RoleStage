@@ -8,7 +8,7 @@
   window.__rsRelay = true;
 
   // 和 manifest.json 的 version 相同；RoleStage 的「代答」頁會比對，太舊時提醒重新載入
-  const VERSION = '0.10.0';
+  const VERSION = '0.11.0';
   const TICK_MS = 3000;
   // 相片縮到最長邊幾像素再送給 RoleStage（RoleStage 收 3 MB 以內）
   const MAX_IMAGE_SIDE = 1280;
@@ -69,7 +69,7 @@
   }
 
   /** 把相片縮成 JPEG（data URL）。先在頁面裡下載（帶平台的登入），不行再請背景下載；都不行傳回 null。 */
-  async function shrinkPhoto(src) {
+  async function shrinkPhoto(src, maxSide) {
     let blob = null;
     try {
       const res = await fetch(src, { credentials: 'include' });
@@ -82,7 +82,7 @@
     }
     try {
       const bmp = await createImageBitmap(blob);
-      const scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(bmp.width, bmp.height));
+      const scale = Math.min(1, (maxSide || MAX_IMAGE_SIDE) / Math.max(bmp.width, bmp.height));
       const c = document.createElement('canvas');
       c.width = Math.max(1, Math.round(bmp.width * scale));
       c.height = Math.max(1, Math.round(bmp.height * scale));
@@ -431,6 +431,7 @@
       const a = account && account.handle.toLowerCase() === p.handle.toLowerCase() ? account : { tracked: false, isMe: false, posts: 0 };
       $p('[data-here]').innerHTML = '這個帳號：<b>@' + escHtml(p.handle) + '</b>' + (p.name ? '（' + escHtml(p.name) + '）' : '') +
         '<div class="st">已存 ' + a.posts + ' 篇' + (a.roleName ? '，對應到角色「' + escHtml(a.roleName) + '」' : '') + (a.isMe ? '，這是你的帳號' : '') + '</div>' +
+        '<div class="st">「追蹤」只是 RoleStage 裡的標記（分析、學習、存圖片的對象），不會在 ' + escHtml(TP.name) + ' 上追蹤對方。</div>' +
         '<div class="ft"><button data-track class="' + (a.tracked ? '' : 'pri') + '">' + (a.tracked ? '取消追蹤' : '追蹤這個帳號') + '</button>' +
         (a.isMe ? '' : '<button data-me>這是我的帳號</button>') + '</div>';
       const set = async body => {
@@ -537,6 +538,7 @@
         tracked = res.data.tracked || [];
         data = res.data;
         if (data.mediaWanted && data.mediaWanted.length) await uploadMedia(r, data.mediaWanted);
+        if (data.avatarWanted && data.avatarWanted.length) await uploadAvatars(r, data.avatarWanted);
         if (data.agentVersion && data.agentVersion !== VERSION) {
           status('擴充功能有新版 ' + data.agentVersion + '：到 chrome://extensions 對 RoleStage 的擴充功能按重新載入，再重新整理這一頁', 'err');
           return data;
@@ -574,6 +576,20 @@
       }
       const note = $p('[data-media-note]');
       if (note.textContent !== mediaNote) note.textContent = mediaNote;
+    }
+
+    // 大頭貼：RoleStage 說要的（還沒有或超過一週），縮成 128 像素送過去；同一個帳號這個分頁只送一次
+    const avatarDone = new Set();
+    async function uploadAvatars(r, wanted) {
+      let budget = 10;
+      for (const h of wanted) {
+        const key = h.toLowerCase();
+        const src = r.avatars && r.avatars[key];
+        if (!src || avatarDone.has(key) || budget-- <= 0) continue;
+        avatarDone.add(key);
+        const img = await shrinkPhoto(src, 128);
+        if (img) await api('POST', '/api/social/avatar', { platform: TP.id, handle: h, image: img });
+      }
     }
 
     async function tick() {

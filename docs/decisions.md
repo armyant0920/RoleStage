@@ -342,3 +342,9 @@
   保留期限存在 `AppSettings`，`DataMaintenanceWorker` 每小時清（取代原本在 ingest 裡順便清的寫法）；沒有貼文的圖片一律清掉。
   備份用 `BACKUP DATABASE … WITH COPY_ONLY`，路徑是 SQL Server 那台電腦上的；可以每天自動、保留最近幾份；加密金鑰（Data Protection）不在資料庫裡，另外複製到備份資料夾的 keys，
   換電腦還原時 AI 金鑰才解得開。頁面上不做還原（還原要先停掉 RoleStage），只寫步驟。
+
+## 2026-12-25 社群帳號的大頭貼
+
+- 擁有者看帳號清單只有帳號名稱認不出是誰，而且以為「追蹤」會在 Threads 上追蹤對方。畫面上（帳號分頁、面板）寫明「追蹤」只是 RoleStage 裡的標記。
+- 大頭貼存在 `SocialAccount`（`AvatarData`，縮到 128 像素的 JPEG，一張幾 KB），不受圖片範圍設定限制：只是用來認人，所有看過的帳號都存。
+  ingest 回應 `avatarWanted`（還沒有或超過 7 天），擴充功能從這一頁找到那個帳號的大頭貼才下載；列表查詢不載入圖片本身，另用 `?handler=avatar` 取。

@@ -634,6 +634,10 @@ public class SocialAccount
     public DateTime LastSeenAt { get; set; }
     /// <summary>上次讀到個人頁的時間。</summary>
     public DateTime? ProfileAt { get; set; }
+    /// <summary>大頭貼（擴充功能縮成小張 JPEG）。</summary>
+    public byte[]? AvatarData { get; set; }
+    public string? AvatarType { get; set; }
+    public DateTime? AvatarAt { get; set; }
 
     public static string Norm(string? handle) => (handle ?? "").Trim().TrimStart('@').ToLowerInvariant();
 }

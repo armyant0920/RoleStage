@@ -27,7 +27,14 @@ public sealed record SocialAccountState(string Handle, bool Tracked, bool IsMe, 
 /// MediaWanted：要擴充功能把圖片（影片的封面與網址）送來的貼文代號（設定要存、還沒存齊的）。
 /// </summary>
 public sealed record SocialIngestResult(int Posts, int NewPosts, int Notices, SocialAccountState? Account, List<SocialAccountState> Tracked, string AgentVersion,
-    List<string> MediaWanted);
+    List<string> MediaWanted)
+{
+    /// <summary>要擴充功能把大頭貼送來的帳號（還沒有，或超過一週沒更新）。</summary>
+    public List<string> AvatarWanted { get; init; } = [];
+}
+
+/// <summary>帳號的大頭貼（data URL，擴充功能已經縮成小張）。</summary>
+public sealed record SocialAvatarRequest(string? Platform, string? Handle, string? Image);
 
 /// <summary>一張圖片或一支影片：Image 是 data URL（影片時是封面，可以沒有）；VideoUrl 是影片的網址。</summary>
 public sealed record SocialMediaRequest(string? Platform, string? Code, int Index, string? Kind, string? Image, string? VideoUrl);
@@ -145,6 +152,7 @@ public sealed partial class SocialService(RoleStageDb db, AiService ai, RoleLibr
             var actor = Handle(n.Actor) ?? "";
             var text = Clean(n.Text, 1000);
             if (actor.Length == 0 && text.Length == 0) continue;
+            if (actor.Length > 0) (await AccountAsync(cid, platform, actor, accounts, ct)).LastSeenAt = now;
             var post = Code(n.Post);
             var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(actor + "\n" + post + "\n" + n.At + "\n" + text))).ToLowerInvariant();
             if (await db.SocialNotices.AnyAsync(x => x.ClientId == cid && x.Platform == platform && x.Key == key, ct)
@@ -163,7 +171,31 @@ public sealed partial class SocialService(RoleStageDb db, AiService ai, RoleLibr
 
         await db.SaveChangesAsync(ct);
         var wanted = await MediaWantedAsync(cid, platform, inputs.Where(x => x.P.Media > 0).Select(x => (x.Code!, SocialAccount.Norm(x.Author), x.P.Media)).ToList(), ct);
-        return new SocialIngestResult(inputs.Count, fresh, notices, shown == null ? null : await StateAsync(shown, ct), await TrackedAsync(cid, platform, ct), RelayService.AgentVersion, wanted);
+        var stale = now.AddDays(-AvatarDays);
+        var avatars = accounts.Values.Where(a => a.AvatarAt == null || a.AvatarAt < stale).Select(a => a.Handle).Take(30).ToList();
+        return new SocialIngestResult(inputs.Count, fresh, notices, shown == null ? null : await StateAsync(shown, ct), await TrackedAsync(cid, platform, ct), RelayService.AgentVersion, wanted)
+            { AvatarWanted = avatars };
+    }
+
+    /// <summary>大頭貼幾天更新一次。</summary>
+    public const int AvatarDays = 7;
+    public const int MaxAvatarBytes = 200_000;
+
+    /// <summary>擴充功能送來一個帳號的大頭貼。</summary>
+    public async Task SaveAvatarAsync(int cid, SocialAvatarRequest req, CancellationToken ct)
+    {
+        var platform = Platform(req.Platform).Key;
+        var h = Handle(req.Handle) ?? throw new StageException(400, "bad_handle", "帳號格式不正確");
+        var m = System.Text.RegularExpressions.Regex.Match(req.Image ?? "", @"^data:(image/(?:jpeg|png|webp));base64,(.+)$", System.Text.RegularExpressions.RegexOptions.Singleline);
+        if (!m.Success) throw new StageException(400, "bad_image", "圖片格式不正確");
+        byte[] data;
+        try { data = Convert.FromBase64String(m.Groups[2].Value); } catch (FormatException) { throw new StageException(400, "bad_image", "圖片格式不正確"); }
+        if (data.Length > MaxAvatarBytes) throw new StageException(413, "image_too_large", "大頭貼太大");
+        var a = await AccountAsync(cid, platform, h, [], ct);
+        a.AvatarData = data;
+        a.AvatarType = m.Groups[1].Value;
+        a.AvatarAt = Now;
+        await db.SaveChangesAsync(ct);
     }
 
     // ---------------------------------------------------------------- 圖片與影片

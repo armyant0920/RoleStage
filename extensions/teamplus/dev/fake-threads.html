@@ -30,7 +30,7 @@ function post(p) {
   const btn = (label, n, withAria) => '<div><div role="button" tabindex="0"><div>' + svg(withAria ? label : '') + (n ? '<span><div><span>' + n + '</span></div></span>' : '') + '</div></div></div>';
   const lines = p.text.split('\n').map(l => l).join('<br>');
   return '<div><span data-barcelona-post-key-commands-id="1"></span><div data-pressable-container="true" data-interactive-id="">' +
-    '<div class="grid"><div><a href="/@' + p.author + '" role="link"><img class="av" alt=""></a></div>' +
+    '<div class="grid"><div><a href="/@' + p.author + '" role="link"><img class="av" alt="" src="sample-photo.png"></a></div>' +
     '<div><div class="row"><span><div><span><div><a href="/@' + p.author + '" role="link"><span><span>' + p.author + '</span></span></a></div></span></div></span>' +
     '<div class="row"><div><span class="muted"><a href="/@' + p.author + '/post/' + p.code + '" role="link"><time datetime="' + p.at + '"><span><abbr><span>' + Math.round((Date.now() - Date.parse(p.at)) / 3600000) + ' 小時</span></abbr></span></time></a></span></div>' +
     (p.op ? '<div><div><span class="muted">·</span><span class="muted">作者</span></div></div>' : '') + '</div>' +
@@ -60,7 +60,7 @@ const topBar = document.getElementById('top'), main = document.getElementById('m
 const header = '<div id="barcelona-header"><div role="button">' + svg('選單') + '</div></div>';
 function profileHead(handle, name, bio, followers, mine) {
   return '<div><div><div data-pagelet="profile"><div role="button"><h1>' + name + '</h1></div></div>' +
-    '<div><div><span><span>' + handle + '</span></span></div></div></div>' +
+    '<div><div><span><span>' + handle + '</span></span></div></div><div role="button"><img class="av" alt="" src="sample-photo.png"></div></div>' +
     '<div><span>' + bio + '</span></div><div></div>' +
     '<div><div><div role="button"><div><span><span>' + followers.split(' ')[0] + '</span> ' + followers.split(' ').slice(1).join(' ') + '</span></div></div></div>' +
     '<span><span>·</span></span><div role="button"><span>example.org</span></div></div>' +
@@ -69,7 +69,7 @@ function profileHead(handle, name, bio, followers, mine) {
 }
 function notice(actor, text, link, hoursAgo, follow) {
   return '<div data-pagelet="activity"><div><span data-barcelona-post-key-commands-id="1"></span><div data-activity-feed-anchor="true"><div data-pressable-container="true">' +
-    '<div><a href="/@' + actor + '" role="link"><img class="av" alt=""></a></div><div><div><div class="row"><span><div><div data-activity-profile-name="true"><div><span><div><a href="/@' + actor + '" role="link"><span><span>' + actor + '</span></span></a></div></span></div></div></div></span>' +
+    '<div><a href="/@' + actor + '" role="link"><img class="av" alt="" src="sample-photo.png"></a></div><div><div><div class="row"><span><div><div data-activity-profile-name="true"><div><span><div><a href="/@' + actor + '" role="link"><span><span>' + actor + '</span></span></a></div></span></div></div></div></span>' +
     '<span class="muted"><time datetime="' + T(hoursAgo) + '"><span>' + hoursAgo + ' 小時</span></time></span></div>' +
     '<span class="muted"><span>' + text + '</span></span></div>' +
     (link ? '<div><a href="' + link.href + '" role="link"><span><span>' + link.text + '</span></span></a></div>' : '') +
@@ -93,7 +93,7 @@ if (view === 'post') {
     '<h2>最近 7 天</h2>' + notice('lin.chiaying', '說你的貼文讚', { href: '/@xiaoming.demo/post/DXmine01', text: '終於把報表做完了，下班！' }, 30);
 } else {
   topBar.innerHTML = '<div><h1>為你推薦</h1></div>' + header;
-  main.innerHTML = '<div id="opener-row"><img class="av" alt=""><div role="button" tabindex="0"><span>有什麼新鮮事？</span></div><div role="button" aria-disabled="true">發佈</div></div>' +
+  main.innerHTML = '<div id="opener-row"><img class="av" alt="" src="sample-photo.png"><div role="button" tabindex="0"><span>有什麼新鮮事？</span></div><div role="button" aria-disabled="true">發佈</div></div>' +
     post(posts.f1) + post(posts.f2) + post(posts.main) + '<div id="more-spacer" style="height:900px" class="muted">載入中…</div>';
   // 捲到接近底部時再載入一批（最多 3 批），像 Threads 的無限捲動
   let batch = 0;

@@ -135,3 +135,8 @@ tr.fresh td{background:#e8f6ee;transition:background 1s}
 .social-media { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
 .social-media-item { display: inline-flex; flex-direction: column; gap: 2px; }
 .social-media img { max-width: 140px; max-height: 140px; border-radius: 6px; border: 1px solid #e3e7ee; object-fit: cover; }
+
+/* 社群帳號：大頭貼與帳號 */
+.who { display: inline-flex; align-items: center; gap: 8px; vertical-align: middle; }
+.avatar { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; flex: none; border: 1px solid #e3e7ee; }
+.avatar.none { display: inline-flex; align-items: center; justify-content: center; background: #eef1f5; color: #52606d; font-size: 13px; font-weight: 600; }

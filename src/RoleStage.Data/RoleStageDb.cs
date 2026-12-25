@@ -157,6 +157,7 @@ public class RoleStageDb(DbContextOptions<RoleStageDb> options) : DbContext(opti
             e.Property(x => x.DisplayName).HasMaxLength(100);
             e.Property(x => x.Bio).HasMaxLength(1000);
             e.Property(x => x.Followers).HasMaxLength(40);
+            e.Property(x => x.AvatarType).HasMaxLength(40);
             e.Property(x => x.Tags).HasMaxLength(300);
             e.HasOne<ApiClient>().WithMany().HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<Role>().WithMany().HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.SetNull);
