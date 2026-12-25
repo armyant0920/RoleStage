@@ -107,6 +107,44 @@ if (view === 'post') {
   });
 }
 
+// 帳號名單：在個人頁點粉絲數打開「粉絲／追蹤中」視窗（追蹤中分頁捲動時再載入一批）
+const FOLLOWERS = ['huang.zhiwei', 'zhang.yating', 'lee.chengen'];
+const FOLLOWING = ['lin.chiaying', 'chen.mingde', 'wu.peishan', 'zhao.minghui', 'sun.liting', 'qian.wenhao', 'zhou.yuqing', 'he.jiawei', 'luo.xinyi', 'xu.zihan', 'guo.junjie', 'ma.siyu'];
+function personRow(h) {
+  return '<div style="display:flex;gap:8px;align-items:center;height:60px"><a href="/@' + h + '" role="link"><img class="av" alt="" src="sample-photo.png"></a>' +
+    '<div style="flex:1"><a href="/@' + h + '" role="link"><span>' + h + '</span></a><div class="muted"><span>' + h.split('.')[0] + '（虛構）</span></div></div><div role="button">追蹤</div></div>';
+}
+document.addEventListener('click', e => {
+  const btn = e.target.closest('[role=button]');
+  if (!btn || !/位粉絲/.test(btn.textContent) || document.querySelector('#people-dialog')) return;
+  const dlg = document.createElement('div');
+  dlg.id = 'people-dialog';
+  dlg.setAttribute('role', 'dialog');
+  dlg.style.cssText = 'position:fixed;left:50%;top:60px;transform:translateX(-50%);width:420px;background:#fff;border:1px solid #ccc;border-radius:16px;padding:12px;z-index:10';
+  dlg.innerHTML = '<h1 style="font-size:16px">追蹤者</h1><div role="tablist"><div role="tab" aria-selected="true" data-tab="followers">粉絲</div><div role="tab" aria-selected="false" data-tab="following">追蹤中</div></div>' +
+    '<div data-list style="height:300px;overflow-y:auto"></div><div role="button" data-close>關閉</div>';
+  document.body.appendChild(dlg);
+  const list = dlg.querySelector('[data-list]');
+  let loaded = 0, tab = 'followers';
+  const show = () => {
+    const all = tab === 'followers' ? FOLLOWERS : FOLLOWING;
+    loaded = Math.min(all.length, tab === 'followers' ? all.length : 6);
+    list.innerHTML = all.slice(0, loaded).map(personRow).join('');
+  };
+  list.addEventListener('scroll', () => {
+    if (tab !== 'following' || loaded >= FOLLOWING.length || list.scrollTop + list.clientHeight < list.scrollHeight - 30) return;
+    list.insertAdjacentHTML('beforeend', FOLLOWING.slice(loaded, loaded + 6).map(personRow).join(''));
+    loaded = Math.min(FOLLOWING.length, loaded + 6);
+  });
+  dlg.querySelectorAll('[role=tab]').forEach(t => t.addEventListener('click', () => {
+    tab = t.dataset.tab;
+    dlg.querySelectorAll('[role=tab]').forEach(x => x.setAttribute('aria-selected', x === t ? 'true' : 'false'));
+    show();
+  }));
+  dlg.querySelector('[data-close]').addEventListener('click', () => dlg.remove());
+  show();
+});
+
 // 發文：自己發的貼文記在 localStorage（換頁後「自己的個人頁」看得到），window.fakePosted 是這一頁發出的文字
 function posted() { try { return JSON.parse(localStorage.getItem('fakePosts') || '[]'); } catch (e) { return []; } }
 window.fakePosted = [];

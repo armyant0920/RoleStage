@@ -203,11 +203,42 @@
     return f();
   }
 
+  /**
+   * 開著的帳號名單（在個人頁點粉絲數打開的「粉絲／追蹤中」視窗，或其他列出很多帳號的彈出視窗）：
+   * 視窗（role=dialog）裡有 3 個以上連到個人頁的帳號。傳回標題（選中的分頁或視窗標題）與帳號；沒有時是 null。
+   */
+  function readList() {
+    for (const dlg of document.querySelectorAll('[role=dialog]')) {
+      if (dlg.querySelector('[data-barcelona-composer-body]') || dlg.closest('#rs-relay-panel')) continue;
+      const seen = new Map();
+      for (const a of dlg.querySelectorAll('a[href]')) {
+        const m = pathOf(a).match(USER_RE);
+        if (!m || seen.has(m[1].toLowerCase())) continue;
+        // 這個帳號那一列：往上找到同時有大頭貼、但不含別的帳號連結的區塊
+        let row = a;
+        for (let up = a.parentElement, i = 0; up && up !== dlg && i < 8; up = up.parentElement, i++) {
+          const others = [...up.querySelectorAll('a[href]')].some(x => { const mm = pathOf(x).match(USER_RE); return mm && mm[1].toLowerCase() !== m[1].toLowerCase(); });
+          if (others) break;
+          row = up;
+        }
+        const img = row.querySelector('img');
+        const lines = textOf(row, []).split('\n').filter(l => l && l !== m[1] && l !== '@' + m[1]);
+        seen.set(m[1].toLowerCase(), { handle: m[1], name: lines[0] || '', avatar: img ? (img.currentSrc || img.src || '') : '' });
+      }
+      if (seen.size < 3) continue;
+      const tab = dlg.querySelector('[role=tab][aria-selected="true"]');
+      const head = dlg.querySelector('h1, h2');
+      return { title: (tab || head || {}).textContent ? (tab || head).textContent.trim() : '帳號名單', people: [...seen.values()] };
+    }
+    return null;
+  }
+
   /** 這一頁看到的大頭貼：帳號（小寫）→ 圖片網址。不送給 RoleStage 的內容裡（只用來下載 RoleStage 要的那幾張）。 */
   function withAvatars(out) {
     const map = {};
     const add = (h, src) => { if (h && src && /^(https?:|data:)/.test(src) && !map[h.toLowerCase()]) map[h.toLowerCase()] = src; };
     out.posts.forEach(p => { add(p.author, p.avatar); delete p.avatar; });
+    if (out.list) out.list.people.forEach(p => { add(p.handle, p.avatar); delete p.avatar; });
     out.notices.forEach(n => { add(n.actor, n.avatar); delete n.avatar; });
     if (out.profile) { add(out.profile.handle, out.profile.avatar); delete out.profile.avatar; }
     out.avatars = map;
@@ -226,7 +257,7 @@
     /** 目前這一頁讀到的內容。 */
     read() {
       const page = pageKind();
-      const out = { page, posts: [], profile: null, notices: [], label: '' };
+      const out = { page, posts: [], profile: null, notices: [], label: '', list: readList() };
       if (page === 'activity') {
         const r = readNotices();
         out.notices = r.notices;
@@ -260,6 +291,12 @@
 
     /** 往下捲大約一個畫面（中間欄自己可以捲的話捲它，否則捲整頁），讓 Threads 載入更多。傳回有沒有捲動。 */
     scrollDown() {
+      // 開著帳號名單時捲名單（視窗裡可以捲的那一塊）
+      if (readList()) {
+        const dlg = [...document.querySelectorAll('[role=dialog]')].find(d => !d.querySelector('[data-barcelona-composer-body]'));
+        const box = dlg && [dlg, ...dlg.querySelectorAll('*')].find(el => el.scrollHeight > el.clientHeight + 10 && /(auto|scroll)/.test(getComputedStyle(el).overflowY));
+        if (box) { const b0 = box.scrollTop; box.scrollTop = b0 + Math.round(box.clientHeight * 0.85); return box.scrollTop > b0; }
+      }
       const col = document.querySelector('[role=region][data-column-scrollable]');
       const el = col && col.scrollHeight > col.clientHeight + 10 ? col : (document.scrollingElement || document.documentElement);
       const before = el.scrollTop;

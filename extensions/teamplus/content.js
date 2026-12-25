@@ -8,7 +8,7 @@
   window.__rsRelay = true;
 
   // 和 manifest.json 的 version 相同；RoleStage 的「代答」頁會比對，太舊時提醒重新載入
-  const VERSION = '0.11.0';
+  const VERSION = '0.12.0';
   const TICK_MS = 3000;
   // 相片縮到最長邊幾像素再送給 RoleStage（RoleStage 收 3 MB 以內）
   const MAX_IMAGE_SIDE = 1280;
@@ -385,7 +385,7 @@
     panel.id = 'rs-relay-panel';
     panel.innerHTML = PANEL_STYLE +
       '<div class="hd"><span class="dot"></span><span>RoleStage 讀取 ' + escHtml(TP.name) + '</span><span class="st">' + VERSION + '</span></div>' +
-      '<div class="bd"><div class="st" data-status>啟動中…</div><div class="st warn" data-media-note></div><div class="sec" data-here></div><div class="sec st" data-tracked></div><div data-items></div>' +
+      '<div class="bd"><div class="st" data-status>啟動中…</div><div class="st warn" data-media-note></div><div class="sec" data-list></div><div class="sec" data-here></div><div class="sec st" data-tracked></div><div data-items></div>' +
       '<div class="ft"><button data-more title="往下捲動目前這一頁，邊捲邊存（例如追蹤的人的個人頁），沒有新貼文或 3 分鐘後自動停">往下多讀</button>' +
       '<button data-pause></button><button data-copy title="複製目前畫面的結構（文字、名字、網址都會換掉），用來調整擴充功能">複製畫面結構</button>' +
       '<a data-manage target="_blank" rel="noopener">在 RoleStage 管理</a></div></div>';
@@ -447,6 +447,29 @@
       const me = $p('[data-me]');
       if (me) me.addEventListener('click', e => { e.stopPropagation(); set({ isMe: true }); });
     }
+
+    // 開著的帳號名單（粉絲、追蹤中…）：一次設成在 RoleStage 追蹤
+    let listSig = null;
+    let currentList = null;
+    function renderList(r) {
+      currentList = r.list;
+      const sig = r.list ? r.list.title + '|' + r.list.people.length : '';
+      if (sig === listSig) return;
+      listSig = sig;
+      $p('[data-list]').innerHTML = !r.list ? '' :
+        '名單「<b>' + escHtml(r.list.title) + '</b>」目前讀到 ' + r.list.people.length + ' 個帳號' +
+        '<div class="st">名單很長時先按「往下多讀」捲到底，再設定。只是 RoleStage 裡的追蹤，不會改 ' + escHtml(TP.name) + ' 上的追蹤。</div>' +
+        '<div class="ft"><button class="pri" data-track-all>把這 ' + r.list.people.length + ' 個設成 RoleStage 追蹤</button></div>';
+    }
+    $p('[data-list]').addEventListener('click', async e => {
+      if (!e.target.closest('[data-track-all]') || !currentList) return;
+      e.stopPropagation();
+      const handles = currentList.people.map(p => p.handle);
+      const res = await api('POST', '/api/social/track-many', { platform: TP.id, handles, tracked: true });
+      if (!res.ok) { status(res.error, 'err'); return; }
+      status('已把名單上的 ' + handles.length + ' 個帳號設成追蹤（新加 ' + res.data + ' 個）', 'on');
+      lastSig = '';
+    });
 
     function renderTracked() {
       const sig = JSON.stringify(tracked);
@@ -521,11 +544,12 @@
     /** 讀畫面送給 RoleStage（畫面有變才送，至少每分鐘一次；force：一定送）。傳回 RoleStage 的回應，沒送或失敗時是 null。 */
     async function ingest(force) {
       const r = TP.read();
-      const sig = location.pathname + '|' + JSON.stringify([r.posts.map(p => [p.code, p.text.length, p.stats || '']), r.notices.length, r.profile]);
+      const sig = location.pathname + '|' + JSON.stringify([r.posts.map(p => [p.code, p.text.length, p.stats || '']), r.notices.length, r.profile, r.list ? r.list.people.length : 0]);
       let data = null;
       if (force || sig !== lastSig || Date.now() - lastAt > 60000) {
         const res = await api('POST', '/api/social/ingest', {
           platform: TP.id, page: r.page, agent: '擴充功能 ' + VERSION, posts: r.posts, profile: r.profile, notices: r.notices,
+          people: r.list ? r.list.people.map(p => ({ handle: p.handle, name: p.name })) : null,
         });
         if (!res.ok) {
           status(res.setup ? '還沒設定' : res.error, 'err');
@@ -548,6 +572,7 @@
       }
       renderHere(r);
       renderTracked();
+      renderList(r);
       return data;
     }
 
@@ -607,7 +632,7 @@
     const renderMore = () => { $p('[data-more]').textContent = moreRun ? '停止多讀' : '往下多讀'; };
 
     async function readMore() {
-      const run = { stop: false, fresh: 0, steps: 0 };
+      const run = { stop: false, fresh: 0, steps: 0, people: currentList ? currentList.people.length : 0 };
       moreRun = run;
       renderMore();
       const started = Date.now();
@@ -622,15 +647,19 @@
           const data = await ingest(true);
           if (!data) break;
           run.fresh += data.newPosts || 0;
-          idle = data.newPosts > 0 ? 0 : idle + 1;
-          status('往下多讀中：捲了 ' + run.steps + ' 次，新存了 ' + run.fresh + ' 篇', 'on');
+          // 名單：帳號變多也算有讀到新的
+          const people = currentList ? currentList.people.length : 0;
+          const grew = people > run.people;
+          run.people = Math.max(run.people, people);
+          idle = data.newPosts > 0 || grew ? 0 : idle + 1;
+          status('往下多讀中：捲了 ' + run.steps + ' 次，新存了 ' + run.fresh + ' 篇' + (currentList ? '，名單 ' + people + ' 個帳號' : ''), 'on');
           if ((!moved && idle >= 2) || idle >= 4) break;
         }
       } finally {
         moreRun = null;
         renderMore();
       }
-      status((run.stop ? '已停止' : '讀完了') + '：捲了 ' + run.steps + ' 次，新存了 ' + run.fresh + ' 篇', 'on');
+      status((run.stop ? '已停止' : '讀完了') + '：捲了 ' + run.steps + ' 次，新存了 ' + run.fresh + ' 篇' + (currentList ? '，名單 ' + currentList.people.length + ' 個帳號' : ''), 'on');
     }
 
     renderMore();

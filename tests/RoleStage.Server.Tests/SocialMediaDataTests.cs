@@ -115,6 +115,26 @@ public class SocialMediaDataTests(TestFactory f) : IClassFixture<TestFactory>
     }
 
     [Fact]
+    public async Task 帳號名單_記下帳號與名字_一次設成追蹤()
+    {
+        var (c, cid) = await ClientAsync();
+        var r = await c.PostAsJsonAsync("/api/social/ingest", new
+        {
+            platform = "threads", page = "profile", agent = "測試", posts = Array.Empty<object>(), notices = Array.Empty<object>(),
+            people = new[] { new { handle = "zhao.minghui", name = "趙明輝" }, new { handle = "sun.liting", name = "孫麗婷" }, new { handle = "不合格 帳號", name = "x" } },
+        });
+        var j = (await r.Content.ReadFromJsonAsync<JsonNode>())!;
+        Assert.Equal(["sun.liting", "zhao.minghui"], j["avatarWanted"]!.AsArray().Select(x => x!.GetValue<string>()).Order());
+        Assert.Equal("趙明輝", await f.DbAsync(db => db.SocialAccounts.Where(a => a.ClientId == cid && a.HandleNorm == "zhao.minghui").Select(a => a.DisplayName).FirstAsync()));
+        Assert.Equal(0, await f.DbAsync(db => db.SocialAccounts.CountAsync(a => a.ClientId == cid && a.Tracked)));
+
+        var n = await (await c.PostAsJsonAsync("/api/social/track-many", new { platform = "threads", handles = new[] { "zhao.minghui", "sun.liting", "@new.person" } })).Content.ReadFromJsonAsync<int>();
+        Assert.Equal(3, n);
+        Assert.Equal(3, await f.DbAsync(db => db.SocialAccounts.CountAsync(a => a.ClientId == cid && a.Tracked)));
+        Assert.Equal(0, await (await c.PostAsJsonAsync("/api/social/track-many", new { platform = "threads", handles = new[] { "zhao.minghui" } })).Content.ReadFromJsonAsync<int>());
+    }
+
+    [Fact]
     public async Task 趨勢分析與預演回覆帶上存下的圖片_來源沒勾看得懂圖片時不帶()
     {
         var (c, cid) = await ClientAsync();

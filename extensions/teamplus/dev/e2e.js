@@ -151,7 +151,18 @@ async function until(f, ms, what) { const end = Date.now() + ms; while (Date.now
   await rs.screenshot({ path: out + '6-threads-posts.png', fullPage: true });
   await th.goto(TH + '?view=me');
   ok(await until(async () => { await rs.goto(RS + '/platforms/threads?tab=accounts'); return (await rs.content()).includes('你的帳號：@xiaoming.demo'); }, 20000, '認出自己'), '自己的個人頁：認出是你的帳號');
+  // 帳號名單：打開「追蹤中」→ 往下多讀捲名單 → 一次設成 RoleStage 追蹤
+  await th.click('text=位粉絲');
+  await th.click('[data-tab=following]');
+  ok(await until(async () => (await th.locator('#rs-relay-panel [data-track-all]').count()) > 0, 15000, '名單'), '面板認出帳號名單：' + await th.textContent('#rs-relay-panel [data-list]'));
+  await th.click('#rs-relay-panel [data-more]');
+  ok(await until(async () => (await th.textContent('#rs-relay-panel [data-status]')).includes('讀完了'), 60000, '捲名單'), '往下多讀捲名單：' + await th.textContent('#rs-relay-panel [data-status]'));
+  ok((await th.textContent('#rs-relay-panel [data-list]')).includes('12 個帳號'), '名單讀到全部 12 個');
+  await th.click('#rs-relay-panel [data-track-all]');
+  ok(await until(async () => (await th.textContent('#rs-relay-panel [data-status]')).includes('設成追蹤'), 10000, '設成追蹤'), '面板：' + await th.textContent('#rs-relay-panel [data-status]'));
   await rs.goto(RS + '/platforms/threads?tab=accounts');
+  ok((await rs.content()).includes('ma.siyu') && /帳號\s*1[0-9]\s*追蹤/.test(await rs.textContent('nav.tabs')), 'RoleStage 的帳號分頁：' + (await rs.textContent('nav.tabs')).replace(/\s+/g, ' '));
+  await th.click('#people-dialog [data-close]');
   await rs.screenshot({ path: out + '7-threads-accounts.png', fullPage: true });
   await th.goto(TH + '?view=activity');
   ok(await until(async () => { await rs.goto(RS + '/platforms/threads?tab=notices'); return (await rs.content()).includes('這個報表我也想要一份'); }, 20000, '動態'), '動態頁的通知存進 RoleStage');

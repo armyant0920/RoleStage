@@ -70,6 +70,10 @@ public sealed class SocialController(SocialService social) : ControllerBase
     [HttpPost("drafts/{id:long}/reject")]
     public Task<IActionResult> Reject(long id, CancellationToken ct) => Do(cid => social.RejectAsync(cid, id, ct));
 
+    /// <summary>一次把很多帳號（例如畫面上的追蹤中名單）設成在 RoleStage 追蹤或不追蹤。回應改變了幾個。</summary>
+    [HttpPost("track-many")]
+    public Task<ActionResult<int>> TrackMany(SocialTrackManyRequest req, CancellationToken ct) => Run(cid => social.TrackManyAsync(cid, req, ct));
+
     /// <summary>追蹤或取消追蹤一個帳號、標成自己的帳號。</summary>
     [HttpPost("account")]
     public Task<ActionResult<SocialAccountState>> Account(SocialAccountRequest req, CancellationToken ct) => Run(cid => social.SetAccountAsync(cid, req, ct));

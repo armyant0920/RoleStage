@@ -17,8 +17,15 @@ public sealed record SocialPostInput(string? Code, string? Author, string? Text,
 public sealed record SocialProfileInput(string? Handle, string? Name = null, string? Bio = null, string? Followers = null, bool IsMe = false);
 public sealed record SocialNoticeInput(string? Actor, string? Text, string? Post = null, string? At = null, string? Section = null);
 
-/// <summary>擴充功能讀到的一頁：page 是 feed、post、profile、activity 或 other。</summary>
-public sealed record SocialIngestRequest(string? Platform, string? Page, string? Agent, List<SocialPostInput>? Posts, SocialProfileInput? Profile, List<SocialNoticeInput>? Notices);
+/// <summary>畫面上的帳號名單（粉絲、追蹤中等彈出視窗）裡的一個帳號。</summary>
+public sealed record SocialPersonInput(string? Handle, string? Name);
+
+/// <summary>擴充功能讀到的一頁：page 是 feed、post、profile、activity 或 other；People 是開著的帳號名單。</summary>
+public sealed record SocialIngestRequest(string? Platform, string? Page, string? Agent, List<SocialPostInput>? Posts, SocialProfileInput? Profile, List<SocialNoticeInput>? Notices,
+    List<SocialPersonInput>? People = null);
+
+/// <summary>一次設定很多帳號（例如 Threads 上的追蹤中名單）在 RoleStage 追蹤或不追蹤。</summary>
+public sealed record SocialTrackManyRequest(string? Platform, List<string>? Handles, bool Tracked = true);
 
 public sealed record SocialAccountState(string Handle, bool Tracked, bool IsMe, int Posts, string? RoleName);
 
@@ -145,6 +152,15 @@ public sealed partial class SocialService(RoleStageDb db, AiService ai, RoleLibr
         }
 
         await MatchSentAsync(cid, platform, existing.Values, accounts, ct);
+
+        // 名單上的帳號：記下來（大頭貼與名字），追不追蹤由使用者決定
+        foreach (var person in (req.People ?? []).Take(500))
+        {
+            if (Handle(person.Handle) is not { } ph2) continue;
+            var a = await AccountAsync(cid, platform, ph2, accounts, ct);
+            a.LastSeenAt = now;
+            if (a.DisplayName.Length == 0 && !string.IsNullOrWhiteSpace(person.Name)) a.DisplayName = Clean(person.Name, 100);
+        }
 
         var notices = 0;
         foreach (var n in (req.Notices ?? []).Take(100))
@@ -279,6 +295,22 @@ public sealed partial class SocialService(RoleStageDb db, AiService ai, RoleLibr
         var result = new List<SocialAccountState>();
         foreach (var a in list) result.Add(await StateAsync(a, ct));
         return result;
+    }
+
+    /// <summary>一次設定很多帳號追蹤或不追蹤（名單上的帳號）。傳回這次改變的數目。</summary>
+    public async Task<int> TrackManyAsync(int cid, SocialTrackManyRequest req, CancellationToken ct)
+    {
+        var platform = Platform(req.Platform).Key;
+        var handles = (req.Handles ?? []).Select(Handle).Where(h => h != null).Select(h => h!).DistinctBy(SocialAccount.Norm).Take(2000).ToList();
+        var cache = new Dictionary<string, SocialAccount>();
+        var changed = 0;
+        foreach (var h in handles)
+        {
+            var a = await AccountAsync(cid, platform, h, cache, ct);
+            if (a.Tracked != req.Tracked) { a.Tracked = req.Tracked; changed++; }
+        }
+        await db.SaveChangesAsync(ct);
+        return changed;
     }
 
     /// <summary>設定追蹤、是不是自己（擴充功能的面板與管理頁用）。</summary>
