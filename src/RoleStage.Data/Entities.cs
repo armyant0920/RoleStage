@@ -625,6 +625,8 @@ public class SocialAccount
     public string Followers { get; set; } = "";
     public bool Tracked { get; set; }
     public bool IsMe { get; set; }
+    /// <summary>這個帳號的貼文不存圖片（平台設定為要存時，可以個別關掉）。</summary>
+    public bool NoMedia { get; set; }
     public int? RoleId { get; set; }
     /// <summary>標籤（一行一個，見 TagText）。</summary>
     public string Tags { get; set; } = "";
@@ -662,6 +664,30 @@ public class SocialPost
     public string Source { get; set; } = "";
     public DateTime FirstSeenAt { get; set; }
     public DateTime LastSeenAt { get; set; }
+}
+
+public enum SocialMediaKind { Image = 0, Video = 1 }
+
+/// <summary>
+/// 社群貼文的圖片（擴充功能下載、縮成 JPEG）與影片：影片不存本體，只存封面（有的話）與影片的網址。
+/// 以貼文代號與第幾張辨認；貼文被刪掉時一起刪。
+/// </summary>
+public class SocialMedia
+{
+    public long Id { get; set; }
+    public int ClientId { get; set; }
+    public string Platform { get; set; } = "";
+    public string PostCode { get; set; } = "";
+    /// <summary>這篇的第幾個（從 0 開始）。</summary>
+    public int Index { get; set; }
+    public SocialMediaKind Kind { get; set; }
+    public string MediaType { get; set; } = "image/jpeg";
+    /// <summary>圖片（影片時是封面）；沒有時是 null。</summary>
+    public byte[]? Data { get; set; }
+    public int Bytes { get; set; }
+    /// <summary>影片的網址（平台上的網址可能過一段時間就失效，貼文本身的網址不會）。</summary>
+    public string? VideoUrl { get; set; }
+    public DateTime CreatedAt { get; set; }
 }
 
 /// <summary>社群平台的動態（通知）：誰回覆、提及、追蹤了你等。</summary>

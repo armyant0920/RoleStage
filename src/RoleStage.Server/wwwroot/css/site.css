@@ -125,3 +125,13 @@ tr.fresh td{background:#e8f6ee;transition:background 1s}
 .social-account-form { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 0; }
 .social-account-form .chk { margin: 0; }
 .social-account-form select, .social-account-form input[name=tagText] { flex: 1 1 10em; width: auto; min-width: 8em; }
+
+/* 資料管理：用量長條 */
+.usage-bar { height: 8px; background: #eef1f5; border-radius: 4px; overflow: hidden; margin: 4px 0 6px; max-width: 480px; }
+.usage-bar span { display: block; height: 100%; background: #1673c9; }
+.usage-bar span.warn { background: #d92d20; }
+
+/* 社群貼文的圖片 */
+.social-media { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+.social-media-item { display: inline-flex; flex-direction: column; gap: 2px; }
+.social-media img { max-width: 140px; max-height: 140px; border-radius: 6px; border: 1px solid #e3e7ee; object-fit: cover; }

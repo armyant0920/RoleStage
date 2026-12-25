@@ -77,7 +77,23 @@
       stats.push((hit ? hit[0] : LABELS[i][0]) + ' ' + n);
     });
     if (stats.length) post.stats = stats.join('・');
-    post.media = [...box.querySelectorAll('picture, video')].filter(m => !within(m, nested)).length;
+    // 圖片與影片：圖片的網址；影片的網址與封面（video 的 poster，沒有時找同一區塊裡的圖）
+    const files = [];
+    const avatar = img => !!img.closest('a[href^="/@"]') && !img.closest('picture');
+    for (const m of box.querySelectorAll('picture img, video')) {
+      if (within(m, nested)) continue;
+      if (m.tagName === 'VIDEO') {
+        const src = m.currentSrc || m.src || (m.querySelector('source') || {}).src || '';
+        let poster = m.poster || '';
+        for (let up = m.parentElement, i = 0; !poster && up && up !== box && i < 8; up = up.parentElement, i++) {
+          const img = [...up.querySelectorAll('img')].find(x => !avatar(x) && !x.closest('picture'));
+          if (img) poster = img.currentSrc || img.src || '';
+        }
+        files.push({ video: /^https?:/.test(src) ? src : '', poster });
+      } else files.push({ src: m.currentSrc || m.src || '' });
+    }
+    post.media = files.length;
+    if (files.length) post.files = files;
     return post;
   }
 

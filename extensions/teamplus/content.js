@@ -8,7 +8,7 @@
   window.__rsRelay = true;
 
   // 和 manifest.json 的 version 相同；RoleStage 的「代答」頁會比對，太舊時提醒重新載入
-  const VERSION = '0.9.0';
+  const VERSION = '0.10.0';
   const TICK_MS = 3000;
   // 相片縮到最長邊幾像素再送給 RoleStage（RoleStage 收 3 MB 以內）
   const MAX_IMAGE_SIDE = 1280;
@@ -47,9 +47,48 @@
 
   function settings() {
     return new Promise(resolve => {
-      try { chrome.storage.local.get(['allowSwitch', 'localPause', 'rsUrl'], v => resolve(v || {})); }
+      try { chrome.storage.local.get(['allowSwitch', 'rsUrl', 'sites'], v => resolve(v || {})); }
       catch (e) { resolve({}); }
     });
+  }
+
+  /**
+   * 這個平台有沒有停止記錄（設定頁每個平台各自的「停止」，或面板上的按鈕）。停止時不讀、不存、不送；其他平台照常。
+   * onChange：設定改了（包括在設定頁改）就呼叫。
+   */
+  function watchOff(platform, onChange) {
+    const read = v => Array.isArray(v) && v.some(x => x && x.platform === platform && x.off);
+    try {
+      chrome.storage.local.get(['sites'], v => onChange(read(v && v.sites)));
+      chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.sites) onChange(read(ch.sites.newValue)); });
+    } catch (e) { /* 擴充功能已重新載入 */ }
+  }
+
+  function setOff(platform, off) {
+    try { chrome.runtime.sendMessage({ type: 'platformOff', platform, off }); } catch (e) { /* 擴充功能已重新載入 */ }
+  }
+
+  /** 把相片縮成 JPEG（data URL）。先在頁面裡下載（帶平台的登入），不行再請背景下載；都不行傳回 null。 */
+  async function shrinkPhoto(src) {
+    let blob = null;
+    try {
+      const res = await fetch(src, { credentials: 'include' });
+      if (res.ok) blob = await res.blob();
+    } catch (e) { blob = null; }
+    if (!blob || !blob.type.startsWith('image/')) {
+      const r = await new Promise(res => chrome.runtime.sendMessage({ type: 'image', url: src }, res));
+      if (!r || !r.ok) return null;
+      try { blob = await (await fetch(r.dataUrl)).blob(); } catch (e) { return null; }
+    }
+    try {
+      const bmp = await createImageBitmap(blob);
+      const scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(bmp.width, bmp.height));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(bmp.width * scale));
+      c.height = Math.max(1, Math.round(bmp.height * scale));
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      return c.toDataURL('image/jpeg', 0.85);
+    } catch (e) { return null; }
   }
 
   // ---------------------------------------------------------------- 這個網站的轉接程式
@@ -104,14 +143,13 @@
     bindSetup(panel);
 
     let localPause = false;
-    const renderPause = () => { $p('[data-pause]').textContent = localPause ? '繼續' : '暫停這個視窗'; };
-    settings().then(v => { localPause = !!v.localPause; renderPause(); });
-    $p('[data-pause]').addEventListener('click', () => {
-      localPause = !localPause;
-      try { chrome.storage.local.set({ localPause }); } catch (e) { /* 擴充功能已重新載入 */ }
+    const renderPause = () => { $p('[data-pause]').textContent = localPause ? '恢復記錄 ' + TP.name : '停止記錄 ' + TP.name; };
+    watchOff(TP.id, off => {
+      localPause = off;
       renderPause();
-      status(localPause ? '這個視窗暫停中（不讀、不送）' : '繼續中…', localPause ? '' : 'on');
+      status(off ? '已停止記錄 ' + TP.name + '（不讀、不存、不送；其他平台照常）' : '繼續中…', off ? '' : 'on');
     });
+    $p('[data-pause]').addEventListener('click', e => { e.stopPropagation(); setOff(TP.id, !localPause); });
 
     try { chrome.storage.local.get(['rsUrl'], v => { if (v && v.rsUrl) $p('[data-manage]').href = v.rsUrl.replace(/\/+$/, '') + '/relay'; }); } catch (e) { /* 擴充功能已重新載入 */ }
 
@@ -222,29 +260,6 @@
 
     // 已經送過的相片（對話代號|網址）：同一張不重複下載、上傳
     const sentPhotos = new Set();
-
-    /** 把相片縮成 JPEG（data URL）。先在頁面裡下載（帶平台的登入），不行再請背景下載；都不行傳回 null。 */
-    async function shrinkPhoto(src) {
-      let blob = null;
-      try {
-        const res = await fetch(src, { credentials: 'include' });
-        if (res.ok) blob = await res.blob();
-      } catch (e) { blob = null; }
-      if (!blob || !blob.type.startsWith('image/')) {
-        const r = await new Promise(res => chrome.runtime.sendMessage({ type: 'image', url: src }, res));
-        if (!r || !r.ok) return null;
-        try { blob = await (await fetch(r.dataUrl)).blob(); } catch (e) { return null; }
-      }
-      try {
-        const bmp = await createImageBitmap(blob);
-        const scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(bmp.width, bmp.height));
-        const c = document.createElement('canvas');
-        c.width = Math.max(1, Math.round(bmp.width * scale));
-        c.height = Math.max(1, Math.round(bmp.height * scale));
-        c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-        return c.toDataURL('image/jpeg', 0.85);
-      } catch (e) { return null; }
-    }
 
     async function readChat(chat) {
       const msgs = TP.messages(chat);
@@ -370,7 +385,7 @@
     panel.id = 'rs-relay-panel';
     panel.innerHTML = PANEL_STYLE +
       '<div class="hd"><span class="dot"></span><span>RoleStage 讀取 ' + escHtml(TP.name) + '</span><span class="st">' + VERSION + '</span></div>' +
-      '<div class="bd"><div class="st" data-status>啟動中…</div><div class="sec" data-here></div><div class="sec st" data-tracked></div><div data-items></div>' +
+      '<div class="bd"><div class="st" data-status>啟動中…</div><div class="st warn" data-media-note></div><div class="sec" data-here></div><div class="sec st" data-tracked></div><div data-items></div>' +
       '<div class="ft"><button data-more title="往下捲動目前這一頁，邊捲邊存（例如追蹤的人的個人頁），沒有新貼文或 3 分鐘後自動停">往下多讀</button>' +
       '<button data-pause></button><button data-copy title="複製目前畫面的結構（文字、名字、網址都會換掉），用來調整擴充功能">複製畫面結構</button>' +
       '<a data-manage target="_blank" rel="noopener">在 RoleStage 管理</a></div></div>';
@@ -381,18 +396,15 @@
     const status = (text, kind) => { $p('[data-status]').textContent = text; $p('.dot').className = 'dot' + (kind ? ' ' + kind : ''); };
 
     let localPause = false;
-    const renderPause = () => { $p('[data-pause]').textContent = localPause ? '繼續' : '暫停這個視窗'; };
-    settings().then(v => {
-      localPause = !!v.localPause;
+    const renderPause = () => { $p('[data-pause]').textContent = localPause ? '恢復記錄 ' + TP.name : '停止記錄 ' + TP.name; };
+    settings().then(v => { if (v.rsUrl) $p('[data-manage]').href = v.rsUrl.replace(/\/+$/, '') + '/platforms/' + TP.id; });
+    watchOff(TP.id, off => {
+      localPause = off;
+      if (off && moreRun) moreRun.stop = true;
       renderPause();
-      if (v.rsUrl) $p('[data-manage]').href = v.rsUrl.replace(/\/+$/, '') + '/platforms/' + TP.id;
+      status(off ? '已停止記錄 ' + TP.name + '（不讀、不存、不發文；其他平台照常）' : '繼續中…', off ? '' : 'on');
     });
-    $p('[data-pause]').addEventListener('click', () => {
-      localPause = !localPause;
-      try { chrome.storage.local.set({ localPause }); } catch (e) { /* 擴充功能已重新載入 */ }
-      renderPause();
-      status(localPause ? '這個視窗暫停中（不讀）' : '繼續中…', localPause ? '' : 'on');
-    });
+    $p('[data-pause]').addEventListener('click', e => { e.stopPropagation(); setOff(TP.id, !localPause); });
     $p('[data-copy]').addEventListener('click', async e => {
       e.stopPropagation();
       const out = globalThis.RSStructure.sanitize(TP.structure ? TP.structure() : [document.body]);
@@ -524,6 +536,7 @@
         account = res.data.account || null;
         tracked = res.data.tracked || [];
         data = res.data;
+        if (data.mediaWanted && data.mediaWanted.length) await uploadMedia(r, data.mediaWanted);
         if (data.agentVersion && data.agentVersion !== VERSION) {
           status('擴充功能有新版 ' + data.agentVersion + '：到 chrome://extensions 對 RoleStage 的擴充功能按重新載入，再重新整理這一頁', 'err');
           return data;
@@ -534,6 +547,33 @@
       renderHere(r);
       renderTracked();
       return data;
+    }
+
+    // ---------------------------------------------------------------- 圖片與影片：RoleStage 說要的才下載、縮小後送過去
+
+    const mediaDone = new Set();
+    let mediaNote = '';
+
+    async function uploadMedia(r, wanted) {
+      let budget = 12;
+      for (const code of wanted) {
+        const p = r.posts.find(x => x.code === code);
+        if (!p || !p.files) continue;
+        for (const [i, f] of p.files.entries()) {
+          const key = code + '|' + i;
+          if (mediaDone.has(key) || budget <= 0) continue;
+          budget--;
+          const isVideo = 'video' in f;
+          const src = isVideo ? f.poster : f.src;
+          const img = src ? await shrinkPhoto(src) : null;
+          if (!img && !(isVideo && f.video)) { mediaNote = '有圖片下載不了：到擴充功能的設定頁按「儲存並允許」，允許下載 ' + TP.name + ' 的圖片'; mediaDone.add(key); continue; }
+          const res = await api('POST', '/api/social/media', { platform: TP.id, code, index: i, kind: isVideo ? 'video' : 'image', image: img, videoUrl: isVideo ? f.video : null });
+          mediaDone.add(key);
+          if (res.ok) mediaNote = '';
+        }
+      }
+      const note = $p('[data-media-note]');
+      if (note.textContent !== mediaNote) note.textContent = mediaNote;
     }
 
     async function tick() {
@@ -581,7 +621,7 @@
     $p('[data-more]').addEventListener('click', e => {
       e.stopPropagation();
       if (moreRun) { moreRun.stop = true; return; }
-      if (localPause) { status('這個視窗暫停中，先按「繼續」', 'err'); return; }
+      if (localPause) { status('已停止記錄 ' + TP.name + '，先按「恢復記錄」', 'err'); return; }
       readMore();
     });
 

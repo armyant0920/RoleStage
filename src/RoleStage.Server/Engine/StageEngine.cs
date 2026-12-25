@@ -30,6 +30,8 @@ public sealed class EngineOptions
     public int RelayLearnMinMessages { get; set; } = 30;
     /// <summary>排程發文每隔幾秒檢查一次；0 表示不做（測試用）。</summary>
     public int SocialScheduleSeconds { get; set; } = 60;
+    /// <summary>資料維護（依保留期限清理、每天自動備份）每隔幾分鐘做一次；0 表示不做（測試用）。</summary>
+    public int MaintenanceMinutes { get; set; } = 60;
 }
 
 /// <summary>每場的執行期狀態（成品的 RS(r)）。伺服器重啟後歸零。</summary>

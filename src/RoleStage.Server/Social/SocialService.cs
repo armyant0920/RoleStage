@@ -22,8 +22,15 @@ public sealed record SocialIngestRequest(string? Platform, string? Page, string?
 
 public sealed record SocialAccountState(string Handle, bool Tracked, bool IsMe, int Posts, string? RoleName);
 
-/// <summary>Posts：這次收到幾篇；NewPosts：其中第一次看到的；Account：個人頁的那個帳號；Tracked：追蹤中的帳號。</summary>
-public sealed record SocialIngestResult(int Posts, int NewPosts, int Notices, SocialAccountState? Account, List<SocialAccountState> Tracked, string AgentVersion);
+/// <summary>
+/// Posts：這次收到幾篇；NewPosts：其中第一次看到的；Account：個人頁的那個帳號；Tracked：追蹤中的帳號；
+/// MediaWanted：要擴充功能把圖片（影片的封面與網址）送來的貼文代號（設定要存、還沒存齊的）。
+/// </summary>
+public sealed record SocialIngestResult(int Posts, int NewPosts, int Notices, SocialAccountState? Account, List<SocialAccountState> Tracked, string AgentVersion,
+    List<string> MediaWanted);
+
+/// <summary>一張圖片或一支影片：Image 是 data URL（影片時是封面，可以沒有）；VideoUrl 是影片的網址。</summary>
+public sealed record SocialMediaRequest(string? Platform, string? Code, int Index, string? Kind, string? Image, string? VideoUrl);
 
 public sealed record SocialAccountRequest(string? Platform, string? Handle, bool? Tracked, bool? IsMe);
 
@@ -36,17 +43,14 @@ public sealed record SocialOutbox(List<SocialOutboxItem> Send, List<SocialOutbox
 /// 使用者在管理頁設定追蹤的帳號、哪個是自己、對應到哪個角色，並做趨勢分析、預演與學習。
 /// 只存使用者自己瀏覽時畫面上出現的內容；擴充功能不會自己去開別的頁面。
 /// </summary>
-public sealed partial class SocialService(RoleStageDb db, AiService ai, RoleLibrary lib, EngineOptions opt, TimeProvider time)
+public sealed partial class SocialService(RoleStageDb db, AiService ai, RoleLibrary lib, EngineOptions opt, RoleStage.Server.Infrastructure.AppSettingsStore settings, TimeProvider time)
 {
-    /// <summary>沒追蹤、也不是自己的帳號的貼文，最後看到超過幾天就刪掉。</summary>
-    public const int KeepDays = 60;
     /// <summary>趨勢分析最多帶幾篇、幾個字。</summary>
     public const int TrendPosts = 300;
     public const int TrendChars = 60_000;
     /// <summary>Threads 一篇最多 500 字。</summary>
     public const int PostLimit = 500;
 
-    private static DateTime _lastPrune = DateTime.MinValue;
     private DateTime Now => time.GetUtcNow().UtcDateTime;
 
     [GeneratedRegex(@"^[A-Za-z0-9_-]{1,64}$")] private static partial Regex CodeText();
@@ -158,20 +162,69 @@ public sealed partial class SocialService(RoleStageDb db, AiService ai, RoleLibr
         seen.Value = TextUtil.Clip(now.ToString("o") + "|" + Clean(req.Agent, 200), 400);
 
         await db.SaveChangesAsync(ct);
-        await PruneAsync(ct);
-        return new SocialIngestResult(inputs.Count, fresh, notices, shown == null ? null : await StateAsync(shown, ct), await TrackedAsync(cid, platform, ct), RelayService.AgentVersion);
+        var wanted = await MediaWantedAsync(cid, platform, inputs.Where(x => x.P.Media > 0).Select(x => (x.Code!, SocialAccount.Norm(x.Author), x.P.Media)).ToList(), ct);
+        return new SocialIngestResult(inputs.Count, fresh, notices, shown == null ? null : await StateAsync(shown, ct), await TrackedAsync(cid, platform, ct), RelayService.AgentVersion, wanted);
     }
 
-    /// <summary>刪掉沒追蹤、也不是自己的帳號、很久沒再看到的貼文（每小時最多做一次）。</summary>
-    private async Task PruneAsync(CancellationToken ct)
+    // ---------------------------------------------------------------- 圖片與影片
+
+    /// <summary>這個平台存哪些帳號的圖片：none、tracked（追蹤的與自己的，預設）、all。</summary>
+    public async Task<string> MediaScopeAsync(string platform, CancellationToken ct)
     {
-        if ((Now - _lastPrune).TotalHours < 1) return;
-        _lastPrune = Now;
-        var before = Now.AddDays(-KeepDays);
-        var keep = db.SocialAccounts.Where(a => a.Tracked || a.IsMe || a.RoleId != null);
-        await db.SocialPosts.Where(p => p.LastSeenAt < before
-            && !keep.Any(a => a.ClientId == p.ClientId && a.Platform == p.Platform && a.HandleNorm == p.AuthorNorm)).ExecuteDeleteAsync(ct);
-        await db.SocialNotices.Where(n => n.SeenAt < before).ExecuteDeleteAsync(ct);
+        var v = await settings.GetAsync(RoleStage.Server.Infrastructure.SettingKeys.MediaScope(platform), ct);
+        return v is "none" or "all" ? v : "tracked";
+    }
+
+    /// <summary>這個帳號的圖片要不要存（平台設定與帳號自己的開關）。</summary>
+    public static bool WantsMedia(string scope, SocialAccount? a)
+        => scope switch { "all" => a == null || !a.NoMedia, "tracked" => a != null && (a.Tracked || a.IsMe || a.RoleId != null) && !a.NoMedia, _ => false };
+
+    private async Task<List<string>> MediaWantedAsync(int cid, string platform, List<(string Code, string Author, int Count)> posts, CancellationToken ct)
+    {
+        if (posts.Count == 0) return [];
+        var scope = await MediaScopeAsync(platform, ct);
+        if (scope == "none") return [];
+        var authors = posts.Select(p => p.Author).Distinct().ToList();
+        var accounts = await db.SocialAccounts.AsNoTracking().Where(a => a.ClientId == cid && a.Platform == platform && authors.Contains(a.HandleNorm)).ToDictionaryAsync(a => a.HandleNorm, ct);
+        var codes = posts.Select(p => p.Code).ToList();
+        var have = await db.SocialMedia.AsNoTracking().Where(m => m.ClientId == cid && m.Platform == platform && codes.Contains(m.PostCode))
+            .GroupBy(m => m.PostCode).Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N, ct);
+        return posts.Where(p => WantsMedia(scope, accounts.GetValueOrDefault(p.Author)) && have.GetValueOrDefault(p.Code) < p.Count).Select(p => p.Code).ToList();
+    }
+
+    /// <summary>每張圖最大幾位元組（擴充功能已經縮過）。</summary>
+    public const int MaxMediaBytes = 3_000_000;
+
+    /// <summary>擴充功能送來一張圖片或一支影片（封面與網址）。設定不存這個帳號的圖片時拒絕。</summary>
+    public async Task SaveMediaAsync(int cid, SocialMediaRequest req, CancellationToken ct)
+    {
+        var platform = Platform(req.Platform).Key;
+        var code = Code(req.Code) ?? throw new StageException(400, "bad_code", "貼文代號格式不正確");
+        if (req.Index is < 0 or > 49) throw new StageException(400, "bad_index", "第幾張不正確");
+        var post = await db.SocialPosts.AsNoTracking().FirstOrDefaultAsync(p => p.ClientId == cid && p.Platform == platform && p.Code == code, ct)
+            ?? throw new StageException(404, "post_not_found", "還沒有存這篇貼文");
+        var account = await db.SocialAccounts.AsNoTracking().FirstOrDefaultAsync(a => a.ClientId == cid && a.Platform == platform && a.HandleNorm == post.AuthorNorm, ct);
+        if (!WantsMedia(await MediaScopeAsync(platform, ct), account)) throw new StageException(409, "media_off", "設定不存這個帳號的圖片");
+        var kind = req.Kind == "video" ? SocialMediaKind.Video : SocialMediaKind.Image;
+        byte[]? data = null;
+        var type = "image/jpeg";
+        if (!string.IsNullOrEmpty(req.Image))
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(req.Image, @"^data:(image/(?:jpeg|png|webp|gif));base64,(.+)$", System.Text.RegularExpressions.RegexOptions.Singleline);
+            if (!m.Success) throw new StageException(400, "bad_image", "圖片格式不正確");
+            try { data = Convert.FromBase64String(m.Groups[2].Value); } catch (FormatException) { throw new StageException(400, "bad_image", "圖片格式不正確"); }
+            if (data.Length > MaxMediaBytes) throw new StageException(413, "image_too_large", "圖片太大");
+            type = m.Groups[1].Value;
+        }
+        var video = req.VideoUrl?.Trim();
+        if (video != null && !(video.StartsWith("https://", StringComparison.Ordinal) || video.StartsWith("http://", StringComparison.Ordinal))) video = null;
+        if (data == null && video == null) throw new StageException(400, "empty", "沒有圖片也沒有影片網址");
+        var row = await db.SocialMedia.FirstOrDefaultAsync(x => x.ClientId == cid && x.Platform == platform && x.PostCode == code && x.Index == req.Index, ct);
+        if (row == null) db.SocialMedia.Add(row = new SocialMedia { ClientId = cid, Platform = platform, PostCode = code, Index = req.Index, CreatedAt = Now });
+        row.Kind = kind;
+        if (data != null) { row.Data = data; row.MediaType = type; row.Bytes = data.Length; }
+        if (video != null) row.VideoUrl = TextUtil.Clip(video, 2000);
+        await db.SaveChangesAsync(ct);
     }
 
     private async Task MarkMeAsync(int cid, string platform, SocialAccount me, CancellationToken ct)
@@ -217,13 +270,21 @@ public sealed partial class SocialService(RoleStageDb db, AiService ai, RoleLibr
         => "@" + p.AuthorHandle + "（" + Stamp(p.PostedAt) + (p.Stats.Length > 0 ? "，" + p.Stats : "") + (p.Media > 0 ? "，附 " + p.Media + " 張圖或影片" : "") + "）："
            + p.Text.Replace("\n", " ");
 
-    private async Task<(string? Text, string? Error, long LogId)> AskAsync(PromptPurpose purpose, string prompt, string tier, int? roleId, string summary, CancellationToken ct)
+    private async Task<(string? Text, string? Error, long LogId)> AskAsync(PromptPurpose purpose, string prompt, string tier, int? roleId, string summary, CancellationToken ct,
+        IReadOnlyList<AiImage>? images = null)
     {
         var started = Now;
         AiResult? r = null;
         string? err = null;
-        try { r = await ai.CompleteAsync(null, new AiRequest(prompt, tier), ct); }
+        try { r = await ai.CompleteAsync(null, new AiRequest(prompt, tier, Images: images is { Count: > 0 } ? images : null), ct); }
+        catch (AiException e) when (images is { Count: > 0 })
+        {
+            // 來源不接受圖片：不帶圖再送一次（提示裡的圖片說明照留，送出紀錄看得到）
+            try { r = await ai.CompleteAsync(null, new AiRequest(prompt, tier), ct); summary += "（來源不接受圖片，改成不帶圖：" + e.Message + "）"; images = null; }
+            catch (AiException e2) { err = e2.Message; }
+        }
         catch (AiException e) { err = e.Message; }
+        if (images is { Count: > 0 }) summary += "（隨附 " + images.Count + " 張圖）";
         var log = new PromptLog
         {
             Purpose = purpose, RoleId = roleId, Prompt = prompt, Response = r?.Text, Error = err, ProviderId = r?.ProviderId, Model = r?.Model,
@@ -234,6 +295,32 @@ public sealed partial class SocialService(RoleStageDb db, AiService ai, RoleLibr
         await db.SaveChangesAsync(ct);
         return (r?.Text, err, log.Id);
     }
+
+    /// <summary>
+    /// 要隨附的圖片：依貼文的順序取有存圖片的，最多到 AI 來源一次能收的張數（來源沒勾「模型看得懂圖片」時不帶）。
+    /// 傳回圖片與提示裡的說明（「圖 1：@帳號 的貼文（時間）的第 1 張」）。
+    /// </summary>
+    private async Task<(List<AiImage> Images, List<string> Notes)> ImagesForAsync(int cid, string platform, IReadOnlyList<SocialPost> posts, CancellationToken ct)
+    {
+        var limit = AiService.ImageLimit(await ai.ResolveAsync(null, ct));
+        if (limit == 0 || posts.Count == 0) return ([], []);
+        var codes = posts.Select(p => p.Code).ToList();
+        var media = await db.SocialMedia.AsNoTracking().Where(m => m.ClientId == cid && m.Platform == platform && codes.Contains(m.PostCode) && m.Data != null)
+            .Select(m => new { m.PostCode, m.Index, m.Kind, m.MediaType, m.Data }).ToListAsync(ct);
+        var images = new List<AiImage>();
+        var notes = new List<string>();
+        foreach (var p in posts)
+            foreach (var m in media.Where(x => x.PostCode == p.Code).OrderBy(x => x.Index))
+            {
+                if (images.Count >= limit) return (images, notes);
+                images.Add(new AiImage(m.MediaType, Convert.ToBase64String(m.Data!)));
+                notes.Add("圖 " + images.Count + "：@" + p.AuthorHandle + " 的貼文（" + Stamp(p.PostedAt) + "）的第 " + (m.Index + 1) + " 個" + (m.Kind == SocialMediaKind.Video ? "（影片的封面）" : ""));
+            }
+        return (images, notes);
+    }
+
+    private static string ImageSection(IReadOnlyList<string> notes)
+        => notes.Count == 0 ? "" : "\n【隨附的圖片】（依順序）\n" + string.Join("\n", notes) + "\n";
 
     /// <summary>趨勢分析的材料：追蹤的帳號（沒有追蹤任何帳號時用全部看過的）最近 days 天的貼文，新的在前，最多 TrendPosts 篇。</summary>
     public async Task<(List<SocialPost> Posts, string Scope)> TrendMaterialAsync(int cid, string platform, int days, CancellationToken ct)
@@ -273,7 +360,9 @@ public sealed partial class SocialService(RoleStageDb db, AiService ai, RoleLibr
         var info = Platform(platform);
         var (posts, scope) = await TrendMaterialAsync(cid, info.Key, days, ct);
         if (posts.Count == 0) throw new StageException(400, "no_posts", "這段期間沒有讀到貼文：先在擴充功能打開的 " + info.Name + " 瀏覽追蹤的帳號。");
-        var (text, err, logId) = await AskAsync(PromptPurpose.Trend, TrendPrompt(info.Name, posts), "complex", null, "趨勢分析", ct);
+        // 圖片：依時間，新的貼文優先
+        var (images, notes) = await ImagesForAsync(cid, info.Key, posts.Where(p => p.Media > 0).ToList(), ct);
+        var (text, err, logId) = await AskAsync(PromptPurpose.Trend, TrendPrompt(info.Name, posts) + ImageSection(notes), "complex", null, "趨勢分析", ct, images);
         if (err != null || string.IsNullOrWhiteSpace(text)) throw new StageException(502, "trend_failed", "趨勢分析失敗：" + (err ?? "沒有回覆"));
         var t = new SocialTrend { ClientId = cid, Platform = info.Key, Scope = TextUtil.Clip(scope, 300), Text = text.Trim(), LogId = logId, CreatedAt = Now };
         db.SocialTrends.Add(t);
@@ -381,8 +470,11 @@ public sealed partial class SocialService(RoleStageDb db, AiService ai, RoleLibr
                 && (d.Status == SocialDraftStatus.Draft || d.Status == SocialDraftStatus.Approved || d.Status == SocialDraftStatus.Sent))
             .OrderByDescending(d => d.CreatedAt).Take(10).Select(d => d.Text).ToListAsync(ct);
         var prompt = RehearsePrompt(info.Name, await RoleBlockAsync(role, info, ct), own, trend, TextUtil.Clip(topic ?? "", 500), target, replies, recent);
+        // 回覆時帶上那篇的圖片（看得到圖才回得自然）
+        var (images, notes) = target != null && target.Media > 0 ? await ImagesForAsync(cid, info.Key, [target], ct) : ([], []);
+        prompt += ImageSection(notes);
         var summary = status == SocialDraftStatus.Preview ? (target == null ? "預演發文" : "預演回覆") : "寫貼文（" + note + "）";
-        var (text, err, logId) = await AskAsync(PromptPurpose.Rehearse, prompt, "default", role.Id, summary, ct);
+        var (text, err, logId) = await AskAsync(PromptPurpose.Rehearse, prompt, "default", role.Id, summary, ct, images);
         if (err != null || string.IsNullOrWhiteSpace(text)) throw new StageException(502, "rehearse_failed", (status == SocialDraftStatus.Preview ? "預演失敗：" : "寫貼文失敗：") + (err ?? "沒有回覆"));
         var basis = target != null ? "回覆 @" + target.AuthorHandle + "：" + TextUtil.Clip(target.Text.Replace("\n", " "), 80)
             : (string.IsNullOrWhiteSpace(topic) ? "" : "方向：" + topic.Trim() + "；") + (trend != null ? "參考最近的趨勢整理" : "沒有趨勢整理");
@@ -666,7 +758,7 @@ public sealed partial class SocialService(RoleStageDb db, AiService ai, RoleLibr
             {
                 if (p.ThreadCode is { } tc && threads.TryGetValue(tc, out var parent) && parent.AuthorNorm != a.HandleNorm)
                     sb.Append(parent.AuthorHandle).Append('：').Append(TextUtil.Clip(parent.Text.Replace("\n", " "), 300)).Append('\n');
-                sb.Append(a.Handle).Append('：').Append(p.Text.Replace("\n", " ")).Append('\n');
+                sb.Append(a.Handle).Append('：').Append(p.Text.Replace("\n", " ")).Append(p.Media > 0 ? "（附 " + p.Media + " 張圖或影片）" : "").Append('\n');
                 foreach (var r in replies.Where(r => r.ThreadCode == p.Code).OrderBy(r => r.PostedAt ?? r.FirstSeenAt).Take(LearnReplies))
                     sb.Append(r.AuthorHandle).Append('：').Append(r.Text.Replace("\n", " ")).Append('\n');
             }

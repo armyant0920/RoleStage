@@ -138,6 +138,9 @@ async function until(f, ms, what) { const end = Date.now() + ms; while (Date.now
   await th.click('#rs-relay-panel [data-track]');
   ok(await until(async () => (await th.textContent('#rs-relay-panel [data-tracked]')).includes('@lin.chiaying'), 15000, '追蹤中'), '追蹤後面板列出：' + await th.textContent('#rs-relay-panel [data-tracked]'));
   await th.screenshot({ path: out + '5-threads-panel.png' });
+  // 追蹤之後：這個人的貼文的圖片與影片（封面與網址）送進 RoleStage
+  ok(await until(async () => { await rs.goto(RS + '/platforms/threads'); const h = await rs.content(); return h.includes('handler=media') && h.includes('video.example.invalid/clip-0001.mp4'); }, 30000, '圖片'),
+    '追蹤的人的圖片與影片網址存進 RoleStage');
   await th.goto(TH + '?view=post');
   await th.waitForSelector('#rs-relay-panel');
   ok(await until(async () => { await rs.goto(RS + '/platforms/threads'); return (await rs.content()).includes('睡覺也是好選擇！'); }, 20000, '貼文頁'), 'RoleStage 的貼文分頁有追蹤帳號的串文與留言');
@@ -179,6 +182,19 @@ async function until(f, ms, what) { const end = Date.now() + ms; while (Date.now
   await th.goto(TH + '?view=me');
   ok(await until(async () => { await rs.goto(RS + '/platforms/threads?tab=compose'); return (await rs.locator('a[href*="/post/DXnew"]').count()) > 0; }, 20000, '對上貼文'), '讀到自己的個人頁時對上那一篇（有連結）');
   await rs.screenshot({ path: out + '10-threads-compose.png', fullPage: true });
+  // 個別平台停止記錄：面板按「停止記錄 Threads」→ 不讀不送；設定頁也看得到；再恢復
+  await th.click('#rs-relay-panel [data-pause]');
+  ok(await until(async () => (await th.textContent('#rs-relay-panel [data-status]')).includes('已停止記錄 Threads'), 10000, '停止記錄'), '面板：' + await th.textContent('#rs-relay-panel [data-status]'));
+  const stored = await sw.evaluate(() => chrome.storage.local.get(['sites']));
+  ok(stored.sites.some(x => x.platform === 'threads' && x.off) && stored.sites.some(x => x.platform === 'teamplus' && !x.off), '只停止 Threads，Team+ 照常');
+  await opt.reload();
+  await opt.waitForSelector('#sites [data-off]');
+  ok(await opt.isChecked('#sites .site:nth-child(2) [data-off]'), '設定頁的 Threads 也是「停止」');
+  await th.click('#rs-relay-panel [data-pause]');
+  ok(await until(async () => (await th.textContent('#rs-relay-panel [data-pause]')).includes('停止記錄'), 10000, '恢復'), '恢復記錄 Threads');
+  await rs.goto(RS + '/data');
+  ok((await rs.content()).includes('資料庫用量'), '資料管理頁');
+  await rs.screenshot({ path: out + '12-data.png', fullPage: true });
   await rs.goto(RS + '/platforms/usage?days=1');
   ok((await rs.content()).includes('社群：預演與寫貼文') && (await rs.content()).includes('Team+ 代答（分身寫回覆）'), '用量頁列出今天的 AI 呼叫（依用途）');
   await rs.screenshot({ path: out + '11-usage.png', fullPage: true });

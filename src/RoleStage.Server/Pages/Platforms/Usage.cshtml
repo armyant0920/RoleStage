@@ -37,7 +37,8 @@
 @{ Table("每天", Model.ByDay, "日期"); }
 
 <h2>資料庫裡的資料</h2>
-<p class="small muted">文字的大小以每個字約 2 位元組估算（實際占用還要加上索引）。Threads 沒追蹤、也沒對應角色的帳號的貼文，60 天沒再看到會自動刪除。</p>
+<p class="small">資料庫實際占用的空間、各資料表的大小、保留期限與備份在「<a href="/data">資料管理</a>」。</p>
+<p class="small muted">文字的大小以每個字約 2 位元組估算（實際占用還要加上索引）。</p>
 <table>
     <tr><th>資料</th><th style="width:8em">筆數</th><th>大小</th></tr>
     @foreach (var d in Model.Data) { <tr><td>@d.Label</td><td>@d.Count.ToString("N0")</td><td class="small">@d.Note</td></tr> }

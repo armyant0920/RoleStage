@@ -31,6 +31,9 @@ public class SocialModel(RoleStageDb db, SocialService social, PendingImports pe
     /// <summary>預演預設用的角色：自己的帳號對應的角色，否則代答的分身。</summary>
     public int? DefaultRoleId;
     public Dictionary<string, SocialPost> PostByCode = [];
+    /// <summary>貼文的圖片與影片（不含圖片本身）：貼文代號 → 依順序。</summary>
+    public Dictionary<string, List<(long Id, SocialMediaKind Kind, bool HasImage, string? VideoUrl)>> MediaByCode = [];
+    public string MediaScope = "tracked";
     public DateTime Now => time.GetUtcNow().UtcDateTime;
 
     [BindProperty(SupportsGet = true)] public string Key { get; set; } = "";
@@ -106,9 +109,14 @@ public class SocialModel(RoleStageDb db, SocialService social, PendingImports pe
                 q = q.Where(p => follow.Contains(p.AuthorNorm));
             }
             Posts = await q.OrderByDescending(p => p.PostedAt ?? p.FirstSeenAt).Take(500).ToListAsync();
+            var codes = Posts.Where(p => p.Media > 0).Select(p => p.Code).ToList();
+            MediaByCode = (await db.SocialMedia.AsNoTracking().Where(m => m.ClientId == cid && m.Platform == key && codes.Contains(m.PostCode))
+                    .OrderBy(m => m.Index).Select(m => new { m.Id, m.PostCode, m.Kind, HasImage = m.Data != null, m.VideoUrl }).ToListAsync())
+                .GroupBy(m => m.PostCode).ToDictionary(g => g.Key, g => g.Select(m => (m.Id, m.Kind, m.HasImage, m.VideoUrl)).ToList());
             var threadCodes = Posts.Where(p => p.ThreadCode != null).Select(p => p.ThreadCode!).Distinct().ToList();
             PostByCode = await db.SocialPosts.AsNoTracking().Where(p => p.ClientId == cid && p.Platform == key && threadCodes.Contains(p.Code)).ToDictionaryAsync(p => p.Code);
         }
+        MediaScope = await social.MediaScopeAsync(key, HttpContext.RequestAborted);
         WaitingCount = await db.SocialDrafts.CountAsync(d => d.ClientId == cid && d.Platform == key && d.ReplyToCode == null && (d.Status == SocialDraftStatus.Draft || d.Status == SocialDraftStatus.Failed));
         if (Tab == "compose") await LoadComposeAsync(cid);
         if (Tab == "notices")
@@ -137,13 +145,22 @@ public class SocialModel(RoleStageDb db, SocialService social, PendingImports pe
     public string RoleName(int id) => Roles.FirstOrDefault(r => r.Id == id).Name ?? "（已刪除的角色）";
 
     /// <summary>一個帳號的設定：追蹤、自己的帳號、對應的角色、標籤。</summary>
-    public async Task<IActionResult> OnPostAccountAsync(int clientId, int id, bool tracked, bool isMe, int? roleId, string? tagText)
+    /// <summary>貼文的圖片（影片時是封面）。</summary>
+    public async Task<IActionResult> OnGetMediaAsync(long id)
+    {
+        if (!Resolve()) return NotFound();
+        var m = await db.SocialMedia.AsNoTracking().Where(x => x.Id == id && x.Platform == Info.Key).Select(x => new { x.Data, x.MediaType }).FirstOrDefaultAsync();
+        return m?.Data == null ? NotFound() : File(m.Data, m.MediaType);
+    }
+
+    public async Task<IActionResult> OnPostAccountAsync(int clientId, int id, bool tracked, bool isMe, int? roleId, string? tagText, bool media)
     {
         if (!Resolve()) return NotFound();
         ClientId = clientId;
         var a = await db.SocialAccounts.FirstOrDefaultAsync(x => x.Id == id && x.ClientId == clientId && x.Platform == Info.Key);
         if (a == null) return Redirect(Here("accounts"));
         a.Tracked = tracked;
+        a.NoMedia = !media;
         if (isMe && !a.IsMe)
             foreach (var o in await db.SocialAccounts.Where(x => x.ClientId == clientId && x.Platform == Info.Key && x.IsMe).ToListAsync()) o.IsMe = false;
         a.IsMe = isMe;

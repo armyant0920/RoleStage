@@ -5,7 +5,8 @@ const show = (text, ok) => { $('msg').textContent = text; $('msg').className = o
 // 平台清單：和 RoleStage 的平台登記表相同；available 的才有轉接程式
 const PLATFORMS = [
   { id: 'teamplus', name: 'Team+', available: true, hint: 'https://tp.example.com/' },
-  { id: 'threads', name: 'Threads', available: true, hint: 'https://www.threads.com/' },
+  // Threads 的圖片放在 Meta 的圖片伺服器（不同網址），要另外允許才能下載
+  { id: 'threads', name: 'Threads', available: true, hint: 'https://www.threads.com/', extra: ['https://*.cdninstagram.com/*', 'https://*.fbcdn.net/*'], extraFor: /(^|\.)threads\.(com|net)$/ },
   { id: 'x', name: 'X（規劃中）', available: false, hint: 'https://x.com/' },
   { id: 'telegram', name: 'Telegram（規劃中）', available: false, hint: 'https://web.telegram.org/' },
 ];
@@ -22,10 +23,12 @@ function addRow(site) {
   const row = document.createElement('div');
   row.className = 'site';
   row.innerHTML = '<select data-platform>' + PLATFORMS.map(p => '<option value="' + p.id + '"' + (p.available ? '' : ' disabled') + '>' + p.name + '</option>').join('') + '</select>' +
-    '<input type="text" data-url placeholder="https://…" /><button type="button" data-remove title="拿掉">✕</button>';
+    '<input type="text" data-url placeholder="https://…" /><label class="chk" title="停止時這個平台不讀、不存、不送；其他平台照常"><input type="checkbox" data-off />停止</label>' +
+    '<button type="button" data-remove title="拿掉">✕</button>';
   const sel = row.querySelector('[data-platform]'), url = row.querySelector('[data-url]');
   sel.value = site && site.platform || 'teamplus';
   url.value = site && site.url || '';
+  row.querySelector('[data-off]').checked = !!(site && site.off);
   url.placeholder = (PLATFORMS.find(p => p.id === sel.value) || PLATFORMS[0]).hint;
   sel.addEventListener('change', () => { url.placeholder = (PLATFORMS.find(p => p.id === sel.value) || PLATFORMS[0]).hint; });
   row.querySelector('[data-remove]').addEventListener('click', () => { row.remove(); if (!$('sites').children.length) addRow(); });
@@ -33,7 +36,7 @@ function addRow(site) {
 }
 
 function readSites() {
-  return [...$('sites').querySelectorAll('.site')].map(r => ({ platform: r.querySelector('[data-platform]').value, url: r.querySelector('[data-url]').value.trim() })).filter(s => s.url);
+  return [...$('sites').querySelectorAll('.site')].map(r => ({ platform: r.querySelector('[data-platform]').value, url: r.querySelector('[data-url]').value.trim(), off: r.querySelector('[data-off]').checked })).filter(s => s.url);
 }
 
 chrome.storage.local.get(['rsUrl', 'key', 'tpUrl', 'sites', 'allowSwitch'], v => {
@@ -54,7 +57,11 @@ $('save').addEventListener('click', () => {
   if (sites.length === 0) { show('請至少填一個平台的網址', false); return; }
   let origins;
   try {
-    origins = [...new Set([...sites.map(s => originPattern(s.url)), originPattern(rsUrl)])];
+    const extra = sites.flatMap(s => {
+      const p = PLATFORMS.find(x => x.id === s.platform) || {};
+      return p.extra && (!p.extraFor || p.extraFor.test(new URL(s.url).hostname)) ? p.extra : [];
+    });
+    origins = [...new Set([...sites.map(s => originPattern(s.url)), ...extra, originPattern(rsUrl)])];
   } catch (e) {
     show('請輸入完整的網址（http:// 或 https:// 開頭）', false);
     return;

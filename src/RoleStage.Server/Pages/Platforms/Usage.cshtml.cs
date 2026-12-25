@@ -80,12 +80,14 @@ public class UsageModel(RoleStageDb db, EngineOptions opt, TimeProvider time) : 
         var relayMsgs = await db.StageMessages.AsNoTracking().Where(m => relayStages.Contains(m.StageId)).GroupBy(m => 1)
             .Select(g => new { N = g.Count(), Chars = g.Sum(m => (long)m.Text.Length) }).FirstOrDefaultAsync();
         var allMsgs = await db.StageMessages.CountAsync();
+        var media = await db.SocialMedia.AsNoTracking().GroupBy(m => 1).Select(g => new { N = g.Count(), Bytes = g.Sum(m => (long)m.Bytes) }).FirstOrDefaultAsync();
         var images = await db.StageImages.AsNoTracking().GroupBy(i => 1).Select(g => new { N = g.Count(), Bytes = g.Sum(i => (long)i.Data.Length) }).FirstOrDefaultAsync();
         var logs = await db.PromptLogs.AsNoTracking().GroupBy(l => 1).Select(g => new { N = g.Count(), Chars = g.Sum(l => (long)l.Prompt.Length + (l.Response == null ? 0 : l.Response.Length)) }).FirstOrDefaultAsync();
         static string Mb(double bytes) => bytes < 1024 * 1024 ? (bytes / 1024).ToString("0") + " KB" : (bytes / 1024 / 1024).ToString("0.0") + " MB";
         Data =
         [
-            new("Threads 貼文與留言", posts?.N ?? 0, "文字約 " + Mb((posts?.Chars ?? 0) * 2.0) + "（不存圖片，只記張數）"),
+            new("Threads 貼文與留言", posts?.N ?? 0, "文字約 " + Mb((posts?.Chars ?? 0) * 2.0)),
+            new("Threads 貼文的圖片與影片封面", media?.N ?? 0, "約 " + Mb(media?.Bytes ?? 0) + "（影片只存封面與網址）"),
             new("Threads 帳號", await db.SocialAccounts.CountAsync(), ""),
             new("Threads 動態", await db.SocialNotices.CountAsync(), ""),
             new("Team+ 存下的訊息", relayMsgs?.N ?? 0, "文字約 " + Mb((relayMsgs?.Chars ?? 0) * 2.0)),

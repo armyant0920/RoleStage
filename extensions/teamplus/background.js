@@ -37,6 +37,14 @@ async function register() {
   return errors.length ? { ok: scripts.length > 0, error: errors.join('；') } : { ok: true };
 }
 
+/** 某個平台停止或恢復記錄（設定頁與面板共用）；其他平台不受影響。 */
+async function setPlatformOff(platform, off) {
+  const list = await sites();
+  const next = list.map(s => s.platform === platform ? Object.assign({}, s, { off }) : s);
+  await chrome.storage.local.set({ sites: next });
+  return { ok: true };
+}
+
 async function callApi(method, path, body) {
   const { rsUrl, key } = await chrome.storage.local.get(['rsUrl', 'key']);
   if (!rsUrl || !key) return { ok: false, status: 0, setup: true, error: '這個擴充功能（編號 ' + chrome.runtime.id.slice(0, 8) + '…）還沒有設定 RoleStage 網址與金鑰' };
@@ -56,11 +64,11 @@ async function callApi(method, path, body) {
   }
 }
 
-/** 下載 Team+ 的相片（頁面裡下載不了時，例如放在另一個網址）：傳回 data URL，8 MB 以內。只下載已允許存取的網址。 */
+/** 下載平台上的圖片（頁面裡下載不了時，例如放在另一個網址）：傳回 data URL，8 MB 以內。只下載已允許存取的網址（沒允許時 permission: true）。 */
 async function fetchImage(url) {
   try {
     const u = new URL(url);
-    if (!(await chrome.permissions.contains({ origins: [u.protocol + '//' + u.hostname + '/*'] }))) return { ok: false };
+    if (!(await chrome.permissions.contains({ origins: [u.protocol + '//' + u.hostname + '/*'] }))) return { ok: false, permission: true };
     const r = await fetch(url, { credentials: 'include' });
     if (!r.ok) return { ok: false };
     const type = (r.headers.get('content-type') || '').split(';')[0];
@@ -79,6 +87,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg && msg.type === 'image') { fetchImage(msg.url).then(reply); return true; }
   if (msg && msg.type === 'api') { callApi(msg.method, msg.path, msg.body).then(reply); return true; }
   if (msg && msg.type === 'options') { chrome.runtime.openOptionsPage(); reply({ ok: true }); return false; }
+  if (msg && msg.type === 'platformOff') { setPlatformOff(msg.platform, !!msg.off).then(reply); return true; }
   if (msg && msg.type === 'register') { register().then(reply, e => reply({ ok: false, error: String(e) })); return true; }
   return false;
 });

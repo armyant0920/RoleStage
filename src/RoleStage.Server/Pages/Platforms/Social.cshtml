@@ -12,7 +12,7 @@
     <div class="card">
         <h2 style="margin-top:0">開始使用</h2>
         <ol>
-            <li>擴充功能要 0.9.0 以上（和 Team+ 用同一個擴充功能與同一把金鑰，不用另外建；還沒裝的話見「<a href="/relay">Team+</a>」頁的說明）。</li>
+            <li>擴充功能要 0.10.0 以上（和 Team+ 用同一個擴充功能與同一把金鑰，不用另外建；還沒裝的話見「<a href="/relay">Team+</a>」頁的說明）。</li>
             <li>在擴充功能的設定頁按「再加一個平台」，選 @pname、網址填 <code>https://www.threads.com/</code>，按「儲存並允許」。</li>
             <li>打開 @pname 網頁版並登入，右下角出現「RoleStage 讀取 @pname」的面板後，瀏覽時看到的貼文就會出現在這裡。</li>
         </ol>
@@ -75,7 +75,23 @@ else
                             <div class="small muted">留言 @(Model.PostByCode.TryGetValue(tc, out var parent) ? "@" + parent.AuthorHandle + "：" + RoleStage.Server.Engine.TextUtil.Clip(parent.Text.Replace("\n", " "), 60) : "（串文還沒存到）")</div>
                         }
                         <div style="white-space:pre-wrap">@p.Text</div>
-                        <div class="small muted">@p.Stats@(p.Media > 0 ? "　附 " + p.Media + " 張圖或影片" : "")@(p.QuoteCode != null ? "　引用了另一篇" : "")</div>
+                        @if (Model.MediaByCode.TryGetValue(p.Code, out var files))
+                        {
+                            <div class="social-media">
+                                @foreach (var f in files)
+                                {
+                                    <span class="social-media-item">
+                                        @if (f.HasImage) { <a href="/platforms/@Model.Info.Key?handler=media&amp;id=@f.Id" target="_blank" rel="noopener"><img src="/platforms/@Model.Info.Key?handler=media&amp;id=@f.Id" alt="貼文的圖片" loading="lazy" /></a> }
+                                        @if (f.Kind == SocialMediaKind.Video)
+                                        {
+                                            <span class="small">▶ 影片 @if (f.VideoUrl != null) { <a href="@f.VideoUrl" target="_blank" rel="noopener">影片網址</a> }
+                                                <a href="@Model.WebUrl("/@" + p.AuthorHandle + "/post/" + p.Code)" target="_blank" rel="noopener">在 @pname 看</a></span>
+                                        }
+                                    </span>
+                                }
+                            </div>
+                        }
+                        <div class="small muted">@p.Stats@(p.Media > 0 ? "　附 " + p.Media + " 張圖或影片" + (Model.MediaByCode.TryGetValue(p.Code, out var fs2) ? "（存了 " + fs2.Count + " 個）" : "") : "")@(p.QuoteCode != null ? "　引用了另一篇" : "")</div>
                     </td>
                     <td class="small"><a href="@Model.WebUrl("/@" + p.AuthorHandle + "/post/" + p.Code)" target="_blank" rel="noopener"><span data-utc="@at.ToString("o")">@at.ToString("MM-dd HH:mm")</span></a></td>
                     <td><a class="btn" href="/platforms/@Model.Info.Key@cidQ&amp;tab=trend&amp;replyTo=@p.Code#rehearse">預演回覆</a></td>
@@ -98,6 +114,7 @@ else
             <select data-lt-sort aria-label="排序"><option value="rank:num,posts:num:desc">追蹤的在前</option><option value="posts:num:desc">貼文多的在前</option><option value="last:num:desc">最近發文的在前</option><option value="name:text">依帳號</option></select>
             <span class="small muted" data-lt-count></span>
         </div>
+        <p class="small muted">圖片：@(Model.MediaScope switch { "all" => "存所有看過的貼文的圖片", "none" => "不存圖片", _ => "存追蹤的、你自己的、對應到角色的帳號的圖片" })（<a href="/data#media">在資料管理改</a>）；每個帳號可以個別關掉「存圖片」。</p>
         <form method="post" asp-page-handler="accounts" id="batch" class="relay-batch">
             <input type="hidden" name="clientId" value="@Model.Client.Id" />
             <span data-picked>勾選帳號後可以一次設定</span>
@@ -125,6 +142,7 @@ else
                             <input type="hidden" name="clientId" value="@Model.Client.Id" /><input type="hidden" name="id" value="@a.Id" />
                             <label class="chk"><input type="checkbox" name="tracked" value="true" checked="@a.Tracked" /><span>追蹤</span></label>
                             <label class="chk"><input type="checkbox" name="isMe" value="true" checked="@a.IsMe" /><span>這是我</span></label>
+                            <label class="chk" title="平台設定為存圖片時，這個帳號的貼文要不要存圖片"><input type="checkbox" name="media" value="true" checked="@(!a.NoMedia)" /><span>存圖片</span></label>
                             <select name="roleId" aria-label="對應的角色"><option value="">（不對應角色）</option>@foreach (var ro in Model.Roles) { <option value="@ro.Id" selected="@(a.RoleId == ro.Id)">@ro.Name</option> }</select>
                             <input name="tagText" value="@string.Join("、", tags)" placeholder="標籤（、分隔）" aria-label="標籤" />
                             <button>儲存</button>

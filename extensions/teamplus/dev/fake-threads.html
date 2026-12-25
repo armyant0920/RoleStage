@@ -36,7 +36,8 @@ function post(p) {
     (p.op ? '<div><div><span class="muted">·</span><span class="muted">作者</span></div></div>' : '') + '</div>' +
     '<div role="button" tabindex="0">' + svg('更多') + '</div></div></div>' +
     '<div class="body"><div><div><div><span><span>' + lines + '</span></span></div></div>' +
-    (p.media ? '<div>' + '<div role="button"><picture><img alt=""></picture></div>'.repeat(p.media) + '</div>' : '') +
+    (p.media ? '<div>' + '<div role="button"><picture><img alt="" src="sample-photo.png"></picture></div>'.repeat(p.media) + '</div>' : '') +
+    (p.video ? '<div><img alt="" src="sample-photo.png" style="display:none"><div><video preload="none" src="' + p.video + '"></video></div></div>' : '') +
     (p.quote ? '<div data-pressable-container="true"><a href="/@' + p.quote.author + '/post/' + p.quote.code + '"><time datetime="' + T(30) + '">1 天</time></a><span>' + p.quote.text + '</span></div>' : '') +
     '<div class="actions">' + btn('讚', p.stats[0], p.aria) + btn('回覆', p.stats[1], p.aria) + btn('轉發', p.stats[2], p.aria) + btn('分享', p.stats[3], p.aria) + '</div>' +
     '</div></div></div></div></div>';
@@ -51,7 +52,7 @@ const posts = {
   f1: { author: 'huang.zhiwei', code: 'DXfeed01', at: T(8), aria: true, stats: ['1.2萬', '340', '56', '12'], text: '新手機開箱：電池真的比較耐用（虛構）' },
   f2: { author: 'lin.chiaying', code: 'DXfeed02', at: T(26), stats: ['88', '9', '', ''], text: '下雨天就是要喝熱的',
     quote: { author: 'huang.zhiwei', code: 'DXquote1', text: '今天好冷' } },
-  p1: { author: 'lin.chiaying', code: 'DXprof01', at: T(50), stats: ['40', '2', '1', ''], text: '週一症候群發作中' },
+  p1: { author: 'lin.chiaying', code: 'DXprof01', at: T(50), stats: ['40', '2', '1', ''], text: '週一症候群發作中', video: 'https://video.example.invalid/clip-0001.mp4' },
   me1: { author: 'xiaoming.demo', code: 'DXmine01', at: T(10), stats: ['3', '1', '', ''], text: '終於把報表做完了，下班！' },
 };
 

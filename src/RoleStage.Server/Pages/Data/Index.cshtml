@@ -1,0 +1,112 @@
+@page "/data"
+@model RoleStage.Server.Pages.Data.IndexModel
+@using RoleStage.Server.Infrastructure
+@{ ViewData["Title"] = "資料管理"; }
+<h1>資料管理</h1>
+<p class="muted">資料庫用了多少空間、各種資料保留多久、社群平台存哪些帳號的圖片、備份到哪裡。AI 呼叫的次數與用途在「<a href="/platforms/usage">平台 › 用量</a>」。</p>
+@if (Model.Warning != null) { <div class="alert err">@Model.Warning</div> }
+
+<div class="card">
+    <h2 style="margin-top:0">資料庫用量</h2>
+    @if (Model.Size is { } sz)
+    {
+        var pct = sz.Express ? Math.Min(100, sz.DataFileBytes * 100.0 / RoleStage.Data.SqlServer.DatabaseSize.ExpressLimit) : 0;
+        <div class="platform-stats">
+            <div><b>@DataMaintenance.Mb(sz.UsedBytes)</b><span>資料實際占用</span></div>
+            <div><b>@DataMaintenance.Mb(sz.DataFileBytes)</b><span>資料檔（含預留空間）</span></div>
+            <div><b>@DataMaintenance.Mb(sz.LogBytes)</b><span>交易記錄檔</span></div>
+        </div>
+        @if (sz.Express)
+        {
+            <div class="small" style="margin-top:6px">SQL Server Express／LocalDB 的資料檔上限是 10 GB：目前用了 @pct.ToString("0.0")%</div>
+            <div class="usage-bar"><span style="width:@pct.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)%" class="@(pct > 80 ? "warn" : "")"></span></div>
+        }
+        <div class="small muted">資料庫：@sz.Name</div>
+        <details style="margin-top:8px"><summary class="small">各種資料占多少（前 15 名）</summary>
+            <table style="margin-top:6px">
+                <tr><th>資料</th><th style="width:9em">筆數</th><th style="width:9em">占用</th></tr>
+                @foreach (var t in sz.Tables.Take(15)) { <tr><td>@RoleStage.Server.Pages.Data.IndexModel.TableName(t.Name) <span class="small muted">@t.Name</span></td><td>@t.Rows.ToString("N0")</td><td>@DataMaintenance.Mb(t.Bytes)</td></tr> }
+            </table>
+        </details>
+    }
+    else { <p class="err small">查不到資料庫的大小：@Model.SizeError</p> }
+    <form method="post" asp-page-handler="warn" class="actions" style="align-items:center">
+        <label style="margin:0">資料實際占用超過 <input type="number" name="warnMb" min="1" value="@Model.WarnMb" style="width:8em" /> MB 時提醒</label>
+        <button>儲存</button>
+    </form>
+    <div class="small muted">提醒會出現在這一頁和「平台」頁上方。</div>
+</div>
+
+<div class="card">
+    <h2 style="margin-top:0">保留期限</h2>
+    <p class="small muted">0 表示永久保留。背景每小時依這裡的設定清一次；按「儲存並現在清理」馬上清。刪掉就是真的刪，要留的話先備份。</p>
+    <form method="post" asp-page-handler="retention">
+        <table>
+            <tr><th>資料</th><th style="width:12em">保留幾天</th></tr>
+            @foreach (var i in DataMaintenance.Items)
+            {
+                <tr><td>@i.Name<div class="small muted">@i.Note</div></td>
+                    <td style="white-space:nowrap"><input type="number" name="days[@i.Key]" min="0" max="36500" value="@Model.Retention[i.Key]" style="width:7em;display:inline-block" /> 天</td></tr>
+            }
+        </table>
+        <div class="actions"><button class="primary">儲存</button><button name="act" value="clean" onclick="return confirm('依新的保留期限刪除過期的資料？')">儲存並現在清理</button></div>
+    </form>
+    <div class="small muted">Team+ 的訊息與相片屬於各個對話，在對話頁或「場次」頁刪除。</div>
+</div>
+
+<div class="card" id="media">
+    <h2 style="margin-top:0">社群平台的圖片</h2>
+    <p class="small muted">擴充功能下載貼文的圖片、縮小成 JPEG 後存起來；影片不存本體，只存封面與影片的網址。
+        各帳號可以在平台頁的「帳號」分頁個別關掉「存圖片」。AI 來源勾了「模型看得懂圖片」時，趨勢分析與預演會帶上圖片（每次有張數上限）。</p>
+    @foreach (var m in Model.Media)
+    {
+        <form method="post" asp-page-handler="media" class="actions" style="align-items:center">
+            <input type="hidden" name="platform" value="@m.Info.Key" />
+            <b style="min-width:6em">@m.Info.Name</b>
+            <select name="scope">
+                <option value="tracked" selected="@(m.Scope == "tracked")">存追蹤的、你自己的、對應到角色的帳號的圖片</option>
+                <option value="all" selected="@(m.Scope == "all")">存所有看過的貼文的圖片（空間用得快）</option>
+                <option value="none" selected="@(m.Scope == "none")">不存圖片（只記張數）</option>
+            </select>
+            <button>儲存</button>
+            <span class="small muted">目前 @m.Count.ToString("N0") 個，約 @DataMaintenance.Mb(m.Bytes)</span>
+        </form>
+    }
+</div>
+
+<div class="card" id="backup">
+    <h2 style="margin-top:0">備份</h2>
+    <p class="small muted">把整個資料庫（角色、場次、送出紀錄、各平台的資料與圖片）備份成一個 .bak 檔，放到你指定的資料夾（例如外接硬碟或另一顆硬碟）。
+        資料夾是 <b>SQL Server 那台電腦上的路徑</b>：用 LocalDB 時就是這台電腦。</p>
+    <form method="post" asp-page-handler="backup">
+        <label>備份資料夾</label>
+        <input type="text" name="folder" value="@Model.Folder" placeholder="D:\RoleStage 備份" />
+        <div class="row" style="align-items:center">
+            <label class="chk" style="margin:0"><input type="checkbox" name="daily" value="true" checked="@Model.Daily" /><span>每天自動備份一次</span></label>
+            <div style="max-width:200px"><label>保留最近幾份</label><input type="number" name="keep" min="1" max="365" value="@Model.Keep" /></div>
+        </div>
+        <label class="chk"><input type="checkbox" name="keys" value="true" checked="@Model.Keys" /><span>一起複製加密金鑰（備份資料夾裡的 keys）</span>
+            <span class="small muted">AI 來源的金鑰等加密內容要靠它解開；換電腦還原時一起搬過去。請把備份資料夾放在只有你能讀的地方。</span></label>
+        <div class="actions"><button class="primary" name="act" value="now">儲存並現在備份</button><button>只儲存設定</button></div>
+    </form>
+    <div class="small" style="margin-top:6px">
+        @if (Model.LastBackup is DateTime lb) { <div>上次備份：<span data-utc="@lb.ToString("o")">@lb.ToString("MM-dd HH:mm")</span>　@Model.LastPath</div> } else { <div class="muted">還沒有備份過。</div> }
+        @if (Model.LastError != null) { <div class="err">上次失敗：@Model.LastError</div> }
+    </div>
+    @if (Model.Files.Count > 0)
+    {
+        <table style="margin-top:8px">
+            <tr><th>備份檔</th><th style="width:9em">大小</th><th style="width:11em">時間</th></tr>
+            @foreach (var f in Model.Files) { <tr><td class="small">@f.Name</td><td>@DataMaintenance.Mb(f.Length)</td><td class="small"><span data-utc="@f.LastWriteTimeUtc.ToString("o")">@f.LastWriteTime.ToString("MM-dd HH:mm")</span></td></tr> }
+        </table>
+    }
+    <details style="margin-top:8px"><summary class="small">怎麼還原</summary>
+        <ol class="small">
+            <li>關掉 RoleStage（Visual Studio 停止執行）。</li>
+            <li>用 SQL Server Management Studio 對資料庫按「還原資料庫」選這個 .bak；或在命令列執行：<br />
+                <code>sqlcmd -S "(localdb)\MSSQLLocalDB" -Q "RESTORE DATABASE [RoleStage] FROM DISK = N'備份檔的完整路徑' WITH REPLACE"</code></li>
+            <li>換到另一台電腦時，把備份資料夾裡的 <code>keys</code> 裡的檔案複製到那台的 <code>%LOCALAPPDATA%\RoleStage\keys</code>，AI 來源的金鑰才解得開（解不開時到「AI 來源」重新輸入也可以）。</li>
+            <li>只想搬角色與場次（不含各平台的資料）時，也可以用「場次」頁的「備份全部」。</li>
+        </ol>
+    </details>
+</div>

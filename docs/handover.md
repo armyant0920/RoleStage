@@ -68,6 +68,7 @@ src/RoleStage.Server/
     ConversationImport.cs          從對話紀錄建立角色與場次、角色包逐一處理
     InviteService.cs               邀請連結（參與者、觀察員）、耳語
     RoleLibrary.cs                 角色包、版本紀錄；StageTemplates.cs 範本與範例
+  Infrastructure/DataMaintenance.cs 資料管理：保留期限清理、大小與警示、備份（SQL Server 的部分在 RoleStage.Data.SqlServer/SqlServerMaintenance.cs）
   Social/SocialService.cs          社群平台（Threads）：收貼文、個人頁、動態；追蹤；趨勢分析、預演、從貼文學習
   Platforms/PlatformCatalog.cs     平台登記表（通訊／社群、有沒有轉接程式、管理頁）
   Api/                             SocialController、RelayController（擴充功能用）、StagesController（用戶端）、HostController（主持人）、GuestController（邀請連結）、AdminController（管理頁用）、Dtos
@@ -97,7 +98,7 @@ tests/parity/make-fixtures.js      用成品自己的函式產生提示對照資
 - **邀請連結**：參與者與觀察員、耳語、撤銷。
 - **正在輸入時角色先等**、限時倒數。
 
-## 6. 測試（212 個，全綠）
+## 6. 測試（215 個，全綠）
 
 | 檔案 | 驗證什麼 |
 |---|---|
@@ -111,6 +112,7 @@ tests/parity/make-fixtures.js      用成品自己的函式產生提示對照資
 | `PacingTests` | 每次最多幾則（合併、拆句、上下限）、真人速度的打字時間、API 設定速度 |
 | `KeyRecoveryTests`（與 `BackendTests` 的一項） | 金鑰在這台電腦解不開時：不送出不帶金鑰的請求、AI 來源頁提示重新輸入、解不開的角色帳號不列給 ChatNow |
 | `RelayTests` | Team+ 代答：對話列表、第一次讀只當背景、去重與對到送出的回覆、自動與草稿、關鍵字、只在被 @ 時、暫停、每小時上限、代答頁（另有 `extensions/teamplus/dev` 的擴充功能端到端腳本，需要手動跑） |
+| `SocialMediaDataTests` | Threads 圖片：依設定與帳號開關、影片只存封面與網址、管理頁看得到、分析與預演帶圖、來源拒絕圖片時重送；資料管理：保留期限清理（貼文刪掉圖片一起刪）、大小與警示、備份 |
 | `SocialPostingTests` | Threads 發文：排程（時段、上限、草稿堆著不寫、方向輪流、先更新趨勢、自動送出）、核准、認領只給一個分頁、回報、取消、太久沒送改回草稿、沒回報當成失敗、讀到自己的貼文時對上、AI 寫的不拿來學也不當範本、發文分頁 |
 | `SocialTests` | Threads：收貼文去重、留言記串文、截斷的內容不蓋掉完整的、個人頁認出自己、動態、用戶端隔離；追蹤；管理頁；趨勢分析與預演的提示內容；從貼文學習；刪除用戶端或角色時一起刪 |
 | `AutoMemoryTests` | 自動累積記憶：條件（則數、安靜、有真人）、只帶新對話、沒開的角色不動、RoleStage 自己的聊天室不寫、散會手動寫入也算進度 |
